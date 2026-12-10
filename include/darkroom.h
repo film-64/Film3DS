@@ -8,8 +8,29 @@ typedef enum {
     DARKROOM_HIGHLIGHTS, DARKROOM_MIDTONES, DARKROOM_SHADOWS, DARKROOM_GRAIN_AMOUNT,
     DARKROOM_GRAIN_KIND, DARKROOM_SATURATION, DARKROOM_SHARPNESS,
     DARKROOM_STRENGTH, DARKROOM_RESAMPLING, DARKROOM_HALATION,
-    DARKROOM_GRAIN_SIZE,DARKROOM_GRAIN_SHADOW,DARKROOM_GRAIN_MID,DARKROOM_GRAIN_HIGH,DARKROOM_GRAIN_BACKEND,DARKROOM_DENOISE,DARKROOM_RAW_CALIBRATION,DARKROOM_RAW_CURVE,DARKROOM_RAW_SHADOWS,DARKROOM_RAW_MIDTONES,DARKROOM_RAW_HIGHLIGHTS,DARKROOM_RAW_SHOULDER,DARKROOM_RAW_LOCAL,DARKROOM_ROW_COUNT
+    DARKROOM_GRAIN_SIZE,DARKROOM_GRAIN_SHADOW,DARKROOM_GRAIN_MID,DARKROOM_GRAIN_HIGH,DARKROOM_GRAIN_BACKEND,DARKROOM_DENOISE,DARKROOM_RAW_CALIBRATION,DARKROOM_RAW_CURVE,DARKROOM_RAW_SHADOWS,DARKROOM_RAW_MIDTONES,DARKROOM_RAW_HIGHLIGHTS,DARKROOM_RAW_SHOULDER,DARKROOM_RAW_LOCAL,DARKROOM_SAVE_PRESET,DARKROOM_ROW_COUNT
 } FilmDarkroomRow;
+
+typedef struct {
+    FilmRecipe recipe;
+    FilmGrain grain;
+    bool halation, grain_gpu;
+    unsigned raw_calibration, shot_curve_mode;
+    float grain_size, grain_shadow, grain_mid, grain_highlight, chroma_denoise;
+    float raw_shadows, raw_midtones, raw_highlights, raw_shoulder, raw_local;
+} FilmDarkroomPreset;
+
+FilmDarkroomPreset film_darkroom_preset_default(void);
+void film_darkroom_preset_normalize(FilmDarkroomPreset *);
+bool film_darkroom_preset_is_default(const FilmDarkroomPreset *);
+typedef struct {
+    const char *preset_write_stage;
+    int system_error;
+    uint32_t preset_fs_result;
+} FilmPresetWriteDetail;
+FilmStatus film_darkroom_preset_write(const char *, const FilmDarkroomPreset *, FilmPresetWriteDetail *);
+FilmStatus film_darkroom_preset_read(const char *, FilmDarkroomPreset *);
+bool film_darkroom_preset_confirm_right(uint32_t pressed, uint32_t right_directions);
 
 enum { FILM_DARKROOM_VISIBLE_ROWS = 7, FILM_DARKROOM_ROW_Y = 51, FILM_DARKROOM_ROW_HEIGHT = 18 };
 

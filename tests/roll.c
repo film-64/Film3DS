@@ -138,9 +138,31 @@ static void decode_selection(void)
     uint16_t bad[]={3,3};assert(film_roll_decode_begin(batch,bad,2,0)==FILM_INVALID&&!batch->decode_active);
     free(batch);puts("PASS single decode, marked-ID snapshot, one-at-a-time advance, cancel/error retain unprocessed selection");
 }
+
+static void export_deletion_smoke(void)
+{
+    char directory[] = "build/roll-export-smoke.XXXXXX";
+    assert(mkdtemp(directory));
+    const char *names[] = {"R0101-0001.JPG", "R0101-0002.JPG", "R0101-0003.JPG", "ROLL0101.DNG"};
+    char paths[4][96];
+    for (unsigned i = 0; i < 4; ++i) {
+        snprintf(paths[i], sizeof paths[i], "%s/%s", directory, names[i]);
+        FILE *file = fopen(paths[i], "wb");
+        assert(file && !fclose(file));
+    }
+    assert(!film_roll_export_name_valid("../R0101-0001.JPG"));
+    assert(film_roll_delete_export(directory, names[3]) == FILM_INVALID);
+    assert(film_roll_delete_export(directory, names[0]) == FILM_OK);
+    assert(film_roll_delete_export(directory, names[2]) == FILM_OK);
+    assert(film_roll_delete_export(directory, names[0]) == FILM_IO);
+    assert(access(paths[0], F_OK) && access(paths[2], F_OK));
+    assert(unlink(paths[1]) == 0 && unlink(paths[3]) == 0 && rmdir(directory) == 0);
+    puts("PASS only named JPG versions removed, unselected JPG and RAW remain");
+}
+
 int main(void)
 {
     assert(film_runtime_source_valid("film-roll-preview/v1") && film_runtime_source_valid("film-roll-delete/v1"));
     assert(!film_runtime_source_valid("film-roll-delete/unknown") && !film_runtime_source_valid("scheduler_decision:admitted"));
-    grid();deletion();decode_selection();return 0;
+    grid();deletion();decode_selection();export_deletion_smoke();return 0;
 }

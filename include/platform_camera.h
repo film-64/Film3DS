@@ -15,6 +15,12 @@ typedef enum {
 } FilmCameraControl;
 typedef enum { FILM_METER_MANUAL, FILM_METER_AVERAGE, FILM_METER_CENTER } FilmMeterMode;
 typedef enum { FILM_EXPOSURE_NATIVE_AE,FILM_EXPOSURE_MANUAL } FilmExposureMode;
+typedef enum { FILM_SHUTTER_IDLE, FILM_SHUTTER_ACQUIRING, FILM_SHUTTER_SAVING, FILM_SHUTTER_DONE } FilmShutterPhase;
+typedef enum { FILM_SHUTTER_DNG, FILM_SHUTTER_SHOT_REFERENCE, FILM_SHUTTER_GRAY_PAIR } FilmShutterIntent;
+typedef enum {
+    FILM_SHUTTER_INVALID, FILM_SHUTTER_CAMERA_OFF, FILM_SHUTTER_UNSUPPORTED,
+    FILM_SHUTTER_SETTLING, FILM_SHUTTER_PREPARING, FILM_SHUTTER_RETRYABLE, FILM_SHUTTER_FAILED, FILM_SHUTTER_READY
+} FilmShutterReadiness;
 enum { FILM_EXPOSURE_MIN = FILM_NATIVE_EXPOSURE_MIN,
        FILM_EXPOSURE_MAX = FILM_NATIVE_EXPOSURE_MAX,
        FILM_MANUAL_EXPOSURE_MIN = FILM_HW_MIN,
@@ -46,8 +52,10 @@ typedef struct {
     FilmExposureMode exposure_mode;
     FilmAeRegion ae_window;
     bool ae_window_applied;
+    int native_ae_level;
     atomic_bool debug_mode;
     atomic_uint capture_phase;
+    atomic_uint shutter_phase;
     FilmRawPreparation raw_preparation;
     uint32_t raw_epoch;
 } FilmCamera;
@@ -94,21 +102,24 @@ uint32_t film_camera_stop_port(unsigned port,FILE *log,bool *dma_safe);
 uint32_t film_camera_read_bool(unsigned command,unsigned argument,bool *value,FILE *log);
 FilmStatus film_camera_open(FilmCamera *camera, FilmPixelFormat format, FilmSensor sensor);
 FilmStatus film_camera_capture_diagnostic(const char *source,FilmCamera *camera,FilmFrame *frame);
+FilmShutterIntent film_camera_shutter_intent(bool select, bool accept, bool right_trigger);
+FilmStatus film_camera_preview_access(const FilmCamera *);
+FilmShutterReadiness film_camera_raw_shutter_readiness(const char *source, const FilmCamera *camera);
 FilmStatus film_camera_raw_shutter_check(const char *source,const FilmCamera *camera);
 void film_camera_raw_invalidate(FilmCamera *);
 FilmStatus film_camera_prepare_raw(FilmCamera *,FILE *);
-/* On restoration failure the status remains an error and the camera closes.
- * A nonempty RAW output is nevertheless independently owned and fully validated;
- * production may save it. Diagnostics must still report the returned error. */
-FilmStatus film_camera_capture_raw(FilmCamera *camera,FilmFrame *frame,FILE *local_trace);
+FilmStatus film_camera_request_raw_reprepare(FilmCamera *);
+FilmRawCaptureResult film_camera_capture_raw(FilmCamera *, FilmFrame *, FILE *);
 FilmStatus film_camera_measure(FilmCamera *camera, FilmFrame *frame, bool keep_stream, FilmCaptureTiming *timing);
 FilmStatus film_camera_receive(FilmCamera *camera, FilmImage *linear, bool keep_stream, FilmCaptureTiming *timing);
 FilmStatus film_camera_request_30fps(FilmCamera *camera);
 FilmStatus film_camera_request_15fps(FilmCamera *camera);
 FilmStatus film_camera_enable_manual_exposure(FilmCamera *camera, FILE *local_trace);
-FilmStatus film_camera_select_exposure_mode(FilmCamera *,FilmExposureMode,int,FILE *);
-FilmStatus film_camera_set_ae_compensation(FilmCamera *,int);
-FilmStatus film_camera_set_ae_window(FilmCamera *,FilmAeRegion);
+FilmStatus film_camera_select_exposure_mode(FilmCamera *, FilmExposureMode, int, FilmAeRegion, FILE *);
+FilmStatus film_camera_configure_native_ae(FilmCamera *, int, FilmAeRegion);
+FilmStatus film_camera_open_register_session(FilmRegisterTransport *);
+FilmStatus film_camera_restore_native_ae(FilmCamera *, FilmRegisterTransport *);
+FilmStatus film_camera_verify_native_ae(FilmCamera *, FilmRegisterTransport *);
 FilmStatus film_camera_progress_manual_exposure(FilmCamera *camera);
 FilmStatus film_camera_verify_manual_capture(FilmCamera *camera);
 void film_camera_close_manual_exposure(FilmCamera *camera);
@@ -121,6 +132,7 @@ FilmStatus film_camera_preview_start(FilmCamera *camera);
 FilmStatus film_camera_preview_poll(FilmCamera *camera, FilmImage *image);
 FilmStatus film_camera_preview_stop(FilmCamera *camera);
 void film_camera_close(FilmCamera *camera);
+void film_camera_abandon(FilmCamera *camera);
 FilmStatus film_y2r_transfer(const FilmImage *linear_yuyv, FilmYuv matrix, unsigned transfer_lines,
                              FilmImage *linear_bgr, uint32_t *result);
 FilmStatus film_y2r_convert(const FilmImage *image, FilmYuv matrix, unsigned transfer_lines,

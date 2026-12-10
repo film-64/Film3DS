@@ -7,7 +7,7 @@ static FilmStatus receive_wait(void *context,unsigned ms)
     ReceiveContext *r=context;
     if(r->log){fputs("CAM receive event_wait begin\n",r->log);fflush(r->log);}
     r->result=svcWaitSynchronization(r->event,(s64)ms*1000000);
-    return R_FAILED(r->result)?FILM_DEVICE:FILM_OK;
+    return r->result == 0 ? FILM_OK : FILM_DEVICE;
 }
 static FilmStatus receive_finished(void *context,bool *finished)
 {

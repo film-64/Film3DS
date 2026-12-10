@@ -1,4 +1,5 @@
 #include "platform_camera.h"
+#include "roll.h"
 #include "platform_qa.h"
 #include "raw_capture.h"
 #include "film_runtime_contract.h"
@@ -51,7 +52,7 @@ bool film_raw_capture_qa(const char *token,const char *recover,bool recover_only
     if(s==FILM_OK)s=film_camera_request_15fps(&camera);
     fprintf(raw_trace,"QA stage=15fps status=%s result=%08lx\n",film_status_name(s),(unsigned long)camera.last_result);fflush(raw_trace);
     milestone(qa.output,"after_15fps");
-    if(s==FILM_OK)s=film_camera_select_exposure_mode(&camera,FILM_EXPOSURE_NATIVE_AE,0,raw_trace);
+    if(s==FILM_OK)s=film_camera_select_exposure_mode(&camera,FILM_EXPOSURE_NATIVE_AE,0,film_ae_region_default(),raw_trace);
     fprintf(raw_trace,"QA stage=mode status=%s result=%08lx\n",film_status_name(s),(unsigned long)camera.last_result);fflush(raw_trace);
     milestone(qa.output,"after_mode");
     if(s==FILM_OK)s=film_camera_preview_start(&camera);
@@ -64,18 +65,25 @@ bool film_raw_capture_qa(const char *token,const char *recover,bool recover_only
     if(s==FILM_OK&&frames!=3)s=FILM_DEVICE;
     fprintf(raw_trace,"QA stage=preview status=%s frames=%u result=%08lx\n",film_status_name(s),frames,(unsigned long)camera.last_result);fflush(raw_trace);
     milestone(qa.output,"after_preview");
-    if(s==FILM_OK)s=film_camera_capture_raw(&camera,&raw,raw_trace);
-    fprintf(raw_trace,"QA stage=capture status=%s camera_live=%u bytes=%u\n",film_status_name(s),camera.initialized,raw.source.pixels?614400u:0u);
-    milestone(qa.output,"after_capture");film_camera_close(&camera);
+    FilmRawCaptureResult capture = {.capture_status=s};
+    if (s == FILM_OK) capture = film_camera_capture_raw(&camera, &raw, raw_trace);
+    fprintf(raw_trace, "QA stage=capture status=%s restore=%s camera_outcome=%u raw_valid=%u\n",
+        film_status_name(capture.capture_status), film_status_name(capture.restore_status),
+        capture.camera_outcome, capture.raw_valid);
+    milestone(qa.output,"after_capture");
+    film_camera_close(&camera);
     milestone(qa.output,"after_close");
-    if(s==FILM_OK){
-        snprintf(path,sizeof path,"%s/capture.dng",directory);
-        s=film_dng_write("film-dng-write/v1",path,&raw);
-        FilmFrame check={0};if(s==FILM_OK)s=film_frame_read(path,&check);
-        if(s==FILM_OK&&(check.source.format!=FILM_RAW10_RGGB||check.source.width!=640||check.source.height!=480||memcmp(raw.source.pixels,check.source.pixels,614400)))s=FILM_CORRUPT;
-        film_frame_free(&check);
-        fprintf(raw_trace,"QA stage=source_roundtrip status=%s\n",film_status_name(s));
+    FilmStatus saved = FILM_OK;
+    if (capture.raw_valid) {
+        snprintf(path, sizeof path, "%s/capture.dng", directory);
+        FilmRollSaveResult original;
+        saved = film_roll_capture_save("film-roll-capture-save/v1", &raw, path, directory, 1, &original);
+        fprintf(raw_trace, "QA stage=source_roundtrip status=%s written=%u write=%s verify=%s\n",
+            film_status_name(saved), original.written, film_status_name(original.write_status),
+            film_status_name(original.verification_status));
     }
+    s = film_raw_capture_status(capture);
+    if (s == FILM_OK) s = saved;
     fprintf(raw_trace,"RESULT status=%s raw_bytes=%u\n",film_status_name(s),s==FILM_OK?614400u:0u);fflush(raw_trace);rewind(raw_trace);
     char line[512];while(fgets(line,sizeof line,raw_trace))fputs(line,qa.output);
     fclose(raw_trace);

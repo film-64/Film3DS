@@ -1,6 +1,7 @@
 #ifndef FILM_DEBUG_H
 #define FILM_DEBUG_H
 #include "film.h"
+#include "raw_capture.h"
 #include "ui.h"
 
 #define FILM_DEBUG_LINE 768
@@ -9,6 +10,7 @@ typedef struct {
     FilmStatus (*capture)(void *context, FilmFrame *frame);
     uint64_t (*microseconds)(void *context);
     uint32_t (*device_result)(void *context);
+    FilmRawCaptureResult (*capture_raw)(void *, FilmFrame *);
 } FilmDebugOps;
 
 typedef struct {

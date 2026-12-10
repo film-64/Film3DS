@@ -12,7 +12,7 @@ const char *film_darkroom_label(FilmDarkroomRow row)
         "Aspect ratio", "Composition", "Image size", "White balance", "WB shift", "Film sim", "Exposure", "Highlights",
         "Midtones", "Shadows", "Grain effect", "Grain type", "Color",
         "Sharpness", "LUT strength", "Resampling", "Halation",
-        "Grain size","Grain shadows","Grain midtones","Grain highlights","Grain backend","Chroma denoise","RAW calibration","RAW curve","RAW shadows","RAW midtones","RAW highlights","RAW shoulder","RAW local exposure"
+        "Grain size","Grain shadows","Grain midtones","Grain highlights","Grain backend","Chroma denoise","RAW calibration","RAW curve","RAW shadows","RAW midtones","RAW highlights","RAW shoulder","RAW local exposure","save-lut"
     };
     return (unsigned)row < DARKROOM_ROW_COUNT ? labels[row] : "";
 }
@@ -31,6 +31,11 @@ void film_darkroom_move(FilmDarkroom *room, int direction)
     if (!room || !direction) return;
     unsigned next = (room->row + DARKROOM_ROW_COUNT + (direction > 0 ? 1 : -1)) % DARKROOM_ROW_COUNT;
     film_darkroom_select(room, next);
+}
+
+bool film_darkroom_preset_confirm_right(uint32_t pressed, uint32_t right_directions)
+{
+    return (pressed & right_directions) && !(pressed & ~right_directions);
 }
 
 bool film_darkroom_adjust(FilmRecipe *r, FilmDarkroomRow row, int direction)
@@ -177,7 +182,7 @@ FilmStatus film_darkroom_finish(FilmDarkroom *room, bool select_only, const char
         else if (stat(path, &existing) == 0) status = FILM_STATE;
         else if (errno != ENOENT) status = FILM_IO;
         else {
-            status=film_jpeg_write(path,&room->preview,room->quality);
+            status=film_jpeg_write_new(path,&room->preview,room->quality);
         }
     }
     film_darkroom_discard(room);

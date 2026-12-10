@@ -4,11 +4,16 @@
 #include "camera_stop.h"
 #include "camera_receive.h"
 #include "platform_camera.h"
+#include "darkroom.h"
+#include "../source/storage/storage_internal.h"
 #include <assert.h>
 #include <dirent.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <signal.h>
 #include <unistd.h>
 static void write_text(const char *name,const char *text){FILE *f=fopen(name,"wb");assert(f);assert(fputs(text,f)>=0);assert(!fclose(f));}
 static void dng(void)
@@ -17,17 +22,50 @@ static void dng(void)
     for(unsigned i=0;i<640*480;++i){unsigned value=(i*13+i/640)%1024;raw.source.pixels[2*i]=value>>2;raw.source.pixels[2*i+1]=value&3;}
     const char *name="build/standard-sensor.DNG";unlink(name);
     assert(film_dng_write("scheduler_decision:admitted",name,&raw)==FILM_STATE&&access(name,F_OK));
-    assert(film_dng_write("film-dng-write/v1",name,&raw)==FILM_OK);
+    assert(film_dng_write_new(name, &raw) == FILM_OK);
+    assert(film_dng_verify_original(name, &raw.source) == FILM_OK);
+    raw.source.pixels[1] ^= 1;
+    assert(film_dng_verify_original(name, &raw.source) == FILM_CORRUPT);
+    assert(film_dng_write_new(name, &raw) == FILM_STATE);
+    raw.source.pixels[1] ^= 1;
+    assert(film_dng_verify_original(name, &raw.source) == FILM_OK);
     FilmFrame copy={0};assert(film_frame_read(name,&copy)==FILM_OK);
     assert(copy.source.width==640&&copy.source.height==480&&copy.source.format==FILM_RAW10_RGGB);
     assert(!memcmp(copy.source.pixels,raw.source.pixels,614400));film_frame_free(&copy);
     FILE *f=fopen(name,"rb+");assert(f&&fseek(f,2048+20,SEEK_SET)==0);int byte=fgetc(f);assert(byte>=0&&fseek(f,-1,SEEK_CUR)==0);fputc(byte^1,f);fclose(f);
     assert(film_frame_read(name,&copy)==FILM_CORRUPT&&!copy.source.pixels);
+    assert(film_dng_verify_original(name, &raw.source) == FILM_CORRUPT);
     assert(film_dng_write("film-dng-write/v1",name,&raw)==FILM_OK);
     raw.source.pixels[1]=4;assert(film_dng_write("film-dng-write/v1","build/invalid-sensor.DNG",&raw)==FILM_CORRUPT&&access("build/invalid-sensor.DNG",F_OK));
     film_frame_free(&raw);
     puts("PASS standard DNG lossless samples, digest corruption rejection, no fake proof, no partial file");
 }
+static void interrupted_dng(void)
+{
+    char directory[] = "build/dng-write-fault.XXXXXX";
+    assert(mkdtemp(directory));
+    char path[96];
+    snprintf(path, sizeof path, "%s/ROLL0001.DNG", directory);
+    pid_t child = fork();
+    assert(child >= 0);
+    if (!child) {
+        /* Allow the header but force an I/O failure while streaming samples. */
+        struct rlimit limit = {4096,4096};
+        if (signal(SIGXFSZ, SIG_IGN) == SIG_ERR || setrlimit(RLIMIT_FSIZE, &limit) == -1) _exit(2);
+        FilmFrame raw = {0};
+        if (film_image_alloc(&raw.source, 640, 480, FILM_RAW10_RGGB) != FILM_OK) _exit(3);
+        memset(raw.source.pixels, 0, 614400);
+        FilmRollSaveResult result;
+        FilmStatus status = film_roll_capture_save("film-roll-capture-save/v1", &raw, path, directory, 1, &result);
+        film_frame_free(&raw);
+        _exit(status == FILM_IO && !result.written && result.verification_status != FILM_OK ? 0 : 4);
+    }
+    int status;
+    assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(access(path, F_OK) != 0 && rmdir(directory) == 0); /* Also no stale temporary. */
+    puts("PASS interrupted DNG stream reports I/O failure and leaves no original or temporary");
+}
+
 static void cubes(void)
 {
     char root[]="build/cubes.XXXXXX";int temporary=mkstemp(root);assert(temporary>=0);close(temporary);assert(!unlink(root)&&!mkdir(root,0700));char packed[512],sd[512],name[768];
@@ -87,7 +125,12 @@ static void raw_only_shutter(void)
     FilmCamera camera={.initialized=true,.sensor=FILM_CAMERA_REAR1,.exposure_mode=FILM_EXPOSURE_NATIVE_AE};
     assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
     film_camera_raw_invalidate(&camera);
-    camera.raw_preparation.ready=camera.raw_preparation.attempted=true;camera.raw_preparation.status=FILM_OK;
+    camera.raw_preparation.state=FILM_RAW_READY;camera.raw_preparation.status=FILM_OK;
+    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
+    camera.ae_window_applied = true;
+    camera.native_ae_level = FILM_EXPOSURE_MAX + 1;
+    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
+    camera.native_ae_level = 0;
     assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_OK);
     assert(film_camera_raw_shutter_check("scheduler_decision:admitted",&camera)==FILM_STATE);
     assert(film_camera_raw_shutter_check("film-camera-shutter-pair/v1",&camera)==FILM_STATE);
@@ -100,9 +143,9 @@ static void raw_only_shutter(void)
     camera.exposure_requested=true;camera.exposure.active=camera.exposure.saved_valid=camera.exposure.ready=true;
     assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_OK);
     uint32_t epoch=camera.raw_epoch;film_camera_raw_invalidate(&camera);
-    assert(camera.raw_epoch!=epoch&&!camera.raw_preparation.ready);
+    assert(camera.raw_epoch!=epoch&&camera.raw_preparation.state==FILM_RAW_UNPREPARED);
     assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
-    camera.raw_preparation.ready=camera.raw_preparation.attempted=true;camera.raw_preparation.status=FILM_OK;
+    camera.raw_preparation.state=FILM_RAW_READY;camera.raw_preparation.status=FILM_OK;
     camera.exposure.failed=true;assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
     puts("PASS RAW-only shutter: closed camera, unsupported sensors, unready/failed Manual and retired/fake sources reject without native fallback");
 }
@@ -139,4 +182,68 @@ static void gesture(void)
     assert(!film_debug_mode_key(&state,0));assert(!film_debug_mode_key(NULL,1));
     puts("PASS AABB up-up down-down debug ON/OFF and malformed gesture rejection");
 }
-int main(void){dng();cubes();generic_cube();gesture();safe_stop();raw_only_shutter();receive_completion();return 0;}
+static void darkroom_preset_smoke(void)
+{
+    char directory[] = "build/preset-smoke.XXXXXX";
+    assert(mkdtemp(directory));
+    char preset_file[96], alternate[96], jpeg_file[96];
+    snprintf(preset_file, sizeof preset_file, "%s/preset-2.f3dp", directory);
+    snprintf(alternate, sizeof alternate, "%s/preset-2.f3dp.bak", directory);
+    snprintf(jpeg_file, sizeof jpeg_file, "%s/R0101-0001.JPG", directory);
+    FilmDarkroomPreset preset = film_darkroom_preset_default(), readback = {0};
+    FilmPresetWriteDetail detail;
+    assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK);
+    assert(film_darkroom_preset_is_default(&readback));
+    assert(film_darkroom_preset_write(preset_file, &preset, &detail) == FILM_OK);
+    assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK);
+    assert(film_darkroom_preset_is_default(&readback) && access(jpeg_file, F_OK) != 0);
+    preset.recipe.white_balance = (FilmWhiteBalance){4200, 2, -1};
+    preset.grain_size = 1.5f;
+    assert(film_darkroom_preset_write(preset_file, &preset, &detail) == FILM_OK);
+    assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK);
+    assert(!film_darkroom_preset_is_default(&readback) && readback.recipe.white_balance.kelvin == 4200 &&
+           readback.recipe.white_balance.red == 2 && readback.recipe.white_balance.blue == -1 &&
+           readback.grain_size == 1.5f && access(jpeg_file, F_OK) != 0);
+    write_text(alternate, "interrupted record");
+    assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK && film_darkroom_preset_is_default(&readback));
+    assert(film_darkroom_preset_write(preset_file, &preset, &detail) == FILM_OK);
+    preset.recipe.white_balance.kelvin = 5100;
+    pid_t child = fork();
+    assert(child >= 0);
+    if (!child) {
+        struct rlimit limit = {32,32};
+        if (signal(SIGXFSZ, SIG_IGN) == SIG_ERR || setrlimit(RLIMIT_FSIZE, &limit) == -1) _exit(2);
+        FilmStatus saved = film_darkroom_preset_write(preset_file, &preset, &detail);
+        _exit(saved == FILM_IO && detail.system_error != 0 &&
+              (!strcmp(detail.preset_write_stage, "write") || !strcmp(detail.preset_write_stage, "close")) ? 0 : 3);
+    }
+    int child_status;
+    assert(waitpid(child, &child_status, 0) == child && WIFEXITED(child_status) && WEXITSTATUS(child_status) == 0);
+    assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK && readback.recipe.white_balance.kelvin == 4200);
+    assert(film_darkroom_preset_write(preset_file, &preset, &detail) == FILM_OK);
+    assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK && readback.recipe.white_balance.kelvin == 5100);
+    FilmFrame frame = {.recipe=readback.recipe};
+    frame.recipe.scale = FILM_200;
+    assert(film_image_alloc(&frame.source, 640, 480, FILM_RAW10_RGGB) == FILM_OK);
+    for (unsigned i = 0; i < 640 * 480; ++i) {
+        frame.source.pixels[2 * i] = 96;
+        frame.source.pixels[2 * i + 1] = 0;
+    }
+    FilmRawScene scene = {0};
+    FilmDarkroom room = {0};
+    FilmImage preview = {0};
+    assert(film_raw_frame_scene(&frame, NULL, &scene) == FILM_OK);
+    assert(film_darkroom_scene_preview(&room, &scene, &frame.recipe, NULL, NULL) == FILM_OK);
+    assert(room.preview.width == 1280 && room.preview.height == 960);
+    assert(film_jpeg_write_new(jpeg_file, &room.preview, 92) == FILM_OK);
+    assert(film_darkroom_finish(&room, true, jpeg_file) == FILM_STATE);
+    assert(film_roll_export_preview(jpeg_file, &preview) == FILM_OK);
+    assert(preview.width == 640 && preview.height == 480);
+    film_raw_scene_free(&scene);
+    film_frame_free(&frame);
+    film_image_free(&preview);
+    assert(unlink(preset_file) == 0 && unlink(alternate) == 0 && unlink(jpeg_file) == 0 && rmdir(directory) == 0);
+    puts("PASS first preset save, overwrite, recovery after CRC or SD write failure, then reopen and export");
+}
+
+int main(void){dng(); interrupted_dng();cubes();generic_cube();gesture();safe_stop();raw_only_shutter();receive_completion();darkroom_preset_smoke();return 0;}

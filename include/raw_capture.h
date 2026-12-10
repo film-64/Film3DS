@@ -11,8 +11,12 @@ typedef struct {
     FilmStatus (*restore_auto)(void *);
     void (*trace)(void *,const char *,uint16_t,uint16_t,uint16_t,FilmStatus);
 } FilmRawCaptureIo;
+typedef enum {
+    FILM_RAW_UNPREPARED, FILM_RAW_PREPARING, FILM_RAW_READY, FILM_RAW_RETRYABLE,
+    FILM_RAW_UNSUPPORTED, FILM_RAW_LOST
+} FilmRawPreparationState;
 typedef struct {
-    bool ready,attempted;
+    FilmRawPreparationState state;
     uint32_t epoch;
     uint16_t native_controls[5];
     bool prepared_manual;
@@ -20,13 +24,17 @@ typedef struct {
     FilmStatus status;
 } FilmRawPreparation;
 FilmStatus film_raw_capture_prepare(const char *,FilmRawCaptureIo,uint32_t,FilmRawPreparation *);
-/* raw_received means the retain callback copied a stopped, checked DMA frame
- * into independent owned storage. raw_valid also requires the post-frame hold.
- * A restoration error never makes an unsafe DMA buffer publishable. */
+typedef enum { FILM_RAW_CAMERA_UNCHANGED, FILM_RAW_CAMERA_RESTORED,
+               FILM_RAW_CAMERA_LOST } FilmRawCameraOutcome;
+/* The result records acquisition and recovery separately. Only raw_valid
+ * gives the caller ownership of a publishable frame. */
 typedef struct {
-    bool raw_received, raw_valid, camera_restored;
+    bool raw_received, raw_valid, dma_quarantined, manual_drift;
+    FilmRawCameraOutcome camera_outcome;
     FilmStatus capture_status, restore_status;
+    uint64_t raw_arm_tick, raw_valid_tick, camera_done_tick;
 } FilmRawCaptureResult;
+FilmStatus film_raw_capture_status(FilmRawCaptureResult);
 FilmStatus film_raw_capture_transaction_result(const char *,FilmRawCaptureIo,const FilmRawPreparation *,uint32_t,FilmRawCaptureResult *);
 bool film_raw_qa_token_valid(const char *);
 #endif

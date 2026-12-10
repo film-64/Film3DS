@@ -177,13 +177,20 @@ static bool verify_auto(FILE *out, const FilmCamera *camera, const char *name, b
 static void probe_software_meter(FILE *out, FilmCamera *camera, FilmImage *raw, FilmYuv matrix,
                                  FilmMeterMode mode, int ev_thirds)
 {
+    if (!film_runtime_source_valid("film-camera-diagnostic-exposure/v1")) return;
+    static const u32 selectors[] = {SELECT_OUT1, SELECT_OUT2, SELECT_IN1};
     enum { FRAMES = 6, MAX_READINGS = 14 };
     const char *name = mode == FILM_METER_AVERAGE ? "sw_average" : "sw_center";
     FilmExposureMeter meter = {0};
     int step = 0, applied = FILM_EXPOSURE_MIN - 1;
     for (unsigned i = 0; i < MAX_READINGS && camera->initialized && !ferror(out); ++i) {
         if (step != applied) {
-            FilmStatus status = film_camera_set_control(camera, FILM_CAM_EXPOSURE, step);
+            if (camera->streaming || camera->preview_event || !camera->dma_safe) return;
+            Result rc = CAMU_SetExposure(selectors[camera->sensor - FILM_CAMERA_REAR1], (s8)step);
+            fprintf(out, "source=film-camera-diagnostic-exposure/v1 step=%d result=%08" PRIx32 "\n",
+                    step, (uint32_t)rc);
+            FilmStatus status = R_SUCCEEDED(rc) ? FILM_OK : FILM_DEVICE;
+            camera->last_result = rc;
             if (status != FILM_OK) {
                 fprintf(out, "ERROR sensor=%u case=%s step=%d set=%s result=%08" PRIx32 "\n",
                         camera->sensor, name, step, film_status_name(status), camera->last_result);

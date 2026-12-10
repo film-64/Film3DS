@@ -31,6 +31,7 @@ u32 hidKeysHeld(void);
 u32 hidKeysDown(void);
 bool aptMainLoop(void);
 u64 osGetTime(void);
+u64 svcGetSystemTick(void);
 u32 osGetKernelVersion(void);
 void gspWaitForVBlank(void);
 void *linearMemAlign(size_t size, size_t align);
@@ -71,3 +72,10 @@ Result GSPGPU_FlushDataCache(const void *buffer, u32 size);
 Result GSPGPU_InvalidateDataCache(const void *buffer, u32 size);
 Result svcWaitSynchronization(Handle event, s64 timeout);
 Result svcCloseHandle(Handle event);
+
+Result srvGetServiceHandle(Handle *handle, const char *name);
+u32 *getThreadCommandBuffer(void);
+Result svcSendSyncRequest(Handle handle);
+void svcSleepThread(s64 ns);
+enum { RL_PERMANENT = 1, RS_INVALIDARG, RS_INVALIDSTATE, RM_CAM, RD_INVALID_RESULT_VALUE, RD_TIMEOUT };
+#define MAKERESULT(level, summary, module, description) (-(Result)(description))

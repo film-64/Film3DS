@@ -77,8 +77,15 @@ static void rgba(unsigned map,unsigned x,unsigned y,uint8_t r,uint8_t g,uint8_t 
     else if(map==4){p+=index*3;p[0]=b;p[1]=g;p[2]=r;}
     else{p+=index*4;p[0]=255;p[1]=b;p[2]=g;p[3]=r;}
 }
-static FilmStatus upload(const FilmImage *im,unsigned x0,unsigned y0,unsigned tw,unsigned th,bool resident_photo)
+static uint64_t stage_tick(FilmGpuOutputTiming *timing)
 {
+    return timing ? svcGetSystemTick() : 0;
+}
+
+static FilmStatus upload(const FilmImage *im,unsigned x0,unsigned y0,unsigned tw,unsigned th,bool resident_photo,
+                         FilmGpuOutputTiming *timing)
+{
+    uint64_t ticks = stage_tick(timing);
     for(unsigned y=0;y<SIDE;++y)for(unsigned x=0;x<SIDE;++x){
         bool valid=x<tw&&y<th;size_t i=(size_t)(y0+y)*im->width+x0+x;
         const float zero[3]={0};uint8_t masks[5];
@@ -97,7 +104,12 @@ static FilmStatus upload(const FilmImage *im,unsigned x0,unsigned y0,unsigned tw
         rgba(4,x,y,mask&1?0:positive,mask&2?0:positive,mask&4?0:positive);
         rgba(5,x,y,negative,negative,negative);
     }
+    if (timing) {
+        timing->cpu_prepare_ticks += svcGetSystemTick() - ticks;
+        ticks = svcGetSystemTick();
+    }
     for(unsigned i=0;i<MAPS;++i)if(!resident_photo||i!=3)C3D_TexFlush(gpu_workspace.maps+i);
+    if (timing) timing->upload_ticks += svcGetSystemTick() - ticks;
     return FILM_OK;
 }
 static bool draw_texture(C3D_Tex *texture)
@@ -109,9 +121,15 @@ static bool draw_texture(C3D_Tex *texture)
 }
 static void blend(GPU_BLENDEQUATION equation,GPU_BLENDFACTOR src,GPU_BLENDFACTOR dst)
 {C3D_AlphaBlend(equation,GPU_BLEND_ADD,src,dst,GPU_ONE,GPU_ZERO);}
-static FilmStatus render_tile(FilmImage *out,unsigned x0,unsigned y0,unsigned tw,unsigned th,const FilmRect *source,bool grain)
+static FilmStatus render_tile(FilmImage *out,unsigned x0,unsigned y0,unsigned tw,unsigned th,const FilmRect *source,bool grain,
+                              FilmGpuOutputTiming *timing)
 {
+    uint64_t ticks = stage_tick(timing);
     if(R_FAILED(GSPGPU_FlushDataCache(gpu_workspace.readback,SIDE*SIDE*4))||!C3D_FrameBegin(0))return FILM_DEVICE;
+    if (timing) {
+        timing->queue_wait_ticks += svcGetSystemTick() - ticks;
+        ticks = svcGetSystemTick();
+    }
     C2D_Prepare();bool ok=true;
     if(grain){
     C2D_TargetClear(gpu_workspace.gain_target,C2D_Color32(128,128,128,255));
@@ -144,19 +162,35 @@ static FilmStatus render_tile(FilmImage *out,unsigned x0,unsigned y0,unsigned tw
     ok=C2D_DrawRectSolid(255,0,0,1,1,C2D_Color32(255,0,0,255))&&ok;
     ok=C2D_DrawRectSolid(0,255,0,1,1,C2D_Color32(0,255,0,255))&&ok;
     ok=C2D_DrawRectSolid(255,255,0,1,1,C2D_Color32(0,0,255,255))&&ok;C2D_Flush();
+    if (timing) {
+        timing->submit_ticks += svcGetSystemTick() - ticks;
+        ticks = svcGetSystemTick();
+    }
     C3D_SyncDisplayTransfer(gpu_workspace.output_target->frameBuf.colorBuf,GX_BUFFER_DIM(SIDE,SIDE),
         (u32 *)gpu_workspace.readback,GX_BUFFER_DIM(SIDE,SIDE),
         GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8)|GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8));
+    if (timing) {
+        timing->transfer_ticks += svcGetSystemTick() - ticks;
+        ticks = svcGetSystemTick();
+    }
     blend(GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA);C3D_FrameEnd(0);
     if(!C3D_FrameBegin(0))return FILM_DEVICE;
     C3D_FrameEnd(GX_CMDLIST_FLUSH);
     if(!ok||R_FAILED(GSPGPU_InvalidateDataCache(gpu_workspace.readback,SIDE*SIDE*4)))return FILM_DEVICE;
+    if (timing) {
+        timing->queue_wait_ticks += svcGetSystemTick() - ticks;
+        ticks = svcGetSystemTick();
+    }
     FilmGpuReadbackAxes axes={0};
     if(!film_gpu_readback_axes(gpu_workspace.readback,SIDE,&axes))return FILM_DEVICE;
     for(unsigned y=0;y<th;++y)for(unsigned x=0;x<tw;++x){
         const uint8_t *src=film_gpu_readback_pixel(gpu_workspace.readback,SIDE,x,y,axes);
         uint8_t *dst=out->pixels+((size_t)(y0+y)*out->width+x0+x)*3;
         dst[0]=src[3];dst[1]=src[2];dst[2]=src[1]; /* Layout copy only; no CPU blend. */
+    }
+    if (timing) {
+        timing->layout_ticks += svcGetSystemTick() - ticks;
+        ++timing->tiles;
     }
     return FILM_OK;
 }
@@ -173,7 +207,7 @@ FilmStatus film_3ds_grain_layered(const char *source,FilmImage *im,const FilmLay
     FilmImage result={0};s=film_image_alloc(&result,im->width,im->height,FILM_RGB24);
     for(unsigned y=0;s==FILM_OK&&y<im->height;y+=CORE)for(unsigned x=0;s==FILM_OK&&x<im->width;x+=CORE){
         unsigned w=im->width-x<CORE?im->width-x:CORE,h=im->height-y<CORE?im->height-y:CORE;
-        s=upload(im,x,y,w,h,false);if(s==FILM_OK)s=render_tile(&result,x,y,w,h,NULL,true);
+        s=upload(im,x,y,w,h,false,NULL);if(s==FILM_OK)s=render_tile(&result,x,y,w,h,NULL,true,NULL);
     }
     C3D_TexBind(0,NULL);
     if(s==FILM_OK){FilmImage previous=*im;*im=result;result=previous;}
@@ -184,8 +218,10 @@ static unsigned power2(unsigned n){unsigned v=8;while(v<n)v*=2;return v;}
 static unsigned photo_offset(unsigned x,unsigned y,unsigned w,unsigned h)
 {return film_gpu_texel_offset(x,y,w,h);}
 static float srgb(float x){return x<=.0031308f?12.92f*x:1.055f*powf(x,1/2.4f)-.055f;}
-static FilmStatus prepare_photo(const FilmDevelopCanvas *canvas,FilmRect crop,FilmImage *response,bool grain)
+static FilmStatus prepare_photo(const FilmDevelopCanvas *canvas,FilmRect crop,FilmImage *response,bool grain,
+                               FilmGpuOutputTiming *timing)
 {
+    uint64_t ticks = stage_tick(timing);
     unsigned w=power2(crop.width),h=power2(crop.height);
     if(w>1024||h>1024)return FILM_UNSUPPORTED;
     if(!gpu_workspace.photo_ready||gpu_workspace.photo.width!=w||gpu_workspace.photo.height!=h){
@@ -210,7 +246,15 @@ static FilmStatus prepare_photo(const FilmDevelopCanvas *canvas,FilmRect crop,Fi
             gpu_workspace.luma[(size_t)y*crop.width+x]=film_grain_linear_luma(rgb);
         }
     }
+    if (timing) {
+        timing->cpu_prepare_ticks += svcGetSystemTick() - ticks;
+        ticks = svcGetSystemTick();
+    }
     C3D_TexFlush(&gpu_workspace.photo);
+    if (timing) {
+        timing->upload_ticks += svcGetSystemTick() - ticks;
+        ticks = svcGetSystemTick();
+    }
     if(!grain)return FILM_OK;
     /* Only scalar response is resized on CPU. The RGB photograph is sampled
      * and resized on GPU without an intermediate image readback. */
@@ -232,6 +276,7 @@ static FilmStatus prepare_photo(const FilmDevelopCanvas *canvas,FilmRect crop,Fi
         }
         gpu_workspace.zero_mask[i]=(uint8_t)mask;
     }
+    if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - ticks;
     return FILM_OK;
 }
 FilmStatus film_3ds_canvas_output(const char *source,const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
@@ -239,11 +284,19 @@ FilmStatus film_3ds_canvas_output(const char *source,const FilmDevelopCanvas *ca
 {
     if(!source||strcmp(source,"film-darkroom-gpu-output/v1")||!film_runtime_source_valid(source))return FILM_STATE;
     if(!canvas||!canvas->pixels||!recipe||!options||!out||out->pixels||film_recipe_validate(recipe)!=FILM_OK)return FILM_INVALID;
+    FilmGpuOutputTiming *timing = options->output_timing;
+    if (timing) *timing = (FilmGpuOutputTiming){0};
+    uint64_t start = stage_tick(timing);
     /* Explicit CPU stages for controls that fixed-function sampling cannot
      * reproduce. GPU errors never cause a hidden CPU retry. */
     if(recipe->filter!=FILM_BILINEAR||recipe->sharpness||!options->layered_grain){
         FilmDevelopOptions partition=*options;partition.output_renderer=NULL;
-        return film_develop_canvas_render(canvas,recipe,&partition,false,out);
+        FilmStatus status = film_develop_canvas_render(canvas,recipe,&partition,false,out);
+        if (timing) {
+            timing->partitioned = true;
+            timing->output_ticks = svcGetSystemTick() - start;
+        }
+        return status;
     }
     FilmRect crop,target;unsigned w,h;
     FilmStatus s=film_composition_rect(canvas->width,canvas->height,recipe,&crop);
@@ -254,19 +307,23 @@ FilmStatus film_3ds_canvas_output(const char *source,const FilmDevelopCanvas *ca
     s=reserve(recipe->grain_amount?(size_t)target.width*target.height:1);if(s!=FILM_OK)return s;
     FilmImage result={0};s=film_image_alloc(&result,target.width,target.height,FILM_RGB24);
     bool grain=recipe->grain_amount!=0;
-    if(s==FILM_OK)s=prepare_photo(canvas,crop,&result,grain);
+    if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - start;
+    if(s==FILM_OK)s=prepare_photo(canvas,crop,&result,grain,timing);
+    uint64_t response_started = stage_tick(timing);
     FilmLayeredGrain p={.amount=recipe->grain_amount,.size=options->grain_size,
         .coarse=options->grain==FILM_GRAIN_FINE?.2f:options->grain==FILM_GRAIN_COARSE?.8f:.5f,
         .shadow=options->grain_shadow,.mid=options->grain_mid,.highlight=options->grain_highlight,
         .reference_width=crop.width,.seed=recipe->grain_seed};
     if(s==FILM_OK&&grain)s=film_grain_response_prepare("film-grain-gpu-compose/v1",&result,&p,options->grain_profile,
         options->grain_texture,gpu_workspace.planes,gpu_workspace.sigma,gpu_workspace.response_code);
+    if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - response_started;
     for(unsigned y=0;s==FILM_OK&&y<result.height;y+=CORE)for(unsigned x=0;s==FILM_OK&&x<result.width;x+=CORE){
         unsigned tw=result.width-x<CORE?result.width-x:CORE,th=result.height-y<CORE?result.height-y:CORE;
-        if(grain)s=upload(&result,x,y,tw,th,true);
-        if(s==FILM_OK)s=render_tile(&result,x,y,tw,th,&crop,grain);
+        if(grain)s=upload(&result,x,y,tw,th,true,timing);
+        if(s==FILM_OK)s=render_tile(&result,x,y,tw,th,&crop,grain,timing);
     }
     C3D_TexBind(0,NULL);
     if(s==FILM_OK)*out=result;else film_image_free(&result);
+    if (timing) timing->output_ticks = svcGetSystemTick() - start;
     return s;
 }

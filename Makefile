@@ -73,6 +73,9 @@ build/unit: $(CORE) $(HEADERS) tests/unit.c
 build/hardware-exposure-test: $(CORE) $(HEADERS) tests/hardware_exposure.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/hardware_exposure.c $(LDFLAGS) $(LDLIBS) -o $@
+build/camera-exposure-boundary-test: $(CORE) $(HEADERS) source/platform/manual_exposure_3ds.c source/platform/camera_receive_3ds.c source/platform/raw_camera_3ds.c tests/camera_exposure_boundary.c tests/probe_shim/3ds.h
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Itests/probe_shim $(filter %.c,$^) $(LDFLAGS) $(LDLIBS) -o $@
 build/hardware-transport-test: $(CORE) $(HEADERS) tests/hardware_transport.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/hardware_transport.c $(LDFLAGS) $(LDLIBS) -o $@
@@ -91,13 +94,14 @@ build/roll-preview-test: $(CORE) $(HEADERS) tests/roll_preview.c
 build/gpu-pipeline-test: $(CORE) $(HEADERS) tests/gpu_pipeline.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/gpu_pipeline.c $(LDFLAGS) $(LDLIBS) -o $@
-test: build/neutral-balance-test build/lut-adapter-test build/color-encoding-test build/standard-media-test host build/unit build/hardware-exposure-test build/hardware-transport-test build/darkroom-test build/wb-composition-test build/roll-test
+test: build/neutral-balance-test build/lut-adapter-test build/color-encoding-test build/standard-media-test host build/unit build/hardware-exposure-test build/camera-exposure-boundary-test build/hardware-transport-test build/darkroom-test build/wb-composition-test build/roll-test
 	./build/neutral-balance-test
 	./build/lut-adapter-test
 	./build/color-encoding-test
 	python3 tools/camera_runtime_contract.py --check
 	python3 tests/camera_ui_package.py
 	./build/hardware-exposure-test
+	./build/camera-exposure-boundary-test
 	./build/hardware-transport-test
 	./build/unit
 	./build/darkroom-test

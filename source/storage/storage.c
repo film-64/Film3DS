@@ -1,9 +1,16 @@
 #include "storage_internal.h"
+#include "darkroom.h"
+#include "film_runtime_contract.h"
+#include <errno.h>
 
 #include <float.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __3DS__
+#include <3ds.h>
+#endif
 
 enum { PROFILE_BYTES = 172, FRAME_HEADER = 304, FRAME_HEADER_V2 = 308, VERSION = 1 };
 enum { FRAME_HEADER_V3 = FRAME_HEADER_V2 + 4 * FILM_TONE_COUNT };
@@ -91,7 +98,12 @@ FilmStatus film_write_begin(FilmWrite *write, const char *path)
     int fd = mkstemp(temporary);
     if (fd < 0) { free(temporary); return FILM_IO; }
     FILE *file = fdopen(fd, "wb");
-    if (!file) { close(fd); remove(temporary); free(temporary); return FILM_IO; }
+    if (!file) {
+        int error = errno;
+        close(fd); remove(temporary); free(temporary);
+        errno = error;
+        return FILM_IO;
+    }
     *write = (FilmWrite){file, temporary, path};
     return FILM_OK;
 }
@@ -103,6 +115,53 @@ FilmStatus film_write_end(FilmWrite *write, FilmStatus status)
     if (status != FILM_OK) remove(write->temporary);
     free(write->temporary);
     return status;
+}
+
+static FilmStatus write_end_new(FilmWrite *write, FilmStatus status, FilmPresetWriteDetail *detail)
+{
+    if (fclose(write->file) != 0 && status == FILM_OK) {
+        status = FILM_IO;
+        if (detail) *detail = (FilmPresetWriteDetail){"close", errno, 0};
+    }
+    if (status == FILM_OK) {
+        if (detail) *detail = (FilmPresetWriteDetail){.preset_write_stage="publish"};
+#ifdef __3DS__
+        /* libctru POSIX rename can delete the destination before retrying.
+         * Publish directly through the SD service's no-replace operation. */
+        const char prefix[] = "sdmc:/";
+        if (strncmp(write->destination, prefix, sizeof prefix - 1)) status = FILM_INVALID;
+        else {
+            FS_Archive archive;
+            Result rc = FSUSER_OpenArchive(&archive, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, ""));
+            if (R_SUCCEEDED(rc)) {
+                rc = FSUSER_RenameFile(archive, fsMakePath(PATH_ASCII, write->temporary + 5),
+                                      archive, fsMakePath(PATH_ASCII, write->destination + 5));
+                FSUSER_CloseArchive(archive);
+            }
+            if (R_FAILED(rc)) {
+                if (detail) detail->preset_fs_result = (uint32_t)rc;
+                status = R_DESCRIPTION(rc) == RD_ALREADY_EXISTS ? FILM_STATE : FILM_IO;
+            }
+        }
+#else
+        if (link(write->temporary, write->destination) != 0) {
+            if (detail) detail->system_error = errno;
+            status = errno == EEXIST ? FILM_STATE : FILM_IO;
+        }
+#endif
+    }
+#ifndef __3DS__
+    remove(write->temporary); /* The destination keeps its link after publication. */
+#else
+    if (status != FILM_OK) remove(write->temporary);
+#endif
+    free(write->temporary);
+    return status;
+}
+
+FilmStatus film_write_end_new(FilmWrite *write, FilmStatus status)
+{
+    return write_end_new(write, status, NULL);
 }
 
 FilmStatus film_profile_write(const char *path, const FilmProfile *profile)
@@ -149,6 +208,287 @@ FilmStatus film_profile_read(const char *path, FilmProfile *profile)
     return status;
 }
 
+static void pack_recipe(uint8_t *header, unsigned version, const FilmRecipe *r)
+{
+    header[48] = r->aspect;
+    header[49] = r->scale;
+    header[50] = r->filter;
+    header[51] = r->yuv;
+    put32(header + 52, r->grain_seed);
+    put_float(header + 56, r->grain_amount);
+    put32(header + 60, r->jpeg_quality);
+    memcpy(header + 64, r->lut_id, strlen(r->lut_id) + 1);
+    put_profile(header + 128, &r->profile);
+    if (version >= 2) put_float(header + FRAME_HEADER - 4, r->base_saturation);
+    if (version >= 3)
+        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
+            put_float(header + FRAME_HEADER_V2 - 4 + 4 * i, r->tone.value[i]);
+    if (version >= 4) {
+        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
+            put_float(header + FRAME_HEADER_V3 - 4 + 4 * i, r->input_tone.value[i]);
+        put32(header + FRAME_HEADER_V4 - 8, (uint32_t)(r->sharpness + 5));
+    }
+    if (version >= 5)
+        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
+            put_float(header + FRAME_HEADER_V4 - 4 + 4 * i, r->output_tone.value[i]);
+    if (version==6) {
+        unsigned values[]={r->white_balance.kelvin,(unsigned)(r->white_balance.red+9),
+            (unsigned)(r->white_balance.blue+9),r->crop_percent,r->crop_x,r->crop_y,r->crop_positioned?1u:0u};
+        for (unsigned i=0;i<7;++i) put32(header+FRAME_HEADER_V5-4+4*i,values[i]);
+    }
+}
+
+static FilmStatus unpack_recipe(const uint8_t *h, unsigned version, FilmRecipe *r)
+{
+    r->aspect = h[48]; r->scale = h[49]; r->filter = h[50]; r->yuv = h[51];
+    r->grain_seed = get32(h + 52);
+    r->grain_amount = get_float(h + 56);
+    if (version >= 2) r->base_saturation = get_float(h + FRAME_HEADER - 4);
+    if (version >= 3)
+        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
+            r->tone.value[i] = get_float(h + FRAME_HEADER_V2 - 4 + 4 * i);
+    if (version >= 4) {
+        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
+            r->input_tone.value[i] = get_float(h + FRAME_HEADER_V3 - 4 + 4 * i);
+        uint32_t sharpness = get32(h + FRAME_HEADER_V4 - 8);
+        if (sharpness > 10) return FILM_CORRUPT;
+        r->sharpness = (int)sharpness - 5;
+    }
+    if (version >= 5)
+        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
+            r->output_tone.value[i] = get_float(h + FRAME_HEADER_V4 - 4 + 4 * i);
+    if (version==6) {
+        uint32_t red=get32(h+FRAME_HEADER_V5),blue=get32(h+FRAME_HEADER_V5+4),flags=get32(h+FRAME_HEADER_V6-8);
+        if (red>18 || blue>18 || flags>1) return FILM_CORRUPT;
+        r->white_balance=(FilmWhiteBalance){get32(h+FRAME_HEADER_V5-4),(int)red-9,(int)blue-9};
+        r->crop_percent=get32(h+FRAME_HEADER_V5+8);
+        r->crop_x=get32(h+FRAME_HEADER_V5+12); r->crop_y=get32(h+FRAME_HEADER_V5+16);
+        r->crop_positioned=flags!=0;
+    }
+    r->jpeg_quality = get32(h + 60);
+    memcpy(r->lut_id, h + 64, sizeof r->lut_id);
+    r->profile = get_profile(h + 128);
+    return film_recipe_validate(r);
+}
+
+enum { PRESET_OPTIONS = FRAME_HEADER_V6, PRESET_BYTES = PRESET_OPTIONS + 48 };
+
+FilmDarkroomPreset film_darkroom_preset_default(void)
+{
+    return (FilmDarkroomPreset){.recipe=film_default_recipe(), .grain=FILM_GRAIN_MEDIUM,
+        .grain_size=1, .grain_shadow=.8f, .grain_mid=1.1f, .grain_highlight=.7f};
+}
+
+void film_darkroom_preset_normalize(FilmDarkroomPreset *preset)
+{
+    preset->recipe.crop_x = preset->recipe.crop_y = 0;
+    preset->recipe.crop_positioned = false;
+    if (preset->recipe.crop_percent == 100) preset->recipe.crop_percent = 0;
+    preset->recipe.grain_seed = film_default_recipe().grain_seed;
+    if (preset->shot_curve_mode == 1) {
+        preset->recipe.input_tone.value[FILM_TONE_EV] = 0;
+        preset->raw_shadows = preset->raw_midtones = preset->raw_highlights = 0;
+        preset->raw_shoulder = preset->raw_local = 0;
+    }
+}
+
+static FilmStatus preset_record(uint8_t data[PRESET_BYTES], const FilmDarkroomPreset *preset)
+{
+    if (!preset || film_recipe_validate(&preset->recipe) != FILM_OK ||
+        (unsigned)preset->grain >= FILM_GRAIN_COUNT || preset->raw_calibration > 2 ||
+        preset->shot_curve_mode > 2) return FILM_INVALID;
+    const float values[] = {preset->grain_size, preset->grain_shadow, preset->grain_mid,
+        preset->grain_highlight, preset->chroma_denoise, preset->raw_shadows,
+        preset->raw_midtones, preset->raw_highlights, preset->raw_shoulder, preset->raw_local};
+    const float minima[] = {.25f,0,0,0,0,-2.5f,-2.5f,-2.5f,0,0};
+    const float maxima[] = {4,2,2,2,1,2.5f,2.5f,2.5f,.95f,1};
+    memset(data, 0, PRESET_BYTES);
+    memcpy(data, "F3DP", 4);
+    put32(data + 4, 1);
+    pack_recipe(data, 6, &preset->recipe);
+    uint8_t *options = data + PRESET_OPTIONS;
+    options[0] = preset->grain;
+    options[1] = preset->halation | (preset->grain_gpu << 1);
+    options[2] = preset->raw_calibration;
+    options[3] = preset->shot_curve_mode;
+    for (unsigned i = 0; i < sizeof values / sizeof *values; ++i) {
+        if (!isfinite(values[i]) || values[i] < minima[i] || values[i] > maxima[i]) return FILM_INVALID;
+        put_float(options + 4 + i * 4, values[i] == 0 ? 0 : values[i]);
+    }
+    put32(data + PRESET_BYTES - 4, ~crc32(UINT32_MAX, data, PRESET_BYTES - 4));
+    return FILM_OK;
+}
+
+bool film_darkroom_preset_is_default(const FilmDarkroomPreset *preset)
+{
+    if (!preset) return false;
+    FilmDarkroomPreset value = *preset, defaults = film_darkroom_preset_default();
+    film_darkroom_preset_normalize(&value);
+    if (value.shot_curve_mode == 2) value.shot_curve_mode = 0;
+    uint8_t actual[PRESET_BYTES], expected[PRESET_BYTES];
+    return preset_record(actual, &value) == FILM_OK && preset_record(expected, &defaults) == FILM_OK &&
+           !memcmp(actual, expected, sizeof actual);
+}
+
+typedef struct {
+    FilmDarkroomPreset preset;
+    uint32_t generation;
+    FilmStatus status;
+    bool exists;
+    int error;
+} PresetSlot;
+
+static FilmStatus decode_preset_record(uint8_t data[PRESET_BYTES], PresetSlot *slot)
+{
+    uint32_t version = get32(data + 4), generation = get32(data + 8);
+    if (memcmp(data, "F3DP", 4) || (version != 1 && version != 2) ||
+        (version == 2 && !generation) ||
+        get32(data + PRESET_BYTES - 4) != ~crc32(UINT32_MAX, data, PRESET_BYTES - 4)) return FILM_CORRUPT;
+    FilmDarkroomPreset preset = {0};
+    if (unpack_recipe(data, 6, &preset.recipe) != FILM_OK) return FILM_CORRUPT;
+    const uint8_t *options = data + PRESET_OPTIONS;
+    preset.grain = options[0];
+    if (options[1] > 3) return FILM_CORRUPT;
+    preset.halation = options[1] & 1;
+    preset.grain_gpu = options[1] & 2;
+    preset.raw_calibration = options[2];
+    preset.shot_curve_mode = options[3];
+    float *values[] = {&preset.grain_size, &preset.grain_shadow, &preset.grain_mid,
+        &preset.grain_highlight, &preset.chroma_denoise, &preset.raw_shadows,
+        &preset.raw_midtones, &preset.raw_highlights, &preset.raw_shoulder, &preset.raw_local};
+    for (unsigned i = 0; i < sizeof values / sizeof *values; ++i) *values[i] = get_float(options + 4 + 4 * i);
+    if (preset_record(data, &preset) != FILM_OK) return FILM_CORRUPT;
+    film_darkroom_preset_normalize(&preset);
+    slot->generation = version == 2 ? generation : 0;
+    slot->preset = preset;
+    return FILM_OK;
+}
+
+static FilmStatus read_preset_bytes(const char *path, uint8_t data[PRESET_BYTES], bool *exists, int *error)
+{
+    *exists = false;
+    *error = 0;
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        if (errno == ENOENT) return FILM_OK;
+        *error = errno;
+        return FILM_IO;
+    }
+    *exists = true;
+    errno = 0;
+    bool complete = fread(data, 1, PRESET_BYTES, file) == PRESET_BYTES && fgetc(file) == EOF;
+    if (ferror(file)) *error = errno ? errno : EIO;
+    if (fclose(file) && !*error) *error = errno ? errno : EIO;
+    if (*error) return FILM_IO;
+    return complete ? FILM_OK : FILM_CORRUPT;
+}
+
+static void scan_preset_slot(const char *path, PresetSlot *slot)
+{
+    uint8_t data[PRESET_BYTES];
+    slot->status = read_preset_bytes(path, data, &slot->exists, &slot->error);
+    if (slot->status == FILM_OK && slot->exists) slot->status = decode_preset_record(data, slot);
+}
+
+static int newest_preset_slot(const PresetSlot slots[2])
+{
+    int newest = -1;
+    for (int i = 0; i < 2; ++i)
+        if (slots[i].exists && slots[i].status == FILM_OK &&
+            (newest < 0 || slots[i].generation > slots[newest].generation)) newest = i;
+    return newest;
+}
+
+static FilmStatus preset_slot_paths(const char *path, char alternate[512])
+{
+    if (!path || !*path) return FILM_INVALID;
+    int count = snprintf(alternate, 512, "%s.bak", path);
+    return count > 0 && count < 512 ? FILM_OK : FILM_INVALID;
+}
+
+FilmStatus film_darkroom_preset_write(const char *path, const FilmDarkroomPreset *preset,
+                                      FilmPresetWriteDetail *details)
+{
+    FilmPresetWriteDetail local;
+    FilmPresetWriteDetail *detail = details ? details : &local;
+    *detail = (FilmPresetWriteDetail){.preset_write_stage="parameters"};
+    if (!film_runtime_source_valid("film-darkroom-preset/v1")) return FILM_STATE;
+    if (!preset) return FILM_INVALID;
+    char alternate[512];
+    if (preset_slot_paths(path, alternate) != FILM_OK) return FILM_INVALID;
+    FilmDarkroomPreset portable = *preset;
+    film_darkroom_preset_normalize(&portable);
+    uint8_t data[PRESET_BYTES];
+    FilmStatus status = preset_record(data, &portable);
+    if (status != FILM_OK) return status;
+
+    const char *paths[] = {path, alternate};
+    PresetSlot slots[2] = {0};
+    for (unsigned i = 0; i < 2; ++i) {
+        scan_preset_slot(paths[i], &slots[i]);
+        if (slots[i].status == FILM_IO) {
+            *detail = (FilmPresetWriteDetail){"inspect", slots[i].error, 0};
+            return FILM_IO;
+        }
+    }
+    int newest = newest_preset_slot(slots);
+    unsigned inactive = newest == 0 ? 1 : 0;
+    uint32_t generation = newest < 0 ? 0 : slots[newest].generation;
+    if (generation == UINT32_MAX) return FILM_STATE;
+    put32(data + 4, 2);
+    put32(data + 8, generation + 1);
+    put32(data + PRESET_BYTES - 4, ~crc32(UINT32_MAX, data, PRESET_BYTES - 4));
+
+    /* Only retire the inactive record. The last verified copy still exists
+       even if allocation, writing, publication or readback is interrupted. */
+    if (slots[inactive].exists && unlink(paths[inactive]) != 0) {
+        *detail = (FilmPresetWriteDetail){"retire old", errno, 0};
+        return FILM_IO;
+    }
+    FilmWrite write;
+    status = film_write_begin(&write, paths[inactive]);
+    if (status != FILM_OK) {
+        *detail = (FilmPresetWriteDetail){"create", status == FILM_IO ? errno : 0, 0};
+        return status;
+    }
+    if (fwrite(data, 1, sizeof data, write.file) != sizeof data) {
+        *detail = (FilmPresetWriteDetail){"write", errno, 0};
+        status = FILM_IO;
+    }
+    status = write_end_new(&write, status, detail);
+    if (status != FILM_OK) return status;
+
+    uint8_t readback[PRESET_BYTES];
+    bool exists;
+    int error;
+    status = read_preset_bytes(paths[inactive], readback, &exists, &error);
+    if (status == FILM_OK && (!exists || memcmp(data, readback, sizeof data))) status = FILM_CORRUPT;
+    if (status != FILM_OK) {
+        *detail = (FilmPresetWriteDetail){"verify", error, 0};
+        unlink(paths[inactive]);
+    }
+    return status;
+}
+
+FilmStatus film_darkroom_preset_read(const char *path, FilmDarkroomPreset *out)
+{
+    if (!film_runtime_source_valid("film-darkroom-preset/v1")) return FILM_STATE;
+    char alternate[512];
+    if (!out || preset_slot_paths(path, alternate) != FILM_OK) return FILM_INVALID;
+    PresetSlot slots[2] = {0};
+    scan_preset_slot(path, &slots[0]);
+    scan_preset_slot(alternate, &slots[1]);
+    int newest = newest_preset_slot(slots);
+    if (newest >= 0) {
+        *out = slots[newest].preset;
+        return FILM_OK;
+    }
+    if (slots[0].status == FILM_IO || slots[1].status == FILM_IO) return FILM_IO;
+    if (slots[0].exists || slots[1].exists) return FILM_CORRUPT;
+    *out = film_darkroom_preset_default();
+    return FILM_OK;
+}
+
 FilmStatus film_frame_write(const char *path, const FilmFrame *frame)
 {
     if (!frame || !frame->source.pixels) return FILM_INVALID;
@@ -187,32 +527,7 @@ FilmStatus film_frame_write(const char *path, const FilmFrame *frame)
     put32(header + 36, frame->exposure_us);
     put32(header + 40, frame->iso);
     put32(header + 44, frame->camera);
-    header[48] = r->aspect;
-    header[49] = r->scale;
-    header[50] = r->filter;
-    header[51] = r->yuv;
-    put32(header + 52, r->grain_seed);
-    put_float(header + 56, r->grain_amount);
-    put32(header + 60, r->jpeg_quality);
-    memcpy(header + 64, r->lut_id, strlen(r->lut_id) + 1);
-    put_profile(header + 128, &r->profile);
-    if (version >= 2) put_float(header + FRAME_HEADER - 4, r->base_saturation);
-    if (version >= 3)
-        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
-            put_float(header + FRAME_HEADER_V2 - 4 + 4 * i, r->tone.value[i]);
-    if (version >= 4) {
-        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
-            put_float(header + FRAME_HEADER_V3 - 4 + 4 * i, r->input_tone.value[i]);
-        put32(header + FRAME_HEADER_V4 - 8, (uint32_t)(r->sharpness + 5));
-    }
-    if (version >= 5)
-        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
-            put_float(header + FRAME_HEADER_V4 - 4 + 4 * i, r->output_tone.value[i]);
-    if (version==6) {
-        unsigned values[]={r->white_balance.kelvin,(unsigned)(r->white_balance.red+9),
-            (unsigned)(r->white_balance.blue+9),r->crop_percent,r->crop_x,r->crop_y,r->crop_positioned?1u:0u};
-        for (unsigned i=0;i<7;++i) put32(header+FRAME_HEADER_V5-4+4*i,values[i]);
-    }
+    pack_recipe(header, version, r);
     uint32_t crc = crc32(UINT32_MAX, header, header_size - 4);
     put32(header + header_size - 4, ~crc32(crc, image->pixels, bytes));
     FilmWrite write;
@@ -252,35 +567,7 @@ static FilmStatus read_frame(FILE *file, FilmFrame *frame)
     frame->iso = get32(h + 40);
     frame->camera = get32(h + 44);
     FilmRecipe *r = &frame->recipe;
-    r->aspect = h[48]; r->scale = h[49]; r->filter = h[50]; r->yuv = h[51];
-    r->grain_seed = get32(h + 52);
-    r->grain_amount = get_float(h + 56);
-    if (version >= 2) r->base_saturation = get_float(h + FRAME_HEADER - 4);
-    if (version >= 3)
-        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
-            r->tone.value[i] = get_float(h + FRAME_HEADER_V2 - 4 + 4 * i);
-    if (version >= 4) {
-        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
-            r->input_tone.value[i] = get_float(h + FRAME_HEADER_V3 - 4 + 4 * i);
-        uint32_t sharpness = get32(h + FRAME_HEADER_V4 - 8);
-        if (sharpness > 10) return FILM_CORRUPT;
-        r->sharpness = (int)sharpness - 5;
-    }
-    if (version >= 5)
-        for (unsigned i = 0; i < FILM_TONE_COUNT; ++i)
-            r->output_tone.value[i] = get_float(h + FRAME_HEADER_V4 - 4 + 4 * i);
-    if (version==6) {
-        uint32_t red=get32(h+FRAME_HEADER_V5),blue=get32(h+FRAME_HEADER_V5+4),flags=get32(h+FRAME_HEADER_V6-8);
-        if (red>18 || blue>18 || flags>1) return FILM_CORRUPT;
-        r->white_balance=(FilmWhiteBalance){get32(h+FRAME_HEADER_V5-4),(int)red-9,(int)blue-9};
-        r->crop_percent=get32(h+FRAME_HEADER_V5+8);
-        r->crop_x=get32(h+FRAME_HEADER_V5+12); r->crop_y=get32(h+FRAME_HEADER_V5+16);
-        r->crop_positioned=flags!=0;
-    }
-    r->jpeg_quality = get32(h + 60);
-    memcpy(r->lut_id, h + 64, sizeof r->lut_id);
-    r->profile = get_profile(h + 128);
-    status = film_recipe_validate(r);
+    status = unpack_recipe(h, version, r);
     if (status != FILM_OK) return status;
     unsigned scaled_w, scaled_h;
     FilmRect rect;

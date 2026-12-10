@@ -1,8 +1,6 @@
 #include "roll.h"
 #include "film_runtime_contract.h"
 #include "storage_internal.h"
-#include "exposure_matrix.h"
-#include "gray_capture.h"
 #include <float.h>
 #include <errno.h>
 #include <math.h>
@@ -87,23 +85,6 @@ FilmStatus film_roll_decode(const char *source,const char *originals,const char 
         s=film_raw_frame_scene(&frame,NULL,&scene);
         if(s==FILM_OK){last_stage="DNG recheck";s=original_stat(originals,id,&after,name);}
         if(s==FILM_OK&&!same_original(&before,&after))s=FILM_CORRUPT;
-        /* Fit only at explicit Roll decode, never in the shutter worker.
-         * F3EM is optional derived metadata; older RAWs stay decodable.
-         * No image data or original DNG is written by this operation. */
-        if(s==FILM_OK){
-            FilmExposureMatrix matrix={0};
-            FilmStatus metadata=film_exposure_matrix_read("film-exposure-matrix-read/v1",previews,id,
-                source_crc,&matrix);
-            /* A gray diagnostic is deliberately unfit until its Display-gray
-             * calibration and paired YUV have been measured together.
-             * Never fill its F3E with an uncalibrated neutral-scene guess. */
-            FilmStatus gray=film_gray_pair_verify("film-gray-pair-verify/v1",
-                previews,id,source_crc);
-            if(metadata==FILM_OK && gray==FILM_IO &&
-               matrix.preview_valid && !matrix.fitted &&
-               film_exposure_matrix_fit("film-exposure-matrix-fit/v1",&matrix,&scene)==FILM_OK)
-                (void)film_exposure_matrix_write("film-exposure-matrix-write/v1",previews,&matrix);
-        }
         if(s==FILM_OK){last_stage="F3C scene cache write";s=write_cache(&scene,&before,previews,id,source_crc);}
         if(s==FILM_OK){
             last_stage="JPG/F3I preview publish";

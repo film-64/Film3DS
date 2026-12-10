@@ -10,6 +10,13 @@ void film_3ds_develop_release(void);
 FilmStatus film_3ds_canvas_output(const char *,const FilmDevelopCanvas *,const FilmRecipe *,
     const FilmDevelopOptions *,FilmImage *);
 
+typedef struct FilmGpuOutputTiming {
+    uint64_t cpu_prepare_ticks, upload_ticks, submit_ticks, transfer_ticks;
+    uint64_t queue_wait_ticks, layout_ticks, output_ticks;
+    unsigned tiles;
+    bool partitioned;
+} FilmGpuOutputTiming;
+
 typedef struct {
     bool gpu_accepted;
     const char *gpu_error;

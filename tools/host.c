@@ -138,7 +138,7 @@ int main(int argc, char **argv)
         FilmProfile profile = film_default_recipe().profile;
         status = film_profile_write(argv[2], &profile);
     } else if ((argc == 4 || argc == 6) && !strcmp(argv[1], "mock")) {
-        FilmDebug d = {.ops = {mock_init, mock_capture, ticks, NULL},
+        FilmDebug d = {.ops = {.init=mock_init, .capture=mock_capture, .microseconds=ticks},
                        .jpeg_path = argv[2], .source_path = argv[3], .ui = film_ui_new(3)};
         FilmLut lut = {0};
         status = FILM_OK;

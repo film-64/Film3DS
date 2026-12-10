@@ -51,21 +51,36 @@ static void release_preview(FilmCamera *cam,bool safe)
     cam->preview_signaled = false;
 }
 
-void film_camera_close(FilmCamera *cam)
+static void close_camera(FilmCamera *cam, bool allow_stop_and_restore)
 {
-    cam->ae_window_applied=false;
-    film_camera_raw_invalidate(cam);
     if (!cam->initialized) return;
-    film_camera_stop_port(cam->port,cam->runtime_log,&cam->dma_safe);
-    if(cam->dma_safe)film_camera_close_manual_exposure(cam);
-    else {film_register_close(&cam->exposure_transport);cam->exposure.failed=true;}
+    cam->ae_window_applied = false;
+    film_camera_raw_invalidate(cam);
+    if (allow_stop_and_restore && (cam->streaming || cam->preview_event || !cam->dma_safe))
+        film_camera_stop_port(cam->port, cam->runtime_log, &cam->dma_safe);
+    if (allow_stop_and_restore && cam->dma_safe) film_camera_close_manual_exposure(cam);
+    else {
+        film_register_close(&cam->exposure_transport);
+        if (cam->exposure_requested) cam->exposure.failed = true;
+    }
     CAMU_Activate(SELECT_NONE);
     camExit();
     cam->initialized = false;
     cam->streaming = false;
-    if(!cam->dma_safe&&cam->runtime_log){fputs("CAM unsafe stop: DMA quarantined; register restore skipped\n",cam->runtime_log);fflush(cam->runtime_log);}
-    release_preview(cam,cam->dma_safe);
+    if (!cam->dma_safe && cam->runtime_log)
+        fputs("CAM unsafe stop: DMA quarantined; register restore skipped\n", cam->runtime_log);
+    release_preview(cam, cam->dma_safe);
     cam->exposure_requested = false;
+}
+
+void film_camera_close(FilmCamera *cam)
+{
+    close_camera(cam, true);
+}
+
+void film_camera_abandon(FilmCamera *cam)
+{
+    close_camera(cam, false);
 }
 
 FilmStatus film_camera_open(FilmCamera *cam, FilmPixelFormat format, FilmSensor sensor)
@@ -142,26 +157,6 @@ FilmStatus film_camera_yuv_matrix(FilmCamera *cam, FilmYuv *matrix)
     return FILM_UNSUPPORTED;
 }
 
-FilmStatus film_camera_set_ae_window(FilmCamera *cam,FilmAeRegion region)
-{
-    if(!film_runtime_source_valid("film-camera-ae-window/v1"))return FILM_STATE;
-    if(!cam||!film_ae_region_valid(region))return FILM_INVALID;
-    if(!cam->initialized||cam->exposure_mode!=FILM_EXPOSURE_NATIVE_AE||
-       cam->streaming||cam->preview_event||!cam->dma_safe)return FILM_STATE;
-    const u32 select=selectors[cam->sensor-FILM_CAMERA_REAR1];
-    Result rc=CAMU_SetAutoExposureWindow(select,(s16)region.x,(s16)region.y,
-                                          (s16)region.width,(s16)region.height);
-    cam->last_result=rc;
-    cam->ae_window_applied=R_SUCCEEDED(rc);
-    if(cam->ae_window_applied)cam->ae_window=region;
-    if(cam->runtime_log){
-        fprintf(cam->runtime_log,"source=film-camera-ae-window/v1 x=%u y=%u w=%u h=%u result=%08lx\n",
-            region.x,region.y,region.width,region.height,(unsigned long)rc);
-        fflush(cam->runtime_log);
-    }
-    return R_SUCCEEDED(rc)?FILM_OK:FILM_DEVICE;
-}
-
 FilmStatus film_camera_set_control(FilmCamera *cam, FilmCameraControl control, int value)
 {
     if (!cam->initialized) return FILM_STATE;
@@ -169,20 +164,11 @@ FilmStatus film_camera_set_control(FilmCamera *cam, FilmCameraControl control, i
     Result rc;
     switch (control) {
     case FILM_CAM_EXPOSURE:
-        if (!film_runtime_source_valid("film-camera-native-exposure/v1")) return FILM_STATE;
-        if (value < (cam->exposure_mode==FILM_EXPOSURE_MANUAL?
-                     FILM_MANUAL_EXPOSURE_MIN:FILM_EXPOSURE_MIN) ||
-            value > (cam->exposure_mode==FILM_EXPOSURE_MANUAL?
-                     FILM_MANUAL_EXPOSURE_MAX:FILM_EXPOSURE_MAX)) return FILM_INVALID;
-        if(cam->exposure_mode==FILM_EXPOSURE_MANUAL&&!cam->exposure_requested)return FILM_STATE;
+        if (value < FILM_MANUAL_EXPOSURE_MIN || value > FILM_MANUAL_EXPOSURE_MAX) return FILM_INVALID;
+        if (cam->exposure_mode != FILM_EXPOSURE_MANUAL || !cam->exposure_requested ||
+            cam->streaming || cam->preview_event || !cam->dma_safe) return FILM_STATE;
         film_camera_raw_invalidate(cam);
-        if (cam->exposure_requested) {
-            FilmStatus status = film_hardware_step(&cam->exposure, value, "film-camera-exposure/v1");
-            if (status == FILM_OK && !cam->exposure.ready) cam->preview_ready = false;
-            return status;
-        }
-        rc = CAMU_SetExposure(sensor, (s8)value);
-        break;
+        return film_hardware_step(&cam->exposure, value, "film-camera-exposure/v1");
     case FILM_CAM_WB:
         if (value < WHITE_BALANCE_AUTO || value > WHITE_BALANCE_7000K) return FILM_INVALID;
         film_camera_raw_invalidate(cam);
@@ -238,22 +224,33 @@ static unsigned elapsed_us(u64 start, u64 end)
     return (end - start) * UINT64_C(1000000) / SYSCLOCK_ARM11;
 }
 
-static Result start_capture(FilmCamera *cam)
-{
-    if (cam->streaming) return 0;
-    Result rc = CAMU_ClearBuffer(cam->port);
-    if (R_SUCCEEDED(rc)) rc = CAMU_StartCapture(cam->port);
-    cam->streaming = R_SUCCEEDED(rc);
-    return rc;
-}
-
 static Result arm_preview(FilmCamera *cam)
 {
     cam->preview_signaled = false;
+    /* A failed arm can leave the port in an uncertain state. Free buffers
+     * only after the ordinary stop boundary proves they are idle. */
+    cam->dma_safe = false;
     Result rc = CAMU_SetReceiving(&cam->preview_event, cam->preview_dma[cam->preview_pending],
                                   cam->port, frame_bytes(cam), (s16)cam->transfer);
-    if(R_SUCCEEDED(rc))cam->dma_safe=false;
     cam->preview_deadline = osGetTime() + 1500;
+    return rc;
+}
+
+static Result start_preview_receive(FilmCamera *cam)
+{
+    if (cam->streaming) return arm_preview(cam);
+    if (!cam->dma_safe || cam->preview_event)
+        return MAKERESULT(RL_PERMANENT, RS_INVALIDSTATE, RM_CAM, RD_INVALID_RESULT_VALUE);
+    Result rc = CAMU_ClearBuffer(cam->port);
+    if (R_SUCCEEDED(rc)) {
+        cam->preview_stage = "start";
+        rc = CAMU_StartCapture(cam->port);
+        cam->streaming = R_SUCCEEDED(rc);
+    }
+    if (R_SUCCEEDED(rc)) {
+        cam->preview_stage = "arm";
+        rc = arm_preview(cam);
+    }
     return rc;
 }
 
@@ -261,7 +258,7 @@ FilmStatus film_camera_preview_stop(FilmCamera *cam)
 {
     if (!cam->preview_dma[0]) return FILM_OK;
     Result rc = film_camera_stop_port(cam->port,atomic_load(&cam->debug_mode)?cam->runtime_log:NULL,&cam->dma_safe);
-    if (R_FAILED(rc)) film_camera_close(cam);
+    if (R_FAILED(rc)) film_camera_abandon(cam);
     else {
         cam->streaming = false;
         release_preview(cam,cam->dma_safe);
@@ -281,21 +278,21 @@ FilmStatus film_camera_set_zoom(FilmCamera *cam, unsigned zoom)
     if (cam->streaming) {
         Result stopped=film_camera_stop_port(cam->port,cam->runtime_log,&cam->dma_safe);
         if (R_FAILED(stopped)) {
-            film_camera_close(cam);
+            film_camera_abandon(cam);
             cam->last_result = stopped;
             return FILM_DEVICE;
         }
         cam->streaming = false;
     }
     Result rc = set_window(cam, zoom);
-    if (R_FAILED(rc) && R_FAILED(set_window(cam, old_zoom))) film_camera_close(cam);
+    if (R_FAILED(rc) && R_FAILED(set_window(cam, old_zoom))) film_camera_abandon(cam);
     cam->last_result = rc;
     return R_SUCCEEDED(rc) ? FILM_OK : FILM_DEVICE;
 }
 
 FilmStatus film_camera_preview_start(FilmCamera *cam)
 {
-    if (!cam->initialized) return FILM_STATE;
+    if (film_camera_preview_access(cam) != FILM_OK) return FILM_STATE;
     if (cam->preview_event) return FILM_OK;
     cam->last_result = 0;
     cam->preview_stage = "DMA";
@@ -306,12 +303,8 @@ FilmStatus film_camera_preview_start(FilmCamera *cam)
         if (R_FAILED(rc)) { cam->last_result = rc; release_preview(cam,true); return FILM_DEVICE; }
     }
     cam->preview_pending = 0;
-    cam->preview_stage = "start";
-    Result rc = start_capture(cam);
-    if (R_SUCCEEDED(rc)) {
-        cam->preview_stage = "arm";
-        rc = arm_preview(cam);
-    }
+    cam->preview_stage = "clear";
+    Result rc = start_preview_receive(cam);
     if (R_FAILED(rc)) film_camera_preview_stop(cam);
     cam->last_result = rc;
     return R_SUCCEEDED(rc) ? FILM_OK : FILM_DEVICE;
@@ -320,37 +313,55 @@ FilmStatus film_camera_preview_start(FilmCamera *cam)
 FilmStatus film_camera_preview_poll(FilmCamera *cam, FilmImage *image)
 {
     *image = (FilmImage){0};
-    if (!cam->preview_event) return FILM_STATE;
+    if (film_camera_preview_access(cam) != FILM_OK || !cam->preview_event) return FILM_STATE;
     cam->preview_stage = "wait";
     Result rc = cam->preview_signaled ? 0 : svcWaitSynchronization(cam->preview_event, 0);
     if (R_DESCRIPTION(rc) == RD_TIMEOUT && osGetTime() < cam->preview_deadline) return FILM_OK;
     bool received = false;
-    if (R_SUCCEEDED(rc)) {
+    if (rc == 0) {
         cam->preview_stage = "receive";
         cam->preview_signaled = true;
         rc = film_camera_read_bool(8,cam->port,&received,atomic_load(&cam->debug_mode)?cam->runtime_log:NULL);
     }
-    if (R_SUCCEEDED(rc) && !received && osGetTime() < cam->preview_deadline) return FILM_OK;
-    if (R_SUCCEEDED(rc) && received) {
+    if (rc == 0 && !received && osGetTime() < cam->preview_deadline) return FILM_OK;
+    if (rc == 0 && received) {
         uint8_t *pixels = cam->preview_dma[cam->preview_pending];
         svcCloseHandle(cam->preview_event);
         cam->preview_event = 0;
         cam->preview_stage = "cache";
         rc = GSPGPU_InvalidateDataCache(pixels, frame_bytes(cam));
+        if (R_SUCCEEDED(rc) && cam->exposure.active && !cam->exposure.ready && !cam->exposure.failed) {
+            if (!cam->exposure.phase && cam->exposure.remaining == 1) {
+                rc = film_camera_stop_port(cam->port, cam->runtime_log, &cam->dma_safe);
+                cam->streaming = false;
+                if (R_FAILED(rc)) {
+                    film_camera_abandon(cam);
+                    cam->last_result = rc;
+                    return FILM_DEVICE;
+                }
+            }
+            if (R_SUCCEEDED(rc)) film_camera_progress_manual_exposure(cam);
+        }
         if (R_SUCCEEDED(rc)) {
             cam->preview_pending ^= 1;
             cam->preview_stage = "rearm";
-            rc = arm_preview(cam);
+            rc = start_preview_receive(cam);
         }
         if (R_SUCCEEDED(rc)) {
             cam->preview_ready = true;
             *image = (FilmImage){WIDTH / cam->zoom, HEIGHT / cam->zoom, cam->format, pixels};
-            if(cam->sensor==FILM_CAMERA_REAR1&&!cam->raw_preparation.attempted&&
+            if(cam->sensor==FILM_CAMERA_REAR1&&cam->raw_preparation.state==FILM_RAW_UNPREPARED&&
                (cam->exposure_mode!=FILM_EXPOSURE_MANUAL||cam->exposure.ready))
                 film_camera_prepare_raw(cam,cam->runtime_log);
             return FILM_OK;
         }
     }
+    if (!rc) rc = MAKERESULT(RL_PERMANENT, RS_INVALIDSTATE, RM_CAM, RD_TIMEOUT);
+    if (cam->runtime_log)
+        fprintf(cam->runtime_log, "CAM preview failure stage=%s result=%08lx mode=%u zoom=%u "
+            "manual_phase=%u manual_remaining=%u pending_slot=%u event_signaled=%u\n",
+            cam->preview_stage, (unsigned long)rc, cam->exposure_mode, cam->zoom,
+            cam->exposure.phase, cam->exposure.remaining, cam->preview_pending, cam->preview_signaled);
     film_camera_preview_stop(cam);
     cam->last_result = rc;
     return FILM_DEVICE;
@@ -381,9 +392,13 @@ static FilmStatus capture(FilmCamera *cam, FilmFrame *frame, uint8_t *linear,
     if (!dma) { film_image_free(&source); return FILM_NOMEM; }
     Handle complete = 0;
     Result rc = GSPGPU_FlushDataCache(dma, bytes);
-    if (R_SUCCEEDED(rc)) rc = start_capture(cam);
+    if (R_SUCCEEDED(rc) && !cam->streaming) rc = CAMU_ClearBuffer(cam->port);
     u64 setup = timing ? svcGetSystemTick() : 0;
     if (R_SUCCEEDED(rc)){rc = CAMU_SetReceiving(&complete, dma, cam->port, bytes, (s16)cam->transfer);if(R_SUCCEEDED(rc))cam->dma_safe=false;}
+    if (R_SUCCEEDED(rc) && !cam->streaming) {
+        rc = CAMU_StartCapture(cam->port);
+        cam->streaming = R_SUCCEEDED(rc);
+    }
     u64 armed = timing ? svcGetSystemTick() : 0;
     bool received=false;
     if(R_SUCCEEDED(rc))rc=film_camera_receive_wait(cam,complete,atomic_load(&cam->debug_mode)?cam->runtime_log:NULL,&received);
@@ -394,7 +409,7 @@ static FilmStatus capture(FilmCamera *cam, FilmFrame *frame, uint8_t *linear,
         cam->streaming = false;
         if (R_FAILED(stopped) || R_FAILED(cleared)) {
             if (R_SUCCEEDED(rc)) rc = R_FAILED(stopped) ? stopped : cleared;
-            film_camera_close(cam);
+            film_camera_abandon(cam);
         }
     }
     if (complete) svcCloseHandle(complete);

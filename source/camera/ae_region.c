@@ -19,6 +19,22 @@ static FilmAeRegion resize_at(FilmAeRegion r,unsigned level)
     unsigned nx=cx>width/2?cx-width/2:0,ny=cy>height/2?cy-height/2:0;
     return (FilmAeRegion){cap((nx/2)*2,640-width),cap((ny/2)*2,480-height),width,height};
 }
+FilmAeRegion film_ae_metering_region(FilmAeMetering mode)
+{
+    if (mode != FILM_AE_CENTER) return film_ae_region_default();
+    const unsigned width = 160, height = 120;
+    return (FilmAeRegion){(FILM_AE_VGA_WIDTH - width) / 2,
+                          (FILM_AE_VGA_HEIGHT - height) / 2, width, height};
+}
+
+FilmAeMetering film_ae_metering_step(FilmAeMetering mode, int direction)
+{
+    if ((unsigned)mode >= FILM_AE_METER_COUNT) return FILM_AE_GLOBAL;
+    if (direction > 0) return FILM_AE_CENTER;
+    if (direction < 0) return FILM_AE_GLOBAL;
+    return mode;
+}
+
 FilmAeRegion film_ae_region_resize(FilmAeRegion r,int direction)
 {
     if(!film_ae_region_valid(r))return film_ae_region_default();

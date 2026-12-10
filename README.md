@@ -25,7 +25,12 @@ make -j4 3ds
 python3 tools/verify_3dsx.py Film3DS.3dsx
 ```
 
-将 `Film3DS.3dsx` 复制到 SD 卡的 `/3ds/Film3DS/Film3DS.3dsx`，从 Homebrew Launcher 启动。X 切换页面，B 回取景，方向键改变画幅、输出或暗房参数，A 确认，R 拍摄，L 切换镜头，暗房 A 预览、SELECT 保存当前预览，Y 打开相机控制，START 退出。下屏也可触摸操作。源图在 `rolls/`，JPEG 在 `exports/`，目录均位于 `/3ds/Film3DS/`。
+将 `Film3DS.3dsx` 复制到 SD 卡的 `/3ds/Film3DS/Film3DS.3dsx`，从 Homebrew Launcher 启动。
+取景中 L 开关相机，Y 打开曝光／测光设置，X 切页面，B 回取景，START 退出。
+A、R 或拍摄触控只保存一张全分辨率 RAW DNG 至 `rolls/`。SELECT+A 明确保存 Shot 参考，
+SELECT+R 保存灰阶诊断配对。出现 RAW 准备读取失败时，SELECT+L 可重新准备，不会拍照。
+暗房 A 预览，SELECT 将当前预览另存至 `exports/`。
+[RAW 快门契约与实机验收](docs/RAW_SHUTTER_RUNTIME.md)
 
 | 画幅 | 原尺寸 | 2× |
 | --- | --- | --- |
@@ -34,7 +39,8 @@ python3 tools/verify_3dsx.py Film3DS.3dsx
 | 1:1 | 480×480 | 960×960 |
 | 16:9 | 640×360 | 1280×720 |
 
-以上为全视野采集。实机取景时摇杆上下切换 2×／1×，由 CAM 服务裁切接收画面，2× 时源图为 320×240。十字键上下选择成片 2×／原尺寸，旧胶卷的 1.5× 配方仍可读取。3:2 的输出采用可容纳的最大整数比例矩形，居中裁切。画幅和成片档位在按下快门时写入源图。
+摇杆上下切换 2×／1× 取景，CAM 服务仅裁切预览。普通快门始终保存 640×480 RAW，拍后恢复取景倍率。
+暗房的裁切、输出倍率与效果应用于导出的 JPEG。旧胶卷仍可读取原有配方。
 
 ## 从源图重新洗印
 

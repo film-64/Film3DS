@@ -9,6 +9,11 @@
 #define FILM_GPU_COMPOSE_SIDE 256u
 #define FILM_GPU_COMPOSE_CORE 254u
 #define FILM_GPU_GAIN_LIMIT 1.95f
+#define FILM_CAPTURE_RAW_WIDTH 640u
+#define FILM_CAPTURE_RAW_HEIGHT 480u
+#define FILM_CAPTURE_RAW_BYTES 614400u
+#define FILM_CAPTURE_TRANSFER_UNIT 5120u
+#define FILM_CAPTURE_DMA_GUARD 256u
 #define FILM_RAW_MAX_PIXELS 786432u
 #define FILM_RAW_MAX_BAD_PIXELS 4096u
 #define FILM_NATIVE_MEDIA_MAX_BYTES 16777216u
@@ -27,6 +32,10 @@
 #define FILM_CURVE_WHITE_PUSH 0.025f
 enum { FILM_HW_MIN = -3, FILM_HW_MAX = 3,
        FILM_NATIVE_EXPOSURE_MIN = -5, FILM_NATIVE_EXPOSURE_MAX = 5,
+       FILM_NATIVE_AE_BASE_REGISTER = 0xa24f,
+       FILM_NATIVE_AE_SEQUENCE_REGISTER = 0xa11d,
+       FILM_NATIVE_AE_NEUTRAL_MODE = 1,
+       FILM_NATIVE_AE_COMPENSATED_MODE = 2,
        FILM_HW_CHIP = 8832, FILM_HW_LINES = 704,
        FILM_HW_CHIP_ADDRESS = 0,
        FILM_HW_SENSOR_SELECT = 1,
@@ -41,6 +50,7 @@ enum { FILM_HW_MIN = -3, FILM_HW_MAX = 3,
        FILM_HW_REFRESH_STABLE = 2 };
 static const unsigned short film_hw_coarse[] = {8,16,32,64,128,256,256};
 static const unsigned short film_hw_core[] = {528,528,528,528,528,528,544};
+static const unsigned short film_native_ae_base_targets[] = {42,48,54,61,65,95,83,98,112,137,158};
 #define FILM_HW_REGISTER_SERVICE "cam:c"
 static inline bool film_runtime_source_valid(const char *source)
 {
@@ -62,6 +72,7 @@ static inline bool film_runtime_source_valid(const char *source)
     if (!strcmp(source, "film-roll-capture-save/v1")) return true;
     if (!strcmp(source, "film-app-frozen-evidence/v1")) return true;
     if (!strcmp(source, "film-camera-shutter-raw/v1")) return true;
+    if (!strcmp(source, "film-camera-shutter-shot-reference/v1")) return true;
     if (!strcmp(source, "film-online-evidence-send/v1")) return true;
     if (!strcmp(source, "film-camera-bool-reply/v1")) return true;
     if (!strcmp(source, "film-raw-capture-trace-recover/v1")) return true;
@@ -77,6 +88,10 @@ static inline bool film_runtime_source_valid(const char *source)
     if (!strcmp(source, "film-darkroom-denoise/v1")) return true;
     if (!strcmp(source, "film-roll-pair-publish/v1")) return true;
     if (!strcmp(source, "film-roll-decode/v1")) return true;
+    if (!strcmp(source, "film-darkroom-preset/v1")) return true;
+    if (!strcmp(source, "film-roll-preset-develop/v1")) return true;
+    if (!strcmp(source, "film-roll-export-preview/v1")) return true;
+    if (!strcmp(source, "film-roll-export-delete/v1")) return true;
     if (!strcmp(source, "film-roll-decode-load/v1")) return true;
     if (!strcmp(source, "film-darkroom-scene-preview/v1")) return true;
     if (!strcmp(source, "film-roll-pair-index/v1")) return true;
@@ -84,6 +99,7 @@ static inline bool film_runtime_source_valid(const char *source)
     if (!strcmp(source, "film-roll-original-open/v1")) return true;
     if (!strcmp(source, "film-camera-ui-receiver-reset-deploy/v1")) return true;
     if (!strcmp(source, "film-camera-raw-prepare/v1")) return true;
+    if (!strcmp(source, "film-camera-raw-reprepare/v1")) return true;
     if (!strcmp(source, "film-camera-raw-capture/v1")) return true;
     if (!strcmp(source, "film-app-raw-canvas/v1")) return true;
     if (!strcmp(source, "film-app-raw-import/v1")) return true;
@@ -112,6 +128,7 @@ static inline bool film_runtime_source_valid(const char *source)
     if (!strcmp(source, "film-camera-native-preview/v1")) return true;
     if (!strcmp(source, "film-camera-ae-window/v1")) return true;
     if (!strcmp(source, "film-camera-native-exposure/v1")) return true;
+    if (!strcmp(source, "film-camera-diagnostic-exposure/v1")) return true;
     if (!strcmp(source, "film-camera-manual-setup/v1")) return true;
     if (!strcmp(source, "film-camera-native-capture/v1")) return true;
     if (!strcmp(source, "film-camera-preview/v1")) return true;

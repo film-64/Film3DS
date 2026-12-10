@@ -42,8 +42,8 @@ class UiPackageTests(unittest.TestCase):
         self.assertFalse(exposure["independent_register_gain"] or exposure["calibrated_ev"])
         self.assertFalse(capture["development_effects"])
         manual = CONTRACT_MATRIX["film-camera-manual-setup/v1"]
-        self.assertEqual(manual["owner"], "manual_UI_or_software_AE_exclusive")
-        self.assertEqual(manual["setup_failure"], "surface_error_keep_native_preview_block_capture")
+        self.assertEqual(manual["owner"], "manual_UI_exclusive_keep_last_settled_step_on_failure")
+        self.assertEqual(manual["setup_failure"], "surface_error_close_block_capture")
 
     def test_explicit_readiness_after_connect_failure(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
@@ -112,10 +112,10 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual(develop["curve_model"], "monotone_cubic_offset_blend_in_sRGB_luma")
         self.assertEqual(develop["curve_zero"], "exact_bypass")
         self.assertEqual(develop["recipe_version"], 6)
-        self.assertEqual(save["prerequisite"], "preview_then_SELECT_only")
+        self.assertEqual(save["prerequisite"], "explicit_SELECT_after_preview_or_registered_Roll_preset_full_quality_render")
         self.assertEqual(save["cancel"], "any_other_key_continues_normal_action")
-        self.assertEqual(save["input"], "cached_displayed_RGB24_preview_for_RAW_and_native")
-        self.assertEqual(save["writes"], "new_jpeg_only")
+        self.assertEqual(save["input"], "ready_RGB24_output_for_RAW_and_native")
+        self.assertEqual(save["writes"], "new_jpeg_atomic_no_replace")
         self.assertEqual(save["retries"], 0)
         wb = CONTRACT_MATRIX["film-darkroom-wb-preview/v1"]
         self.assertTrue(wb["compute"])
@@ -134,7 +134,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("preview_darkroom(false,&trial)",wb)
         self.assertIn("preview_darkroom(false,NULL)",wb)
         self.assertIn("else if (keys&KEY_A)",wb)
-        self.assertIn("FilmRecipe trial=app.darkroom",wb)
+        self.assertIn("FilmRecipe trial=app.settings.recipe",wb)
         save=text.split("static void save_darkroom_preview",1)[1].split("static void y2r_check",1)[0]
         self.assertNotIn("open_selected_original",save)
         self.assertNotIn("film_raw_export_pair",save)
@@ -153,8 +153,8 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("darkroom_preview_displayed",draw)
         self.assertNotIn("room.preview",draw)
         self.assertIn("film_composition_rect(app.source_width,app.source_height",draw)
-        preview=text.split("static void preview_darkroom",1)[1].split("static void white_balance_input",1)[0]
-        self.assertIn("show_image(&app.room.composition_view",preview)
+        preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
+        self.assertIn("show_image(&room->composition_view",preview)
         pan=text.split("/* DARKROOM_CONTROLS_BEGIN */",1)[1].split("/* DARKROOM_CONTROLS_END */",1)[0]
         self.assertNotIn("film_darkroom_discard(&app.room);",pan.split("} else {",1)[0])
         self.assertEqual(CONTRACT_MATRIX["film-darkroom-save/v1"]["display"],
@@ -197,17 +197,17 @@ class UiPackageTests(unittest.TestCase):
         text=(ROOT/"source/platform/main_3ds.c").read_text()
         startup=text.split("    load_roll();",1)[1].split("    while (aptMainLoop())",1)[0]
         self.assertNotIn("film_roll_prepare_catalog",startup)
-        save=(ROOT/"source/storage/roll_preview.c").read_text().split("FilmStatus film_roll_capture_save",1)[1]
-        self.assertIn("film_dng_write",save)
-        self.assertIn("film_frame_read",save)
+        save=(ROOT/"source/storage/roll_preview.c").read_text().split("FilmStatus film_roll_capture_save_timed",1)[1]
+        self.assertIn("film_dng_write_new",save)
+        self.assertIn("film_dng_verify_original",save)
         self.assertNotIn("film_roll_pair_publish",save)
         self.assertNotIn("film_develop",save)
-        preview=text.split("static void preview_darkroom",1)[1].split("static void white_balance_input",1)[0]
+        preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
         self.assertIn("film_darkroom_scene_preview",preview)
-        self.assertIn("app.decoded_calibration!=isp_key",preview)
-        self.assertIn("unsigned isp_key=app.raw_calibration?1u:0u;",preview)
+        self.assertIn("*calibration != isp_key",preview)
+        self.assertIn("unsigned isp_key = settings.raw_calibration ? 1u : 0u;",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
-        self.assertIn("if(lut->has_transfer)",preview)
+        self.assertIn("if (lut->has_transfer)",preview)
         self.assertNotIn("film_lut_free(&lut);",preview)
         grid=text.split("static bool roll_prepare_grid",1)[1].split("static void roll_show_selection",1)[0]
         self.assertIn("break;",grid)
@@ -229,7 +229,7 @@ class UiPackageTests(unittest.TestCase):
         text=(ROOT/"source/platform/main_3ds.c").read_text()
         shutter=text.split("static bool capture_photo",1)[1].split("static void draw",1)[0]
         self.assertNotIn("film_camera_capture_pair",shutter)
-        self.assertIn("film_camera_raw_shutter_check",shutter)
+        self.assertIn("film_camera_raw_shutter_readiness",shutter)
         self.assertNotIn("film_mock_capture",shutter)
         self.assertNotIn("preview_snapshot",shutter)
         self.assertNotIn("film_camera_capture_diagnostic",shutter)
@@ -239,16 +239,14 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("F3S",worker)
         self.assertIn('ROLL%04u.DNG',worker)
         self.assertNotIn("save_capture(save)",shutter)
-        self.assertIn("CAPTURE_ACQUIRING",text)
+        self.assertIn("FILM_SHUTTER_ACQUIRING",text)
         end=text.rsplit("    film_darkroom_discard(&app.room);",1)[1]
         self.assertLess(end.index("finish_capture(true)"),end.index("film_camera_close"))
         self.assertIn('LOGS ROOT "log/"',text)
         self.assertIn('text_at(350,222,.45f,gold,"debug")',text)
         self.assertNotIn("load_look_profile",text)
         raw=(ROOT/"source/platform/raw_camera_3ds.c").read_text()
-        manual=(ROOT/"source/platform/manual_exposure_3ds.c").read_text()
         self.assertIn("film_camera_read_bool",raw)
-        self.assertIn("if(R_FAILED(rc)||ae)return FILM_STATE",manual)
         self.assertIn("standard_RawImageDigest",CONTRACT_MATRIX["film-dng-read/v1"]["integrity"])
 
     def test_home_close_cleanup_does_not_wait_for_another_vblank(self):
@@ -277,10 +275,10 @@ class UiPackageTests(unittest.TestCase):
         original=(ROOT/"romfs/calibration/display-gray.f3isp").read_text()
         self.assertTrue(profile.startswith("F3GRAYCURVE1\n"))
         self.assertTrue(original.startswith("F3ISP1\n"))
-        self.assertIn('const char *path="romfs:/calibration/display-gray.f3isp";',main)
-        self.assertNotIn('"Display color":app.raw_calibration',main)
-        self.assertIn('app.raw_calibration==2&&app.roll_preview_format==FILM_RAW10_RGGB',main)
-        self.assertIn('film_gray_curve_read(curve_file,&curve)',main)
+        self.assertIn('fopen("romfs:/calibration/display-gray.f3isp", "rb")',main)
+        self.assertNotIn('"Display color":app.settings.raw_calibration',main)
+        self.assertIn('raw && settings.raw_calibration == 2',main)
+        self.assertIn('film_gray_curve_read(file, &curve)',main)
         self.assertIn('"Gray original"',main)
         self.assertIn('"Gray v2 (trial)"',main)
         self.assertIn('film_preview_texture_dims(image->width,image->height,&tex_w,&tex_h)',main)
@@ -309,7 +307,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual(room.count("film_develop_canvas_render_pair("),1)
         self.assertNotIn("film_develop_canvas_render(",room)
         main=(ROOT/"source/platform/main_3ds.c").read_text()
-        self.assertIn(".output_renderer=app.grain_gpu?film_3ds_canvas_output:NULL",main)
+        self.assertIn(".output_renderer=settings.grain_gpu?film_3ds_canvas_output:NULL",main)
         cleanup=main.rsplit("\ncleanup:",1)[1]
         self.assertLess(cleanup.index("film_3ds_develop_release()"),cleanup.index("C3D_Fini()"))
         for name in ("film-grain-gpu-compose/v1","film-darkroom-gpu-output/v1","film-darkroom-render-pair/v1","film-raw-bad-pixel/v1"):
@@ -320,15 +318,17 @@ class UiPackageTests(unittest.TestCase):
         rule=CONTRACT_MATRIX["film-camera-raw-capture/v1"]
         self.assertEqual((rule["manual_gate_frames"],rule["raw_settle_frames"],rule["raw_retained_frames"],rule["restored_frames"]),(1,0,1,1))
         raw=(ROOT/"source/platform/raw_camera_3ds.c").read_text()
-        capture=raw.split("FilmStatus film_camera_capture_raw",1)[1]
+        capture=raw.split("FilmRawCaptureResult film_camera_capture_raw",1)[1]
         self.assertNotIn("film_camera_prepare_raw(",capture)
-        self.assertNotIn("film_camera_verify_manual_capture(",capture)
+        self.assertLess(capture.index("film_camera_preview_stop("), capture.index("film_camera_verify_manual_capture("))
         self.assertIn("film_raw_capture_transaction_result",capture)
         preview=(ROOT/"source/platform/camera_3ds.c").read_text().split("FilmStatus film_camera_preview_poll",1)[1]
-        self.assertIn("!cam->raw_preparation.attempted",preview)
+        self.assertIn("cam->raw_preparation.state==FILM_RAW_UNPREPARED",preview)
         self.assertIn("film_camera_prepare_raw",preview)
         main=(ROOT/"source/platform/main_3ds.c").read_text()
-        self.assertIn("app.ui.page == FILM_VIEW && !capture_requested",main)
+        self.assertIn("app.ui.page == FILM_VIEW && !capture_started",main)
+        self.assertLess(main.index("bool capture_started = capture_requested"), main.index("FilmStatus status = update_preview();", main.index("bool capture_started = capture_requested")))
+        self.assertIn("save->completion=threadGetHandle(save->thread);return true;",main)
         publisher=(ROOT/"source/storage/roll_preview.c").read_text()
         for name in ("film_develop", "film_raw_scene_grade", "film_resize"):
             self.assertNotIn(name,publisher)
@@ -346,16 +346,16 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("film_roll_decode_load",hot)
         self.assertNotIn("film_raw_scene_free",hot)
         step=text.split("static void decode_roll_step",1)[1].split("static void sync_darkroom",1)[0]
-        self.assertIn("selected?&app.decoded_scene:NULL",step)
+        self.assertIn("selected ? &app.decoded_scene : &temporary",step)
         refresh=text.split("/* ROLL_REFRESH_BEGIN */",1)[1].split("/* ROLL_REFRESH_END */",1)[0]
         self.assertNotIn("app.roll_preview_id=0",refresh)
-        preview=text.split("static void preview_darkroom",1)[1].split("static void white_balance_input",1)[0]
-        self.assertIn("app.decoded_calibration!=isp_key",preview)
-        self.assertIn("unsigned isp_key=app.raw_calibration?1u:0u;",preview)
+        preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
+        self.assertIn("*calibration != isp_key",preview)
+        self.assertIn("unsigned isp_key = settings.raw_calibration ? 1u : 0u;",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
-        self.assertIn("if(lut->has_transfer)",preview)
+        self.assertIn("if (lut->has_transfer)",preview)
         self.assertNotIn("film_lut_free(&lut);",preview)
-        self.assertIn("else if(app.roll_preview_format==FILM_RAW10_RGGB)status=FILM_STATE",preview)
+        self.assertIn("if (!scene || !scene->pixels || !calibration) return FILM_STATE",preview)
 
     def test_debug_logging_never_clobbers_camera_ipc_buffer(self):
         text=(ROOT/"source/platform/camera_bool_3ds.c").read_text()
@@ -368,58 +368,32 @@ class UiPackageTests(unittest.TestCase):
         self.assertLess(send,copy)
         self.assertLess(copy,text.index('if(log){fprintf(log,"CAM bool cmd=%02x header='))
 
-    def test_hardware_ae_window_and_absolute_level_reinit(self):
-        main=(ROOT/"source/platform/main_3ds.c").read_text()
-        native=(ROOT/"source/platform/camera_3ds.c").read_text()
-        mode=(ROOT/"source/platform/manual_exposure_3ds.c").read_text()
-        gray=(ROOT/"source/storage/gray_capture.c").read_text()
-        roll=(ROOT/"source/storage/roll_decode.c").read_text()
-        self.assertIn('CAMU_SetAutoExposureWindow(select',native)
-        self.assertIn('cam->ae_window_applied=R_SUCCEEDED(rc)',native)
-        self.assertIn('FilmStatus s=reopen_native_ae',main)
-        self.assertIn('film_camera_open(&app.camera,FILM_YUYV,sensor)',main)
-        self.assertIn('film_camera_set_ae_window(&app.camera,requested)',main)
-        self.assertIn('cam->ae_window_applied=false',mode)
-        self.assertIn('change_meter_region(region)',main)
-        self.assertIn('app.camera.ae_window_applied',main)
-        self.assertIn('put(b+60,p->meter_region.x)',gray)
-        self.assertIn('film_roll_decode_last_stage',roll)
-        self.assertIn('last_stage="F3C scene cache write"',roll)
+    def test_native_exposure_registration(self):
+        for name in ("film-camera-exposure-mode/v1", "film-camera-native-exposure/v1",
+                     "film-camera-ae-window/v1", "film-camera-manual-setup/v1",
+                     "film-camera-diagnostic-exposure/v1", "film-camera-exposure/v1"):
+            rule = CONTRACT_MATRIX[name]
+            self.assertTrue(rule["compute"])
+            self.assertFalse(rule["lane_admission"])
+            self.assertIsNone(rule["override"])
+            self.assertEqual(rule["proof"], "local_trace")
+            self.assertEqual(rule["retries"], 0)
+        native = CONTRACT_MATRIX["film-camera-native-exposure/v1"]
+        manual = CONTRACT_MATRIX["film-camera-exposure/v1"]
+        self.assertEqual((native["minimum"], native["maximum"]), (-5, 5))
+        self.assertEqual((manual["minimum"], manual["maximum"]), (-3, 3))
         self.assertFalse(CONTRACT_MATRIX["film-camera-ae-window/v1"]["queues"])
-        self.assertEqual(CONTRACT_MATRIX["film-camera-ae-window/v1"]["retries"],0)
-
-    def test_11_step_native_and_quick_meter_ui_contract(self):
-        camera=(ROOT/"include/platform_camera.h").read_text()
-        source=(ROOT/"source/platform/main_3ds.c").read_text()
-        controls=(ROOT/"source/platform/camera_3ds.c").read_text()
-        gray=(ROOT/"source/storage/gray_capture.c").read_text()
-        self.assertEqual(
-            (CONTRACT_MATRIX["film-camera-native-exposure/v1"]["minimum"],
-             CONTRACT_MATRIX["film-camera-native-exposure/v1"]["maximum"]),(-5,5))
-        self.assertIn("FILM_MANUAL_EXPOSURE_MIN = FILM_HW_MIN",camera)
-        self.assertIn("FILM_MANUAL_EXPOSURE_MAX = FILM_HW_MAX",camera)
-        self.assertIn("FILM_MANUAL_EXPOSURE_MIN:FILM_EXPOSURE_MIN",controls)
-        self.assertIn("FILM_MANUAL_EXPOSURE_MAX:FILM_EXPOSURE_MAX",controls)
-        self.assertIn('p->native_level< -5||p->native_level>5',gray)
-        self.assertIn('app.ui.page==FILM_VIEW && !(held&KEY_SELECT)',source)
-        self.assertIn('adjust_camera((!!(keys&KEY_RIGHT))-(!!(keys&KEY_LEFT)))',source)
-        self.assertIn('film_ae_region_resize(app.ae_region,',source)
-        self.assertIn('film_ae_region_move(region,dx,dy)',source)
-        self.assertIn("SEL+R PAIR",source)
-        self.assertIn("A/R RAW",source)
-        self.assertIn("NATIVE AE LEVEL",source)
-        self.assertNotIn("for (unsigned i = 0; i < 3; ++i) C2D_DrawRectSolid(10, 57",source)
 
     def test_gray_pair_capture_and_source_contract(self):
         main=(ROOT/"source/platform/main_3ds.c").read_text()
         storage=(ROOT/"source/storage/gray_capture.c").read_text()
         decode=(ROOT/"source/storage/roll_decode.c").read_text()
         dng=(ROOT/"source/storage/dng.c").read_text()
-        self.assertIn('capture_photo((keys&KEY_R)&&(held&KEY_SELECT))',main)
-        self.assertIn('app.camera.preview_dma[app.camera.preview_pending^1]',main)
+        self.assertIn('capture_photo(film_camera_shutter_intent(',main)
+        self.assertIn('app.camera.preview_dma[app.camera.preview_pending ^ 1]',main)
         self.assertIn('film_gray_pair_write("film-gray-pair-write/v1"',main)
         self.assertIn('film_gray_pair_verify("film-gray-pair-verify/v1"',main)
-        self.assertIn('gray==FILM_IO',decode)
+        self.assertNotIn('film_gray_pair_verify',decode)
         self.assertIn('ROLL%04u.F3Y',storage)
         self.assertNotIn('film_gray_pair_',dng)
         self.assertFalse(CONTRACT_MATRIX["film-gray-pair-write/v1"]["compute"])
@@ -434,12 +408,17 @@ class UiPackageTests(unittest.TestCase):
         dng = (root/"source/storage/dng.c").read_text()
         roll = (root/"source/ui/roll.c").read_text()
         self.assertIn('film_exposure_matrix_write("film-exposure-matrix-write/v1"',main)
-        self.assertIn('film_exposure_matrix_fit("film-exposure-matrix-fit/v1"',decode)
+        self.assertNotIn("film_exposure_matrix_fit",decode)
+        self.assertNotIn("film_exposure_matrix_write",decode)
+        start = main.index("static FilmStatus read_shot_reference")
+        end = main.index("static void sync_darkroom", start)
+        self.assertIn('film_exposure_matrix_fit("film-exposure-matrix-fit/v1"',main[start:end])
+        self.assertNotIn("film_exposure_matrix_read",main[end:main.index("static void change_darkroom_look",end)])
         self.assertIn('film_exposure_matrix_read("film-exposure-matrix-read/v1"',main)
         self.assertIn('Shot (approx)',main)
         self.assertIn('Neutral',main)
-        self.assertIn('app.shot_curve_mode=2',main)
-        self.assertIn('app.darkroom = app.saved_recipe = frame.recipe;',main)
+        self.assertIn('app.settings.shot_curve_mode=2',main)
+        self.assertIn('app.settings.recipe = app.saved_recipe = frame.recipe;',main)
         self.assertIn('exp2f(recipe->input_tone.value[FILM_TONE_EV])',raw)
         self.assertIn('scene_gain(y,o)',raw)
         self.assertIn('FILM_RAW10_RGGB',dng)

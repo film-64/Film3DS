@@ -35,9 +35,9 @@ static bool overlaps(const void *a, size_t an, const void *b, size_t bn)
     return x < y+bn && y < x+an;
 }
 
-FilmStatus film_native_jpeg_decode(const char *source, const uint8_t *data, size_t bytes,
-                                  unsigned member, uint8_t *pixels, size_t stride,
-                                  size_t capacity, unsigned *width, unsigned *height)
+static FilmStatus decode_jpeg(const char *source, const uint8_t *data, size_t bytes,
+                              unsigned member, uint8_t *pixels, size_t stride,
+                              size_t capacity, unsigned *width, unsigned *height, unsigned scale)
 {
     if ((width && height && overlaps(width,sizeof *width,height,sizeof *height)) ||
         (width && (overlaps(data,bytes,width,sizeof *width) || overlaps(pixels,capacity,width,sizeof *width))) ||
@@ -51,10 +51,11 @@ FilmStatus film_native_jpeg_decode(const char *source, const uint8_t *data, size
     if (status != FILM_OK) return status;
     if (member >= media.count) return FILM_INVALID;
     FilmNativeJpeg image = media.images[member];
-    if ((size_t)image.width*image.height > FILM_NATIVE_DECODE_MAX_PIXELS) return FILM_UNSUPPORTED;
-    size_t row = (size_t)image.width*3;
-    if (stride < row || (image.height > 1 && stride > (SIZE_MAX-row)/(image.height-1))) return FILM_INVALID;
-    size_t needed = (image.height-1)*stride+row;
+    unsigned w = (image.width + scale - 1) / scale, h = (image.height + scale - 1) / scale;
+    if ((size_t)w * h > FILM_NATIVE_DECODE_MAX_PIXELS) return FILM_UNSUPPORTED;
+    size_t row = (size_t)w * 3;
+    if (stride < row || (h > 1 && stride > (SIZE_MAX-row)/(h-1))) return FILM_INVALID;
+    size_t needed = (h - 1) * stride + row;
     if (capacity < needed || overlaps(data,bytes,pixels,needed) ||
         overlaps(data,bytes,width,sizeof *width) || overlaps(data,bytes,height,sizeof *height) ||
         overlaps(pixels,needed,width,sizeof *width) || overlaps(pixels,needed,height,sizeof *height)) return FILM_INVALID;
@@ -75,8 +76,10 @@ FilmStatus film_native_jpeg_decode(const char *source, const uint8_t *data, size
                 d->status = FILM_UNSUPPORTED;
             } else if (d->jpeg.image_width == image.width && d->jpeg.image_height == image.height) {
                 d->jpeg.out_color_space = JCS_RGB;
+                d->jpeg.scale_num = 1;
+                d->jpeg.scale_denom = scale;
                 if (jpeg_start_decompress(&d->jpeg) && d->jpeg.output_components == 3 &&
-                    d->jpeg.output_width == image.width && d->jpeg.output_height == image.height) {
+                    d->jpeg.output_width == w && d->jpeg.output_height == h) {
                     while (d->jpeg.output_scanline < d->jpeg.output_height) {
                         JSAMPROW output = pixels+(size_t)d->jpeg.output_scanline*stride;
                         if (jpeg_read_scanlines(&d->jpeg,&output,1) != 1) break;
@@ -89,6 +92,35 @@ FilmStatus film_native_jpeg_decode(const char *source, const uint8_t *data, size
     jpeg_destroy_decompress(&d->jpeg);
     status = d->status;
     free(d);
-    if (status == FILM_OK) { *width = image.width; *height = image.height; }
+    if (status == FILM_OK) { *width = w; *height = h; }
+    return status;
+}
+
+FilmStatus film_native_jpeg_decode(const char *source, const uint8_t *data, size_t bytes,
+                                  unsigned member, uint8_t *pixels, size_t stride,
+                                  size_t capacity, unsigned *width, unsigned *height)
+{
+    return decode_jpeg(source, data, bytes, member, pixels, stride, capacity, width, height, 1);
+}
+
+FilmStatus film_native_jpeg_decode_preview(const uint8_t *data, size_t bytes, FilmImage *out)
+{
+    if (!film_runtime_source_valid("film-roll-export-preview/v1")) return FILM_STATE;
+    if (!out || out->pixels) return FILM_INVALID;
+    FilmNativeMedia media;
+    FilmStatus status = film_native_media_inspect("film-native-media-inspect/v1", data, bytes, &media);
+    if (status != FILM_OK) return status;
+    if (media.count != 1) return FILM_UNSUPPORTED;
+    const FilmNativeJpeg image = media.images[0];
+    unsigned scale = 1;
+    while ((image.width > 640 * scale || image.height > 640 * scale) && scale < 8) scale *= 2;
+    unsigned width = (image.width + scale - 1) / scale, height = (image.height + scale - 1) / scale;
+    size_t capacity = (size_t)width * height * 3;
+    uint8_t *pixels = malloc(capacity);
+    if (!pixels) return FILM_NOMEM;
+    status = decode_jpeg("film-native-jpeg-decode/v1", data, bytes, 0, pixels, width * 3u,
+                         capacity, &width, &height, scale);
+    if (status == FILM_OK) *out = (FilmImage){width, height, FILM_RGB24, pixels};
+    else free(pixels);
     return status;
 }

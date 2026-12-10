@@ -63,7 +63,7 @@ FilmStatus film_exposure_matrix_write(const char *source,const char *directory,c
     FilmWrite w={0};s=film_write_begin(&w,path);
     if(s!=FILM_OK)return s;
     if(fwrite(b,1,sizeof b,w.file)!=sizeof b)s=FILM_IO;
-    return film_write_end(&w,s);
+    return film_write_end_new(&w,s);
 }
 FilmStatus film_exposure_matrix_read(const char *source,const char *directory,unsigned id,
                                     uint32_t source_crc,FilmExposureMatrix *out)

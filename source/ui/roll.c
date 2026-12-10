@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -59,6 +60,29 @@ FilmRollDeleteInput film_roll_delete_input(uint32_t down,uint32_t confirm,uint32
 {
     if(down&cancel)return ROLL_DELETE_CANCEL;
     return (down&actions)==confirm?ROLL_DELETE_CONFIRM:ROLL_DELETE_WAIT;
+}
+
+bool film_roll_export_name_valid(const char *name)
+{
+    if (!name || strlen(name) != FILM_ROLL_EXPORT_NAME_BYTES - 1 ||
+        (name[0] != 'R' && name[0] != 'V') || name[5] != '-' || strcasecmp(name + 10, ".JPG")) return false;
+    for (unsigned i = 1; i < 10; ++i)
+        if (i != 5 && (name[i] < '0' || name[i] > '9')) return false;
+    return memcmp(name + 1, "0000", 4) && memcmp(name + 6, "0000", 4);
+}
+
+FilmStatus film_roll_delete_export(const char *directory, const char *name)
+{
+    if (!film_runtime_source_valid("film-roll-export-delete/v1")) return FILM_STATE;
+    if (!directory || !*directory || !film_roll_export_name_valid(name)) return FILM_INVALID;
+    size_t length = strlen(directory);
+    const char *separator = directory[length - 1] == '/' ? "" : "/";
+    char path[512];
+    int written = snprintf(path, sizeof path, "%s%s%s", directory, separator, name);
+    if (written < 0 || (size_t)written >= sizeof path) return FILM_INVALID;
+    struct stat info;
+    if (stat(path, &info) || !S_ISREG(info.st_mode)) return FILM_IO;
+    return unlink(path) == 0 ? FILM_OK : FILM_IO;
 }
 
 FilmStatus film_roll_original_path(char *path,size_t capacity,const char *directory,unsigned id)

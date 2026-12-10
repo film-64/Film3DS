@@ -295,6 +295,12 @@ int main(void)
     assert(film_runtime_source_valid("film-darkroom-save/v1"));
     assert(!film_runtime_source_valid("film-darkroom-unknown/v1"));
     assert(!film_runtime_source_valid("scheduler_decision:admitted"));
+    const uint32_t dpad_right = 1u << 4, circle_right = 1u << 28, right = dpad_right | circle_right;
+    assert(film_darkroom_preset_confirm_right(dpad_right, right));
+    assert(film_darkroom_preset_confirm_right(circle_right, right));
+    assert(!film_darkroom_preset_confirm_right(1u, right));
+    assert(!film_darkroom_preset_confirm_right(dpad_right | 1u, right));
+    puts("PASS separate physical right-key masks confirm a preset, other keys cancel");
     switching(); puts("PASS film simulation preserves current controls, including explicit zero and return to saved look");
     controls(); puts("PASS one-list navigation and 11 curve levels, separate exposure, crop and output size");
     input_tone(); puts("PASS 1331 monotonic output curves, zero identity, and nonlinear pre-LUT exposure order");

@@ -95,6 +95,7 @@ struct FilmLayeredGrain;
 struct FilmGrainTexture;
 struct FilmRecipe;
 struct FilmDevelopOptions;
+struct FilmGpuOutputTiming;
 typedef FilmStatus (*FilmCanvasRenderer)(const char *,const FilmDevelopCanvas *,
     const struct FilmRecipe *,const struct FilmDevelopOptions *,FilmImage *);
 typedef FilmStatus (*FilmLayeredGrainRenderer)(const char *,FilmImage *,
@@ -110,6 +111,7 @@ typedef struct FilmDevelopOptions {
     const struct FilmGrainTexture *grain_texture;
     FilmLayeredGrainRenderer grain_renderer;
     FilmCanvasRenderer output_renderer;
+    struct FilmGpuOutputTiming *output_timing; /* Optional device-only diagnostic. */
     float chroma_denoise;
     const struct FilmRawIsp *raw_isp; /* explicit image calibration; borrowed */
     float raw_shadows,raw_midtones,raw_highlights; /* scene EV offsets, -2.5..2.5 */
@@ -211,6 +213,7 @@ FilmStatus film_dng_read(const char *source,FILE *file,FilmFrame *frame);
 FilmStatus film_frame_write(const char *path, const FilmFrame *frame);
 FilmStatus film_frame_read(const char *path, FilmFrame *frame);
 FilmStatus film_jpeg_write(const char *path, const FilmImage *image, unsigned quality);
+FilmStatus film_jpeg_write_new(const char *path, const FilmImage *image, unsigned quality);
 void film_frame_free(FilmFrame *frame);
 
 FilmStatus film_mock_capture(FilmFrame *frame);

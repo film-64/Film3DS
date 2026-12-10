@@ -11,4 +11,5 @@
 FilmStatus film_native_jpeg_decode(const char *source, const uint8_t *data, size_t bytes,
                                   unsigned member, uint8_t *pixels, size_t stride,
                                   size_t capacity, unsigned *width, unsigned *height);
+FilmStatus film_native_jpeg_decode_preview(const uint8_t *, size_t, FilmImage *);
 #endif

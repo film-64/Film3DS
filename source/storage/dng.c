@@ -51,18 +51,12 @@ static void tag(Tiff *t,unsigned id,unsigned type,unsigned count,const void *dat
 static void scalar(Tiff *t,unsigned id,unsigned type,unsigned value)
 {uint8_t b[4];p32(b,value);tag(t,id,type,1,b);}
 static void text_tag(Tiff *t,unsigned id,const char *s){tag(t,id,2,strlen(s)+1,s);}
-FilmStatus film_dng_write(const char *source,const char *path,const FilmFrame *frame)
+static FilmStatus dng_write(const char *path, const FilmFrame *frame, bool new_only)
 {
-    if(!source_is(source,"film-dng-write/v1"))return FILM_STATE;
-    if(!frame||!frame->source.pixels||frame->source.format!=FILM_RAW10_RGGB)return FILM_INVALID;
-    unsigned w=frame->source.width,h=frame->source.height;
-    if(w<4||h<4||(w|h)&1||(size_t)w>FILM_RAW_MAX_PIXELS/h)return FILM_INVALID;
-    size_t bytes=(size_t)w*h*2;Md5 md5=md5_init();uint8_t row[2048];
-    /* Preserve every 10-bit sample; encode standard little-endian uint16. */
-    for(size_t offset=0;offset<bytes;){size_t n=bytes-offset;if(n>sizeof row)n=sizeof row;
-        for(size_t i=0;i<n;i+=2){if(frame->source.pixels[offset+i+1]>3)return FILM_CORRUPT;p16(row+i,((unsigned)frame->source.pixels[offset+i]<<2)|frame->source.pixels[offset+i+1]);}
-        md5_add(&md5,row,n);offset+=n;}
-    uint8_t digest[16];md5_end(&md5,digest);
+    if (!frame || !frame->source.pixels || frame->source.format != FILM_RAW10_RGGB) return FILM_INVALID;
+    unsigned w = frame->source.width, h = frame->source.height;
+    if (w < 4 || h < 4 || ((w | h) & 1) || (size_t)w > FILM_RAW_MAX_PIXELS / h) return FILM_INVALID;
+    size_t bytes = (size_t)w * h * 2;
     Tiff t={.end=512};memcpy(t.data,"II\052\0",4);p32(t.data+4,8);
     scalar(&t,254,4,0);scalar(&t,256,4,w);scalar(&t,257,4,h);scalar(&t,258,3,16);
     scalar(&t,259,3,1);scalar(&t,262,3,32803);text_tag(&t,271,"Nintendo");text_tag(&t,272,"Nintendo 3DS rear camera");
@@ -76,20 +70,56 @@ FilmStatus film_dng_write(const char *source,const char *path,const FilmFrame *f
     const int32_t xyz_to_rgb[]={3240454,-1537139,-498531,-969266,1876011,41556,55643,-204026,1057225};uint8_t matrix[72],neutral[24];
     for(unsigned i=0;i<9;++i){p32(matrix+8*i,(uint32_t)xyz_to_rgb[i]);p32(matrix+8*i+4,1000000);}
     for(unsigned i=0;i<3;++i){p32(neutral+8*i,1);p32(neutral+8*i+4,1);}
-    tag(&t,50721,10,9,matrix);tag(&t,50728,5,3,neutral);scalar(&t,50778,3,21);tag(&t,50972,1,16,digest);
+    tag(&t,50721,10,9,matrix);tag(&t,50728,5,3,neutral);scalar(&t,50778,3,21);
+    uint8_t digest[16] = {0};
+    unsigned digest_offset = t.end;
+    tag(&t,50972,1,sizeof digest,digest);
     p16(t.data+8,t.entries); /* Zero-filled next-IFD offset terminates TIFF chain. */
-    FilmWrite write;FilmStatus s=film_write_begin(&write,path);if(s!=FILM_OK)return s;
-    if(fwrite(t.data,1,sizeof t.data,write.file)!=sizeof t.data)s=FILM_IO;
-    for(size_t offset=0;s==FILM_OK&&offset<bytes;){size_t n=bytes-offset;if(n>sizeof row)n=sizeof row;
-        for(size_t i=0;i<n;i+=2)p16(row+i,((unsigned)frame->source.pixels[offset+i]<<2)|frame->source.pixels[offset+i+1]);
-        if(fwrite(row,1,n,write.file)!=n)s=FILM_IO;offset+=n;}
-    return film_write_end(&write,s);
+    FilmWrite write;
+    FilmStatus status = film_write_begin(&write, path);
+    if (status != FILM_OK) return status;
+    if (fwrite(t.data, 1, sizeof t.data, write.file) != sizeof t.data) status = FILM_IO;
+
+    Md5 md5 = md5_init();
+    uint8_t block[2048];
+    for (size_t offset = 0; status == FILM_OK && offset < bytes;) {
+        size_t n = bytes - offset;
+        if (n > sizeof block) n = sizeof block;
+        for (size_t i = 0; i < n; i += 2) {
+            unsigned high = frame->source.pixels[offset + i];
+            unsigned low = frame->source.pixels[offset + i + 1];
+            if (low > 3) { status = FILM_CORRUPT; break; }
+            p16(block + i, (high << 2) | low);
+        }
+        if (status != FILM_OK) break;
+        md5_add(&md5, block, n);
+        if (fwrite(block, 1, n, write.file) != n) status = FILM_IO;
+        offset += n;
+    }
+    if (status == FILM_OK) {
+        md5_end(&md5, digest);
+        if (fseek(write.file, digest_offset, SEEK_SET) ||
+            fwrite(digest, 1, sizeof digest, write.file) != sizeof digest) status = FILM_IO;
+    }
+    return new_only ? film_write_end_new(&write, status) : film_write_end(&write, status);
 }
 
-FilmStatus film_dng_read(const char *source,FILE *file,FilmFrame *out)
+FilmStatus film_dng_write(const char *source, const char *path, const FilmFrame *frame)
 {
-    if(!source_is(source,"film-dng-read/v1"))return FILM_STATE;
-    if(!file||!out||out->source.pixels)return FILM_INVALID;
+    if (!source_is(source, "film-dng-write/v1")) return FILM_STATE;
+    return dng_write(path, frame, false);
+}
+
+FilmStatus film_dng_write_new(const char *path, const FilmFrame *frame)
+{
+    if (!film_runtime_source_valid("film-roll-capture-save/v1") ||
+        !film_runtime_source_valid("film-dng-write/v1")) return FILM_STATE;
+    return dng_write(path, frame, true);
+}
+
+static FilmStatus dng_read(FILE *file, FilmFrame *out, const FilmImage *expected)
+{
+    if (!file || (out && out->source.pixels) || (!out && !expected)) return FILM_INVALID;
     uint8_t header[2048];if(fseek(file,0,SEEK_END))return FILM_IO;long length=ftell(file);
     if(length<2048||length>2048+2L*FILM_RAW_MAX_PIXELS||fseek(file,0,SEEK_SET))return FILM_CORRUPT;
     if(fread(header,1,sizeof header,file)!=sizeof header)return FILM_CORRUPT;
@@ -120,13 +150,61 @@ FilmStatus film_dng_read(const char *source,FILE *file,FilmFrame *out)
     }
     if(w<4||h<4||((w|h)&1)||(size_t)w>FILM_RAW_MAX_PIXELS/h||bits!=16||compression!=1||photo!=32803||
        samples!=1||rows!=h||!repeat||!cfa||version!=1||!digest||offset!=2048||bytes!=(size_t)w*h*2||length!=2048+(long)bytes)return FILM_UNSUPPORTED;
-    FilmFrame frame={.recipe=film_default_recipe(),.camera=1};FilmStatus s=film_image_alloc(&frame.source,w,h,FILM_RAW10_RGGB);if(s!=FILM_OK)return s;
-    Md5 md5=md5_init();uint8_t row[2048];
-    for(size_t pos=0;s==FILM_OK&&pos<bytes;){size_t n=bytes-pos;if(n>sizeof row)n=sizeof row;
-        if(fread(row,1,n,file)!=n){s=FILM_CORRUPT;break;}md5_add(&md5,row,n);
-        for(size_t i=0;i<n;i+=2){unsigned v=u16(row+i);if(v>1023){s=FILM_CORRUPT;break;}frame.source.pixels[pos+i]=v>>2;frame.source.pixels[pos+i+1]=v&3;}pos+=n;}
-    uint8_t actual[16];md5_end(&md5,actual);if(s==FILM_OK&&memcmp(actual,digest,16))s=FILM_CORRUPT;
-    if(s==FILM_OK&&stamp){struct tm date={0};int y,month,day,hh,mm,ss;
-        if(sscanf((const char *)stamp,"%d:%d:%d %d:%d:%d",&y,&month,&day,&hh,&mm,&ss)==6){date.tm_year=y-1900;date.tm_mon=month-1;date.tm_mday=day;date.tm_hour=hh;date.tm_min=mm;date.tm_sec=ss;date.tm_isdst=-1;time_t t=mktime(&date);if(t>=0)frame.captured_at=t;}}
-    if(s==FILM_OK)*out=frame;else film_frame_free(&frame);return s;
+    FilmFrame frame = {.camera=1};
+    if (expected && (expected->format != FILM_RAW10_RGGB || !expected->pixels ||
+        expected->width != w || expected->height != h)) return FILM_CORRUPT;
+    FilmStatus status = FILM_OK;
+    if (out) {
+        frame.recipe = film_default_recipe();
+        status = film_image_alloc(&frame.source, w, h, FILM_RAW10_RGGB);
+        if (status != FILM_OK) return status;
+    }
+    Md5 md5 = md5_init();
+    uint8_t block[2048];
+    for (size_t pos = 0; status == FILM_OK && pos < bytes;) {
+        size_t count = bytes - pos;
+        if (count > sizeof block) count = sizeof block;
+        if (fread(block, 1, count, file) != count) { status = FILM_CORRUPT; break; }
+        md5_add(&md5, block, count);
+        for (size_t i = 0; i < count; i += 2) {
+            unsigned sample = u16(block + i);
+            if (sample > 1023 || (expected && (expected->pixels[pos + i] != sample >> 2 ||
+                expected->pixels[pos + i + 1] != (sample & 3)))) {
+                status = FILM_CORRUPT;
+                break;
+            }
+            if (out) {
+                frame.source.pixels[pos + i] = sample >> 2;
+                frame.source.pixels[pos + i + 1] = sample & 3;
+            }
+        }
+        pos += count;
+    }
+    uint8_t actual[16];
+    md5_end(&md5, actual);
+    if (status == FILM_OK && memcmp(actual, digest, sizeof actual)) status = FILM_CORRUPT;
+    if (status == FILM_OK && out && stamp) {
+        struct tm date={0};int y,month,day,hh,mm,ss;
+        if(sscanf((const char *)stamp,"%d:%d:%d %d:%d:%d",&y,&month,&day,&hh,&mm,&ss)==6){date.tm_year=y-1900;date.tm_mon=month-1;date.tm_mday=day;date.tm_hour=hh;date.tm_min=mm;date.tm_sec=ss;date.tm_isdst=-1;time_t t=mktime(&date);if(t>=0)frame.captured_at=t;}
+    }
+    if (status == FILM_OK && out) *out = frame;
+    else film_frame_free(&frame);
+    return status;
+}
+
+FilmStatus film_dng_read(const char *source, FILE *file, FilmFrame *out)
+{
+    if (!source_is(source, "film-dng-read/v1")) return FILM_STATE;
+    return dng_read(file, out, NULL);
+}
+
+FilmStatus film_dng_verify_original(const char *path, const FilmImage *expected)
+{
+    if (!film_runtime_source_valid("film-roll-capture-save/v1") ||
+        !film_runtime_source_valid("film-dng-read/v1")) return FILM_STATE;
+    FILE *file = fopen(path, "rb");
+    if (!file) return FILM_IO;
+    FilmStatus status = dng_read(file, NULL, expected);
+    if (fclose(file) && status == FILM_OK) status = FILM_IO;
+    return status;
 }

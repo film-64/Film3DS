@@ -69,6 +69,27 @@ FilmStatus film_roll_jpeg_preview(const char *source,const char *directory,unsig
     if(s==FILM_OK){if(pair_out)*pair_out=pair;}else film_image_free(out);
     return s;
 }
+
+FilmStatus film_roll_export_preview(const char *path, FilmImage *out)
+{
+    if (!film_runtime_source_valid("film-roll-export-preview/v1")) return FILM_STATE;
+    if (!path || !out || out->pixels) return FILM_INVALID;
+    struct stat info;
+    if (stat(path, &info) != 0) return FILM_IO;
+    if (!S_ISREG(info.st_mode) || info.st_size <= 0 || info.st_size > FILM_NATIVE_MEDIA_MAX_BYTES)
+        return FILM_UNSUPPORTED;
+    size_t bytes = (size_t)info.st_size;
+    FILE *file = fopen(path, "rb");
+    if (!file) return FILM_IO;
+    uint8_t *data = malloc(bytes);
+    FilmStatus status = FILM_NOMEM;
+    if (data)
+        status = fread(data, 1, bytes, file) == bytes && fgetc(file) == EOF && !ferror(file) ? FILM_OK : FILM_IO;
+    if (fclose(file) && status == FILM_OK) status = FILM_IO;
+    if (status == FILM_OK) status = film_native_jpeg_decode_preview(data, bytes, out);
+    free(data);
+    return status;
+}
 FilmStatus film_roll_pair_publish_with_crc(const char *source,const FilmFrame *frame,const FilmRawScene *scene,
     const char *directory,unsigned id,uint32_t source_crc)
 {
@@ -150,8 +171,9 @@ FilmStatus film_roll_prepare_catalog(const char *source,const char *originals,co
     return FILM_OK;
 }
 
-FilmStatus film_roll_capture_save(const char *source,const FilmFrame *frame,
-    const char *original,const char *previews,unsigned id,FilmRollSaveResult *result)
+FilmStatus film_roll_capture_save_timed(const char *source,const FilmFrame *frame,
+    const char *original,const char *previews,unsigned id,FilmRollSaveResult *result,
+    uint64_t (*clock)(void))
 {
     if(!result)return FILM_INVALID;
     *result=(FilmRollSaveResult){.write_status=FILM_STATE,.verification_status=FILM_STATE,.preview_status=FILM_STATE};
@@ -163,14 +185,20 @@ FilmStatus film_roll_capture_save(const char *source,const FilmFrame *frame,
     struct stat existing;
     if(!stat(original,&existing))return result->write_status=FILM_STATE;
     if(errno!=ENOENT)return result->write_status=FILM_IO;
-    result->write_status=film_dng_write("film-dng-write/v1",original,frame);
+    result->write_status=film_dng_write_new(original, frame);
+    if (clock) result->write_finished_tick = clock();
     result->written=result->write_status==FILM_OK;
     if(!result->written)return result->write_status;
-    FilmFrame saved={0};result->verification_status=film_frame_read(original,&saved);
-    if(result->verification_status==FILM_OK && (saved.source.format!=frame->source.format || saved.source.width!=frame->source.width ||
-       saved.source.height!=frame->source.height || film_roll_source_crc(&saved.source)!=film_roll_source_crc(&frame->source)))result->verification_status=FILM_CORRUPT;
-    film_frame_free(&saved);
+    result->verification_status = film_dng_verify_original(original, &frame->source);
+    if (clock) result->verify_finished_tick = clock();
     if(result->verification_status!=FILM_OK)return result->verification_status;
     /* Deliberately deferred: Roll shows a placeholder until explicit decode. */
     return FILM_OK; /* Commit/verification success is independent of preview. */
+}
+
+
+FilmStatus film_roll_capture_save(const char *source, const FilmFrame *frame, const char *original,
+    const char *previews, unsigned id, FilmRollSaveResult *result)
+{
+    return film_roll_capture_save_timed(source, frame, original, previews, id, result, NULL);
 }

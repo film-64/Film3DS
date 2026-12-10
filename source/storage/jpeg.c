@@ -46,7 +46,7 @@ static void write_exif(j_compress_ptr jpeg, unsigned w, unsigned h)
     jpeg_write_marker(jpeg, JPEG_APP0 + 1, exif, sizeof exif);
 }
 
-FilmStatus film_jpeg_write(const char *path, const FilmImage *image, unsigned quality)
+static FilmStatus write_jpeg(const char *path, const FilmImage *image, unsigned quality, bool new_only)
 {
     if (!image || !image->pixels || image->format != FILM_RGB24 || quality < 1 || quality > 100 ||
         !film_image_bytes(image->width, image->height, image->format)) return FILM_INVALID;
@@ -80,5 +80,15 @@ FilmStatus film_jpeg_write(const char *path, const FilmImage *image, unsigned qu
     jpeg_destroy_compress(jpeg);
     status = encoder->status;
     free(encoder);
-    return film_write_end(&write, status);
+    return new_only ? film_write_end_new(&write, status) : film_write_end(&write, status);
+}
+
+FilmStatus film_jpeg_write(const char *path, const FilmImage *image, unsigned quality)
+{
+    return write_jpeg(path, image, quality, false);
+}
+
+FilmStatus film_jpeg_write_new(const char *path, const FilmImage *image, unsigned quality)
+{
+    return write_jpeg(path, image, quality, true);
 }

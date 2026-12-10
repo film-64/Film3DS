@@ -50,7 +50,7 @@ FilmStatus film_gray_pair_write(const char *source,const char *directory,const F
     if(s!=FILM_OK)return s;
     if(fwrite(b,1,HEADER,w.file)!=HEADER||fwrite(p->preview.pixels,1,FRAME,w.file)!=FRAME)
         s=FILM_IO;
-    return film_write_end(&w,s);
+    return film_write_end_new(&w,s);
 }
 FilmStatus film_gray_pair_verify(const char *source,const char *directory,unsigned id,uint32_t raw_crc)
 {

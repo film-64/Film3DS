@@ -8,6 +8,9 @@ typedef struct {
     unsigned x,y,width,height;
 } FilmAeRegion;
 enum { FILM_AE_VGA_WIDTH=640, FILM_AE_VGA_HEIGHT=480, FILM_AE_LEVELS=5 };
+typedef enum { FILM_AE_GLOBAL, FILM_AE_CENTER, FILM_AE_METER_COUNT } FilmAeMetering;
+FilmAeRegion film_ae_metering_region(FilmAeMetering);
+FilmAeMetering film_ae_metering_step(FilmAeMetering, int);
 FilmAeRegion film_ae_region_default(void);
 bool film_ae_region_valid(FilmAeRegion r);
 bool film_ae_region_is_full(FilmAeRegion r);

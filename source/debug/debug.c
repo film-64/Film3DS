@@ -69,8 +69,18 @@ static FilmStatus execute(FilmDebug *d, const char *cmd, const char *arg, const 
     if (!strcmp(cmd, "CAPTURE") && !arg) {
         if (!d->ready) return FILM_STATE;
         FilmFrame frame = {.recipe = d->ui.recipe};
-        FilmStatus status = d->ops.capture(d->context, &frame);
-        if (status == FILM_OK) {
+        FilmStatus status;
+        bool acquired;
+        if (d->ops.capture_raw) {
+            FilmRawCaptureResult result = d->ops.capture_raw(d->context, &frame);
+            status = film_raw_capture_status(result);
+            acquired = result.raw_valid;
+            if (result.camera_outcome == FILM_RAW_CAMERA_LOST) d->ready = false;
+        } else {
+            status = d->ops.capture(d->context, &frame);
+            acquired = status == FILM_OK;
+        }
+        if (acquired) {
             film_debug_clear(d);
             d->frame = frame;
         } else film_frame_free(&frame);
