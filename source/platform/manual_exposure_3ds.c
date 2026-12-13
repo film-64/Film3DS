@@ -286,6 +286,7 @@ static FilmStatus configure_native_ae(FilmCamera *cam, int level, FilmAeRegion r
     if (cam->sensor != FILM_CAMERA_REAR1 && (level || !film_ae_region_is_full(region)))
         return FILM_UNSUPPORTED;
 
+    if(cam->ae_locked)return FILM_STATE;
     bool was_applied = cam->ae_window_applied;
     bool same_window = was_applied && !memcmp(&region, &cam->ae_window, sizeof region);
     bool restoring = borrowed != NULL;
@@ -347,7 +348,7 @@ FilmStatus film_camera_select_exposure_mode(FilmCamera *cam, FilmExposureMode mo
                                             int compensation, FilmAeRegion region, FILE *trace)
 {
     if (!film_runtime_source_valid("film-camera-exposure-mode/v1")) return FILM_STATE;
-    if (!cam || !cam->initialized || (unsigned)mode > FILM_EXPOSURE_MANUAL ||
+    if (!cam || !cam->initialized || cam->ae_locked || (unsigned)mode > FILM_EXPOSURE_MANUAL ||
         compensation < FILM_EXPOSURE_MIN || compensation > FILM_EXPOSURE_MAX ||
         !film_ae_region_valid(region)) return FILM_INVALID;
     if (cam->sensor != FILM_CAMERA_REAR1 &&
@@ -389,4 +390,81 @@ FilmStatus film_camera_select_exposure_mode(FilmCamera *cam, FilmExposureMode mo
         film_camera_close(cam);
     }
     return status;
+}
+
+/* B5 uses CAMU only. Keep the physical exposure as a read-only proof. */
+static FilmStatus ael_snapshot(FilmCamera *c,FilmRegisterTransport *reg,uint16_t values[7])
+{
+    static const uint16_t addr[]={0x3012,0x3014,0x3056,0x3058,0x305a,0x305c,0x221f};
+    bool ae=true;
+    Result rc=film_camera_read_bool(0x1a,SELECT_OUT1,&ae,c->runtime_log);
+    if(R_FAILED(rc)||ae)return FILM_STATE;
+    uint16_t seq=0,mode=0,base=0;
+    if(film_register_access(reg,false,true,0xa102,&seq)!=FILM_OK ||
+       film_register_access(reg,false,true,0xa11d,&mode)!=FILM_OK ||
+       film_register_access(reg,false,true,0xa24f,&base)!=FILM_OK)return FILM_DEVICE;
+    if((seq&1)||mode||base!=native_ae_base(c->native_ae_level))return FILM_STATE;
+    for(unsigned i=0;i<7;i++){
+        FilmStatus s=film_register_access(reg,false,i==6,addr[i],values+i);
+        if(s!=FILM_OK)return s;
+    }
+    if(c->runtime_log)fprintf(c->runtime_log,"AEL ms=%llu seq=%u base=%u coarse=%u fine=%u core=%u,%u,%u,%u digital=%u\n",
+        (unsigned long long)osGetTime(),seq,base,values[0],values[1],values[2],values[3],values[4],values[5],values[6]);
+    return values[0]&&values[2]&&values[3]&&values[4]&&values[5]&&values[6]?FILM_OK:FILM_STATE;
+}
+
+static bool ael_ready(const FilmCamera *c)
+{
+    return film_runtime_source_valid("film-camera-ael/v1")&&c&&c->initialized&&
+        c->sensor==FILM_CAMERA_REAR1&&c->exposure_mode==FILM_EXPOSURE_NATIVE_AE&&
+        !c->exposure_requested&&c->ae_window_applied&&c->native_ae_level>=FILM_EXPOSURE_MIN&&
+        c->native_ae_level<=FILM_EXPOSURE_MAX;
+}
+
+FilmStatus film_camera_check_ael(FilmCamera *c,FilmRegisterTransport *reg)
+{
+    if(!ael_ready(c)||!c->ae_locked||!c->dma_safe||c->streaming||c->preview_event)return FILM_STATE;
+    uint16_t actual[7];
+    FilmStatus s=ael_snapshot(c,reg,actual);
+    if(s==FILM_OK&&memcmp(c->held_exposure,actual,sizeof actual))s=FILM_STATE;
+    return s;
+}
+
+FilmStatus film_camera_set_ael(FilmCamera *c,bool lock,FilmAeRegion region)
+{
+    if(!ael_ready(c)||!film_ae_region_valid(region)||c->ae_locked==lock||
+       film_camera_preview_access(c)!=FILM_OK)return FILM_STATE;
+    FilmStatus s=film_camera_preview_stop(c);
+    if(s!=FILM_OK||!c->dma_safe||c->streaming||c->preview_event)return FILM_STATE;
+    FilmRegisterTransport reg={0};
+    s=film_camera_open_register_session(&reg);
+    if(s!=FILM_OK)return s;
+    bool restore=!lock;
+    if(lock){
+        s=film_camera_verify_native_ae(c,&reg);
+        bool enabled=false;
+        if(s==FILM_OK&&(R_FAILED((Result)film_camera_read_bool(0x1a,SELECT_OUT1,&enabled,c->runtime_log))||!enabled))s=FILM_STATE;
+        if(s==FILM_OK){
+            Result rc=CAMU_SetAutoExposure(SELECT_OUT1,false);
+            c->last_result=rc;
+            s=R_FAILED(rc)?FILM_DEVICE:ael_snapshot(c,&reg,c->held_exposure);
+            c->ae_locked=s==FILM_OK;
+            restore=!c->ae_locked;
+        }
+    }
+    if(restore){
+        c->ae_locked=false;
+        c->ae_window=region;
+        FilmStatus reset=film_camera_restore_native_ae(c,&reg);
+        uint16_t seq=0;
+        if(reset==FILM_OK&&(film_register_access(&reg,false,true,0xa102,&seq)!=FILM_OK||!(seq&1)))reset=FILM_STATE;
+        if(reset!=FILM_OK){
+            film_register_close(&reg);
+            film_camera_close(c);
+            return reset;
+        }
+    }
+    film_register_close(&reg);
+    film_camera_raw_invalidate(c);
+    return s;
 }

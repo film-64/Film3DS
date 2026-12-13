@@ -86,7 +86,84 @@ def light_report(groups, errors):
     return signals
 
 
+def product_stages():
+    out={}
+    for i in range(6):
+        out[f'P{i}_seed']=32
+        out[f'P{i}_release']=8
+    for i in range(3):
+        out[f'P{i}_settle']=24
+    for prefix in ('P0_dr','P1_dr','P2_dr','P3_burst','P3_black','P5_black'):
+        out.update({f'{prefix}_{j}':3 for j in range(2)})
+    out.update(P0_window=1,P3_before=8,P3_locked=8,P3_move=1,P3_zoom=8,P3_return=8,
+               P3_cover=1,P3_clear=1,P3_hold=128,P3_unlock_center=40,
+               P5_cover=1,P5_dark=32,P5_clear=1,P5_return=40)
+    for i in range(30):
+        out[f'P4_{i:02d}_lock']=2
+        out[f'P4_{i:02d}_free']=3
+    return out
+
+
+def pair_stats(paths):
+    # Only called after raw_stats checked both Film3DS DNG digests.
+    a,b=[struct.unpack('<307200H',path.read_bytes()[2048:]) for path in paths]
+    channels={}
+    for ch,x,y in [('R',0,0),('Gr',1,0),('Gb',0,1),('B',1,1)]:
+        indexes=[row*640+col for row in range(y,480,2) for col in range(x,640,2)]
+        values=sorted(a[i] for i in indexes)
+        diff=[a[i]-b[i] for i in indexes]
+        channels[ch]=dict(median=statistics.median(values),p999=values[int(.999*len(values))],
+                          max_code=values[-1],saturated=values.count(1023)/len(values),
+                          pair_difference_sigma_dn=statistics.pstdev(diff)/math.sqrt(2))
+    return channels
+
+
+def product_report(root,groups,raw,errors):
+    result={'pairs':{},'flags':[]}
+    def state(row):
+        return tuple(int(row[k]) for k in ('coarse','gr','r','b','gb','dg'))
+    for prefix in ('P0_dr','P1_dr','P2_dr','P3_burst','P3_black','P5_black'):
+        keys=[prefix+'_0',prefix+'_1']
+        if all(k in raw and groups.get(k) for k in keys):
+            result['pairs'][prefix]=dict(channels=pair_stats([root/(k+'.dng') for k in keys]),
+                same_exposure=state(groups[keys[0]][-1])==state(groups[keys[1]][-1]),
+                exposure=[state(groups[k][-1]) for k in keys])
+    if not any(raw[k]['clip'] for k in raw if k.startswith('P0_dr')):
+        result['flags'].append('No reference clipping: highlight retention inconclusive')
+    if groups.get('P3_locked') and groups.get('P3_before'):
+        first_row=groups['P3_locked'][0]
+        before=groups['P3_before'][-1]
+        result['entry_delta_y']=float(first_row['y'])-float(before['y'])
+        result['entry_changed']=state(before)!=state(first_row)
+        held=[row for stage,rows in groups.items() if stage.startswith('P3_') and
+              stage not in ('P3_seed','P3_before','P3_release','P3_unlock_center') for row in rows]
+        result['first_drift']=next(((r['stage'],r['frame']) for r in held if
+             int(r['ae']) or int(r['seq'])&1 or state(r)!=state(first_row)),None)
+        result['isp_changed']=any(any(r[f'isp{i}']!=first_row[f'isp{i}'] for i in range(4)) for r in held)
+        if not groups.get('P3_black_0') or float(first_row['y'])-float(groups['P3_black_0'][-1]['y'])<35:
+            result['flags'].append('Insufficient locked light change')
+    for stage in ('P3_unlock_center','P5_return'):
+        rows=groups.get(stage,[])
+        if rows:
+            end=statistics.median(float(r['y']) for r in rows[-5:])
+            result[stage+'_settle_ms']=next((int(r['ms'])-int(rows[0]['ms']) for i,r in enumerate(rows[:-3])
+                if all(abs(float(t['y'])-end)<=3 for t in rows[i:i+4])),None)
+    cycles=0
+    for i in range(30):
+        lock=groups.get(f'P4_{i:02d}_lock',[])
+        free=groups.get(f'P4_{i:02d}_free',[])
+        if len(lock)==2 and len(free)==3 and all(not int(r['ae']) and not int(r['seq'])&1 for r in lock) and all(
+                int(r['ae']) and int(r['seq'])&1 for r in free):
+            cycles+=1
+    result['verified_cycles']=cycles
+    if cycles!=30:result['flags'].append('Incomplete or mismatched AE cycles')
+    result['complete_evidence']=not errors
+    return result
+
+
 def expected(group, version=1):
+    if group=='P' and version==2:
+        return product_stages()
     if group=='L' and version==2:
         return {case+'_'+stage:n for case in LIGHT_CASES for stage,n in
                 (('seed',32),('light',128),('release',40))}
@@ -127,7 +204,7 @@ def report(root):
     meta=json.loads((root/'summary.json').read_text())
     if meta.get('source') not in ('film-ae-probe/v1','film-ae-probe/v2'):
         raise ValueError('Unknown source')
-    if meta.get('group') not in ('*','A','B','C','D','F','L') or (meta['group']=='L' and meta['source']!='film-ae-probe/v2'):
+    if meta.get('group') not in ('*','A','B','C','D','F','L','P') or (meta['group'] in ('L','P') and meta['source']!='film-ae-probe/v2'):
         raise ValueError("Unknown group")
     version=int(meta['source'][-1])
     stages_expected=expected(meta['group'],version)
@@ -180,12 +257,13 @@ def report(root):
         if name.endswith('_release') and f"case={name.split('_')[0]} restore_verified=1" not in ops:
             errors.append('Missing recovery '+name)
         pgm=root/(name+'.pgm')
-        w,h=(320,240) if name=='A_zoom2' else (640,480)
+        w,h=(320,240) if name in ('A_zoom2','P3_zoom') else (640,480)
         header=f'P5\n{w} {h}\n255\n'.encode()
         if (not pgm.is_file() or pgm.stat().st_size!=len(header)+w*h or
                 not pgm.read_bytes().startswith(header) or len(regs[name])<43):
             errors.append('Missing preview or snapshot '+name)
-        if name==('A_zoom1' if version==1 else 'A_raw') or name.startswith(('D_step_', 'F_scene_')):
+        if (name==('A_zoom1' if version==1 else 'A_raw') or name.startswith(('D_step_', 'F_scene_'))
+                or re.fullmatch(r'P[0-5]_(dr|burst|black)_[01]',name)):
             path=root/(name+'.dng')
             if path.is_file():
                 raw[name]=raw_stats(path)
@@ -227,7 +305,8 @@ def report(root):
             if base and raw[name]['center']:
                 values['raw_center_ratio_ev']=math.log2(raw[name]['center']/base)
                 values['nominal_ev']=int(name.split('_')[-1])
-    return dict(run=meta,light=light_report(groups,errors) if meta['group']=='L' else {},cases=cases,evidence_errors=errors,stages=stages,raw=raw,
+    return dict(run=meta,product=product_report(root,groups,raw,errors) if meta['group']=='P' else {},
+                light=light_report(groups,errors) if meta['group']=='L' else {},cases=cases,evidence_errors=errors,stages=stages,raw=raw,
                 native_levels={k:v for k,v in regs.items() if k.startswith('A_level_')})
 
 

@@ -63,6 +63,8 @@ static const unsigned short film_hw_core[] = {528,528,528,528,528,528,544};
 static const unsigned short film_native_ae_base_targets[] = {42,48,54,61,65,95,83,98,112,137,158};
 #define FILM_HW_REGISTER_SERVICE "cam:c"
 #define FILM_AE_KEEP_STREAM false
+enum { FILM_LOCK_CYCLES=30, FILM_FINAL_CASES=6 };
+static const int film_dr_bias[] = {0,-2,-4};
 static const char film_ae_light[][3] = {"B0","B5","B1","C4"};
 enum { AE_OPEN_END=24, AE_COVER_END=88, AE_DELTA=35 };
 enum { FILM_AE_HOLD = 128 };
@@ -73,6 +75,10 @@ static const unsigned short film_ae_limits[] = {0xa20b,0xa20c,0xa20d,0xa20e,0x22
 static inline bool film_runtime_source_valid(const char *source)
 {
     if (!source) return false;
+    if (!strcmp(source, "film-camera-ael/v1")) return true;
+    if (!strcmp(source, "film-camera-dr/v1")) return true;
+    if (!strcmp(source, "film-camera-shutter-dr/v1")) return true;
+    if (!strcmp(source, "film-ae-final/v1")) return true;
     if (!strcmp(source, "film-ae-probe/v2")) return true;
     if (!strcmp(source, "film-neutral-balance/v1")) return true;
     if (!strcmp(source, "film-lut-adapter/v1")) return true;

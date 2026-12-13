@@ -8,6 +8,7 @@
 #include "raw_darkroom.h"
 #include "raw_capture.h"
 #include "exposure_matrix.h"
+#include "camera_dr.h"
 #include "gray_capture.h"
 #include "layered_grain.h"
 #include "preview_texture.h"
@@ -132,6 +133,8 @@ typedef struct {
     unsigned control;
     int camera_values[FILM_CAM_CONTROL_COUNT];
     FilmCameraStability stability;
+    unsigned dr_mode;
+    float preview_highlights;
     int applied_exposure;
     bool manual_applied;
     uint64_t preview_period;
@@ -202,6 +205,37 @@ static bool native_controls_ready(void)
            app.camera.exposure_mode == FILM_EXPOSURE_NATIVE_AE && !app.save.thread;
 }
 
+static const char *const dr_names[]={"DR100","DR200","DR400","AUTO"};
+
+static void set_view_exposure(int button)
+{
+    FilmCamera *c=&app.camera;
+    if(!native_controls_ready()||!film_runtime_source_valid("film-camera-dr/v1"))return;
+    bool unlock=button<0&&c->ae_locked;
+    if(!unlock&&(!app.last_native_frame_ms||!c->preview_ready||!app.stability.preview_valid||
+        osGetTime()-app.last_native_frame_ms>2500)){
+        snprintf(app.status,sizeof app.status,"Wait for live preview");
+        return;
+    }
+    FilmStatus s;
+    if(button<0){
+        s=film_camera_set_ael(c,!unlock,app.ae_region);
+    }else{
+        if(c->ae_locked){snprintf(app.status,sizeof app.status,"Unlock AE first");return;}
+        if(button>3)return;
+        unsigned strength=film_dr_select((unsigned)button,app.preview_highlights);
+        int level=film_dr_level(app.camera_values[FILM_CAM_EV_COMP],strength);
+        s=film_camera_configure_native_ae(c,level,app.ae_region);
+        if(s==FILM_OK)app.dr_mode=(unsigned)button;
+    }
+    app.live=c->initialized;
+    app.preview_failed=!app.live;
+    reset_preview_tracking();
+    if(s!=FILM_OK)update_status(button<0?"AE lock":"DR",s,c->last_result);
+    else snprintf(app.status,sizeof app.status,"%s   %s   Native %+d",
+        c->ae_locked?"AE-L":"AE",dr_names[app.dr_mode],c->native_ae_level);
+}
+
 static void select_metering(FilmAeMetering metering)
 {
     if (!native_controls_ready() || app.camera.zoom != 1) {
@@ -214,8 +248,14 @@ static void select_metering(FilmAeMetering metering)
         return;
     }
     FilmAeRegion region = film_ae_metering_region(metering);
+    if(app.camera.ae_locked){
+        app.ae_region=region;
+        app.metering=metering;
+        snprintf(app.status,sizeof app.status,"Metering applies on unlock");
+        return;
+    }
     FilmStatus status = film_camera_configure_native_ae(&app.camera,
-        app.camera_values[FILM_CAM_EV_COMP], region);
+        app.camera.native_ae_level, region);
     if (status == FILM_OK) {
         app.ae_region = region;
         app.metering = metering;
@@ -245,6 +285,10 @@ static void adjust_camera(int change)
     if ((app.control == FILM_CAM_EXPOSURE && mode != FILM_EXPOSURE_MANUAL) ||
         (app.control == FILM_CAM_EV_COMP && mode != FILM_EXPOSURE_NATIVE_AE)) {
         snprintf(app.status, sizeof app.status, "Select the matching exposure mode");
+        return;
+    }
+    if(app.camera.ae_locked||app.dr_mode){
+        snprintf(app.status,sizeof app.status,"%s",app.camera.ae_locked?"Unlock AE first":"Select DR100 first");
         return;
     }
     int value = app.camera_values[app.control] + change;
@@ -1070,7 +1114,8 @@ static FilmStatus update_preview(void)
     }
     if (status == FILM_OK && image.pixels) {
         FilmExposureMode mode=(FilmExposureMode)app.camera_values[FILM_CAM_EXPOSURE_MODE];
-        film_camera_sample_preview(&app.stability,&image,app.camera_yuv,app.ui.recipe.aspect,FILM_METER_MANUAL);
+        FilmMeterReading reading=film_camera_sample_preview(&app.stability,&image,app.camera_yuv,app.ui.recipe.aspect,FILM_METER_MANUAL);
+        app.preview_highlights=reading.highlights;
         app.last_native_frame_ms=osGetTime();
         show_camera_image(&image, app.camera_yuv, 0);
         if (mode == FILM_EXPOSURE_MANUAL && app.camera.exposure.ready) {
@@ -1124,7 +1169,7 @@ static void save_capture(void *argument)
     FilmStatus saved = film_roll_capture_save_timed("film-roll-capture-save/v1", &save->frame,
                                            path, PREVIEWS, save->id, &save->result, shutter_ticks);
     if (saved == FILM_OK && save->acquisition.camera_outcome != FILM_RAW_CAMERA_LOST) {
-        if (save->shutter_intent == FILM_SHUTTER_SHOT_REFERENCE) {
+        if (save->shutter_intent == FILM_SHUTTER_SHOT_REFERENCE || save->shutter_intent==FILM_SHUTTER_DR) {
             save->matrix.id = save->id;
             save->matrix.source_crc = film_roll_source_crc(&save->frame.source);
             save->reference_status = film_exposure_matrix_write("film-exposure-matrix-write/v1",
@@ -1171,6 +1216,7 @@ static bool finish_capture(bool wait)
         save->reference_status != FILM_OK ? "DNG verified; reference failed" :
         raw->camera_outcome != FILM_RAW_CAMERA_LOST && save->shutter_intent == FILM_SHUTTER_GRAY_PAIR ? "DNG + F3Y saved" :
         raw->camera_outcome != FILM_RAW_CAMERA_LOST && save->shutter_intent == FILM_SHUTTER_SHOT_REFERENCE ? "DNG + F3E saved" :
+        raw->camera_outcome != FILM_RAW_CAMERA_LOST && save->shutter_intent==FILM_SHUTTER_DR ? "DR saved / use Shot" :
         "DNG verified";
     const char *camera = raw->camera_outcome == FILM_RAW_CAMERA_LOST ? "CAM unavailable; L reopens" :
         raw->camera_outcome == FILM_RAW_CAMERA_RESTORED ? "CAM restored" : "CAM unchanged";
@@ -1203,7 +1249,10 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
 {
     CaptureSave *save = &app.save;
     if (save->thread) return false;
-    const char *source = intent == FILM_SHUTTER_SHOT_REFERENCE ? "film-camera-shutter-shot-reference/v1" :
+    if(intent==FILM_SHUTTER_DNG&&app.dr_mode&&app.camera.exposure_mode==FILM_EXPOSURE_NATIVE_AE)
+        intent=FILM_SHUTTER_DR;
+    const char *source = intent==FILM_SHUTTER_DR?"film-camera-shutter-dr/v1":
+                         intent == FILM_SHUTTER_SHOT_REFERENCE ? "film-camera-shutter-shot-reference/v1" :
                          intent == FILM_SHUTTER_GRAY_PAIR ? "film-gray-pair-write/v1" : "film-camera-shutter-raw/v1";
     if (!film_runtime_source_valid(source)) return false;
     FilmShutterReadiness ready = film_camera_raw_shutter_readiness("film-camera-shutter-raw/v1", &app.camera);
@@ -1226,7 +1275,7 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
     if (app.next_number > MAX_PHOTOS) { update_status("Capture", FILM_STATE, 0); return false; }
     if (intent != FILM_SHUTTER_DNG) {
         uint64_t now = osGetTime();
-        if (app.camera.exposure_mode != FILM_EXPOSURE_NATIVE_AE || app.camera.zoom != 1 ||
+        if (app.camera.exposure_mode != FILM_EXPOSURE_NATIVE_AE || (intent!=FILM_SHUTTER_DR&&app.camera.zoom != 1) ||
             app.camera.format != FILM_YUYV || !app.camera.preview_ready ||
             !app.last_native_frame_ms || now < app.last_native_frame_ms ||
             now - app.last_native_frame_ms > 2500 || !app.stability.preview_valid ||
@@ -1250,12 +1299,16 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
     save->shutter_intent = intent;
     save->capture_mode = "DNG";
     save->frame.recipe = film_ui_capture_recipe(&app.ui);
-    if (intent == FILM_SHUTTER_SHOT_REFERENCE) {
+    if (intent == FILM_SHUTTER_SHOT_REFERENCE||intent==FILM_SHUTTER_DR) {
         save->capture_mode = "DNG + F3E";
         save->matrix = film_exposure_matrix_default();
         save->matrix.exposure_mode = FILM_EXPOSURE_NATIVE_AE;
         save->matrix.native_level = app.camera.native_ae_level;
         save->matrix.preview_valid = true;
+        if(intent==FILM_SHUTTER_DR){
+            save->matrix.shot=film_dr_curve(app.camera_values[FILM_CAM_EV_COMP],app.camera.native_ae_level);
+            save->matrix.fitted=true; /* precomputed curve, no later chart fit */
+        }
         memcpy(save->matrix.preview_linear, app.stability.preview_linear, sizeof save->matrix.preview_linear);
     } else if (intent == FILM_SHUTTER_GRAY_PAIR) {
         /* The previous slot completed before the current receive was armed.
@@ -2324,10 +2377,23 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
     } else if (app.ui.page == FILM_VIEW) {
         C2D_DrawRectSolid(10,57,.1f,300,85,dim);
         bool native = app.camera_values[FILM_CAM_EXPOSURE_MODE] == FILM_EXPOSURE_NATIVE_AE;
+        if(native&&app.live){
+            bool locked=app.camera.ae_locked;
+            C2D_DrawRectSolid(14,63,.2f,88,72,locked?gold:bg);
+            text_at(24,82,.59f,locked?bg:gold,locked?"AE-L":"LOCK");
+            text_at(25,107,.39f,locked?bg:fg,locked?"Release":"Tap AE");
+            for(unsigned i=0;i<4;i++){
+                int x=107+(i%2)*99,y=63+(i/2)*38;
+                bool active=i==app.dr_mode;
+                C2D_DrawRectSolid(x,y,.2f,96,34,active?gold:bg);
+                text_at(x+13,y+7,.53f,active?bg:fg,dr_names[i]);
+            }
+        }else{
         text_at(19,65,.54f,fg,native?"NATIVE AE LEVEL":"MANUAL GAIN LOCK");
         snprintf(line,sizeof line,"%+d",app.camera_values[native?FILM_CAM_EV_COMP:FILM_CAM_EXPOSURE]);
         text_at(22,88,.94f,gold,line);
         text_at(97,104,.50f,fg,native?"LEFT/RIGHT   -5 .. +5":"LEFT/RIGHT   -3 .. +3");
+        }
         snprintf(line,sizeof line,"METERING  %s",native_controls_ready() && app.camera.zoom == 1 ?
             metering_names[app.metering] : "Unavailable");
         text_at(18,147,.59f,gold,line);
@@ -2428,7 +2494,8 @@ static void run_hardware_qa(const char *token, bool frames, C3D_RenderTarget *to
 
 #ifdef FILM_AE_PROBE
 #include "ae_probe.h"
-static C3D_RenderTarget *ae_bottom;
+static C3D_RenderTarget *ae_bottom,*ae_top;
+static bool ae_guiding;
 static bool ae_exit;
 
 static void ae_panel(const char *name,const char *message,const char *action,float progress)
@@ -2436,10 +2503,16 @@ static void ae_panel(const char *name,const char *message,const char *action,flo
     u32 bg=C2D_Color32(18,22,23,255),fg=C2D_Color32(241,235,216,255),gold=C2D_Color32(248,193,107,255);
     C2D_TextBufClear(app.text);
     if(!C3D_FrameBegin(C3D_FRAME_SYNCDRAW))return;
+    if(ae_guiding){
+        C2D_TargetClear(ae_top,bg);
+        C2D_SceneBegin(ae_top);
+        const Tex3DS_SubTexture sub={320,240,0,1,1,1.0f-PREVIEW_TEX_ROWS/(float)PREVIEW_TEX_SIDE};
+        C2D_DrawImageAt((C2D_Image){&app.texture,&sub},40,0,0,NULL,1,1);
+    }
     C2D_TargetClear(ae_bottom,bg);
     C2D_SceneBegin(ae_bottom);
     text_at(14,10,.62f,gold,"DEBUG   /   AE LAB");
-    text_at(14,49,.68f,fg,name);
+    text_at(14,49,ae_guiding?.52f:.65f,fg,name);
     text_at(14,86,.49f,gold,message);
     C2D_DrawRectSolid(14,123,0,292,4,C2D_Color32(56,65,64,255));
     if(progress>0)C2D_DrawRectSolid(14,123,0,292*progress,4,gold);
@@ -2464,10 +2537,28 @@ static bool ae_screen(const char *stage,const char *msg,unsigned i,unsigned n,bo
     }while(true);
 }
 
-static bool ae_menu(C3D_RenderTarget *bottom)
+static int final_guide(const FilmImage *im,const char *prompt,unsigned y,float high)
 {
-    static const char *names[]={"AE-L   Light test","All   A B C D F","A   Native AE","B   CAMU / MCU","C   AE limits","D   Manual + RAW","F   Dynamic range"};
-    ae_bottom=bottom;
+    if(!aptMainLoop()){ae_exit=true;return -1;}
+    hidScanInput();
+    u32 keys=hidKeysDown();
+    if(keys&KEY_START)ae_exit=true;
+    if(ae_exit||(keys&KEY_B))return -1;
+    char info[64];
+    snprintf(info,sizeof info,"Y %u   /   highlights %.2f%%",y,high*100);
+    show_camera_image(im,FILM_601_FULL,0);
+    ae_guiding=true;
+    const char *hint=strstr(prompt,"Cover")&&y>40?"Darker please   /   A confirm":
+        strstr(prompt,"Bright")&&high<.003f?"Aim at brighter sky   /   A confirm":"A  Confirm view       B  Stop";
+    ae_panel(prompt,info,hint,y/255.f);
+    ae_guiding=false;
+    return (keys&KEY_A)?1:0;
+}
+
+static bool ae_menu(C3D_RenderTarget *top,C3D_RenderTarget *bottom)
+{
+    static const char *names[]={"Final   AE-L + DR","AE-L   Light test","All   A B C D F","A   Native AE","B   CAMU / MCU","C   AE limits","D   Manual + RAW","F   Dynamic range"};
+    ae_top=top;ae_bottom=bottom;
     unsigned index=0;
     char result[80]="Rear 1    /    15 fps    /    Local only";
     while(aptMainLoop()){
@@ -2475,12 +2566,12 @@ static bool ae_menu(C3D_RenderTarget *bottom)
         u32 keys=hidKeysDown();
         if(keys&KEY_START)return false;
         if(keys&KEY_B)return true;
-        if(keys&KEY_LEFT)index=(index+6)%7;
-        if(keys&KEY_RIGHT)index=(index+1)%7;
+        if(keys&KEY_LEFT)index=(index+7)%8;
+        if(keys&KEY_RIGHT)index=(index+1)%8;
         if(keys&KEY_A){
             if(app.camera.initialized)strcpy(result,"B  Return and press L to close camera");
             else {
-                AeResult status=film_ae_run("L*ABCDF"[index],ae_screen,result);
+                AeResult status=film_ae_run("PL*ABCDF"[index],ae_screen,final_guide,result);
                 if(ae_exit)return false;
                 if(status==AE_UNSAFE){
                     while(aptMainLoop()){
@@ -2698,6 +2789,10 @@ int main(int argc, char **argv)
             serve_selected_evidence(top,bottom);continue;
         }
         if (keys & KEY_START) break;
+        if(keys==KEY_ZL&&app.ui.page==FILM_VIEW&&native_controls_ready()&&!app.probe_title){
+            set_view_exposure(-1);
+            keys=0;
+        }
         if (keys & KEY_ZL) {
             if (app.ui.page == FILM_DARKROOM && (hidKeysHeld() & KEY_SELECT) && !app.save.thread) {
                 app.probe_title = "Develop quality";
@@ -2729,6 +2824,7 @@ int main(int argc, char **argv)
             keys &= ~KEY_L;
         }
         if (keys & KEY_L) {
+            app.dr_mode=0;app.preview_highlights=0;
             FilmSensor next = app.live ? FILM_CAMERA_FRONT + 1 : FILM_CAMERA_REAR1;
             film_camera_close(&app.camera);
             reset_preview_tracking();
@@ -2871,11 +2967,21 @@ int main(int argc, char **argv)
             if(app.ui.page==FILM_VIEW && !app.save.thread &&
                ((touch.px>=10 && touch.px<150 && touch.py>=5 && touch.py<36) ||
                 (touch.px<107 && touch.py>=204))){
-                if(!ae_menu(bottom))break;
+                if(!ae_menu(top,bottom))break;
+                if(!app.live)show_camera_closed();
                 draw(top,bottom);
                 continue;
             }
 #endif
+            if(app.ui.page==FILM_VIEW&&!app.camera_controls&&native_controls_ready()&&
+               touch.py>=63&&touch.py<135&&touch.px>=14&&touch.px<302){
+                int x=touch.px,y=touch.py;
+                if(x<102)set_view_exposure(-1);
+                else if(x>=107&&(x-107)%99<96&&(y-63)%38<34)
+                    set_view_exposure((x-107)/99+2*((y-63)/38));
+                keys&=~(KEY_A|KEY_R);
+                action=UI_NONE;
+            }
             /* ROLL_TOUCH_BEGIN */
             if (app.ui.page==FILM_ROLL && touch.py<204) {
                 if (touch.py >= HEADER_Y && touch.py < HEADER_Y + HEADER_HEIGHT) {

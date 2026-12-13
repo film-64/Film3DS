@@ -104,6 +104,7 @@ Result CAMU_SetAutoExposure(u32 select, bool enabled)
 {
     assert(select == SELECT_OUT1 && !dma_pending);
     service_ae = enabled;
+    if(registers[0xa102]>=14)registers[0xa102]=enabled?15:14;
     registers[0xa11d] = enabled ? 1 : 0;
     return 0;
 }
@@ -221,7 +222,9 @@ Result CAMU_SetReceiving(Handle *event, void *dst, u32 port, u32 size, s16 trans
     ++receives;
     bool raw = (registers[0x3330] & 0x40) != 0;
     bool manual = raw_owner->exposure_mode == FILM_EXPOSURE_MANUAL;
-    if (receives == 3 && !manual) {
+    if(receives==3 && raw_owner->ae_locked){
+        assert(!raw && !service_ae && service_awb && registers[0xa11d]==0 && registers[0xa102]==14);
+    } else if (receives == 3 && !manual) {
         assert(!raw && service_ae && service_awb && registers[0xa24f] == 158 && registers[0xa11d] == 2);
         assert(window_calls == 2 && observed_window.x == 240 && observed_window.y == 180 &&
                observed_window.width == 160 && observed_window.height == 120);
@@ -587,8 +590,40 @@ static void manual_raw_session(void)
     assert(register_closes == 1 && !register_session_open);
 }
 
+static void lock_shutter(bool drift,bool timeout)
+{
+    FilmCamera cam=reset();
+    raw_owner=&cam;
+    cam.transfer=5120;
+    registers[0x3006]=487;registers[0x3008]=647;registers[0x3040]=0x25;
+    registers[0x3012]=120;registers[0xa102]=15;
+    for(int i=0;i<4;i++)registers[0x3056+i*2]=531+2*i;
+    FilmAeRegion full=film_ae_region_default();
+    assert(film_camera_select_exposure_mode(&cam,FILM_EXPOSURE_NATIVE_AE,0,full,NULL)==FILM_OK);
+    assert(film_camera_set_ael(&cam,true,full)==FILM_OK&&cam.ae_locked&&!service_ae&&service_awb);
+    assert(film_camera_configure_native_ae(&cam,1,full)==FILM_STATE);
+    assert(film_camera_prepare_raw(&cam,NULL)==FILM_OK);
+    if(drift)registers[0x3012]++;
+    fail_raw_wait=timeout;
+    atomic_store(&cam.shutter_phase,FILM_SHUTTER_ACQUIRING);
+    FilmFrame frame={0};
+    FilmRawCaptureResult result=film_camera_capture_raw(&cam,&frame,NULL);
+    assert(result.raw_valid==(!drift&&!timeout));
+    assert(!register_session_open&&!nested_register_attempts);
+    if(drift){assert(!cam.initialized&&!receives);return;}
+    assert(cam.initialized&&cam.ae_locked&&!service_ae&&service_awb);
+    atomic_store(&cam.shutter_phase,FILM_SHUTTER_IDLE);
+    assert(film_camera_set_ael(&cam,false,film_ae_metering_region(FILM_AE_CENTER))==FILM_OK);
+    assert(!cam.ae_locked&&service_ae&&observed_window.width==160);
+    film_frame_free(&frame);
+    film_camera_close(&cam);
+}
+
 int main(void)
 {
+    lock_shutter(false,false);
+    lock_shutter(true,false);
+    lock_shutter(false,true);
     native_effective_target_drift();
     native();
     manual();

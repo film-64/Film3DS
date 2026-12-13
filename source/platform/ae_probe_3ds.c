@@ -1,5 +1,6 @@
 #ifdef FILM_AE_PROBE
 #include "ae_probe.h"
+#include "camera_dr.h"
 #include "platform_camera.h"
 #include <3ds.h>
 #include <errno.h>
@@ -15,6 +16,7 @@ typedef struct {
     FilmRegisterTransport reg;
     FILE *log,*regs,*frames,*cases;
     AeScreen screen;
+    AeGuide guide;
     char dir[112],stage[40];
     unsigned frame,total;
     bool cancelled,unsafe,light;
@@ -174,6 +176,7 @@ static bool raw_pair(Probe *p)
     FilmFrame frame={0};
     frame.recipe=film_default_recipe();
     film_register_close(&p->reg);
+    fprintf(p->log,"RAW start stage=%s ms=%llu\n",p->stage,(unsigned long long)osGetTime());
     OK(film_camera_prepare_raw(&p->cam,p->log));
     FilmRawCaptureResult r=film_camera_capture_raw(&p->cam,&frame,p->log);
     fprintf(p->log,"%s raw=%d valid=%d restore=%d outcome=%d\n",p->stage,r.capture_status,r.raw_valid,r.restore_status,r.camera_outcome);
@@ -211,10 +214,115 @@ static bool toggle(Probe *p,bool ae,bool on)
     return R_SUCCEEDED(rc);
 }
 
+static bool guide_scene(Probe *p,const char *stage,const char *prompt)
+{
+    snprintf(p->stage,sizeof p->stage,"%s",stage);
+    p->frame=0;
+    REQUIRE(snapshot(p));
+    for(;;){
+        FilmFrame frame={0};
+        FilmCaptureTiming t={0};
+        atomic_store(&p->cam.debug_mode,false);
+        FilmStatus s=ae_receive_one(&p->cam,&frame,&t);
+        atomic_store(&p->cam.debug_mode,true);
+        if(s!=FILM_OK){film_frame_free(&frame);return false;}
+        u64 tick=svcGetSystemTick();
+        s64 vs=0;
+        Result vr=CAMU_GetLatestVsyncTiming(&vs,p->cam.port,1);
+        unsigned sum=0,high=0,n=frame.source.width*frame.source.height;
+        for(unsigned i=0;i<n;i++){
+            unsigned y=frame.source.pixels[i*2];
+            sum+=y;
+            high+=y>=250;
+        }
+        uint16_t coarse=0,core=0,digital=0,seq=0;
+        bool proof=read_reg(p,0x3012,&coarse)&&read_reg(p,0x3056,&core)&&
+                   read_reg(p,0x221f,&digital)&&read_reg(p,0xa102,&seq);
+        if(!proof){film_frame_free(&frame);return false;}
+        fprintf(p->log,"transition=%s tick=%llu ms=%llu y=%u high=%u coarse=%u core=%u dg=%u seq=%u\n",
+                stage,(unsigned long long)tick,(unsigned long long)osGetTime(),sum/n,high,coarse,core,digital,seq);
+        int action=p->guide(&frame.source,prompt,sum/n,(float)high/n);
+        if(action>0){
+            p->frame=1;
+            p->total++;
+            bool good=stats(p,frame.source,t,tick,vs,vr)&&preview(p,frame.source);
+            film_frame_free(&frame);
+            fprintf(p->log,"guide=%s y=%u highlights=%.6f auto=%u\n",stage,sum/n,(double)high/n,
+                    film_dr_select(3,(float)high/n));
+            return good&&snapshot(p);
+        }
+        film_frame_free(&frame);
+        if(action<0){p->cancelled=true;return false;}
+    }
+}
+
+static bool switch_lock(Probe *p,bool on,FilmAeRegion region)
+{
+    film_register_close(&p->reg);
+    OK(film_camera_set_ael(&p->cam,on,region));
+    return true;
+}
+
+static bool double_raw(Probe *p,const char *prefix)
+{
+    char name[40];
+    for(int i=0;i<2;i++){
+        snprintf(name,sizeof name,"%s_%d",prefix,i);
+        REQUIRE(sample(p,name,3,false)&&raw_pair(p));
+    }
+    return true;
+}
+
+static bool final_case(Probe *p,unsigned id)
+{
+    FilmAeRegion full=film_ae_region_default();
+    FilmCamera *c=&p->cam;
+    char name[40];
+    if(id<3){
+        if(!id)REQUIRE(guide_scene(p,"P0_window","Bright window + dark room"));
+        film_register_close(&p->reg);
+        OK(film_camera_configure_native_ae(c,film_dr_level(0,id),full));
+        snprintf(name,sizeof name,"P%u_settle",id);
+        REQUIRE(sample(p,name,24,false));
+        snprintf(name,sizeof name,"P%u_dr",id);
+        return double_raw(p,name);
+    }
+    if(id==3){
+        REQUIRE(sample(p,"P3_before",8,false)&&switch_lock(p,true,full));
+        REQUIRE(sample(p,"P3_locked",8,false));
+        REQUIRE(guide_scene(p,"P3_move","Reframe: darker subject"));
+        REQUIRE(double_raw(p,"P3_burst"));
+        OK(film_camera_set_zoom(c,2));
+        REQUIRE(sample(p,"P3_zoom",8,false));
+        OK(film_camera_set_zoom(c,1));
+        REQUIRE(sample(p,"P3_return",8,false));
+        REQUIRE(guide_scene(p,"P3_cover","Cover BOTH rear lenses"));
+        REQUIRE(double_raw(p,"P3_black"));
+        REQUIRE(guide_scene(p,"P3_clear","Uncover / aim at window"));
+        REQUIRE(sample(p,"P3_hold",128,false));
+        REQUIRE(switch_lock(p,false,film_ae_metering_region(FILM_AE_CENTER)));
+        return sample(p,"P3_unlock_center",40,false);
+    }
+    if(id==4){
+        for(unsigned i=0;i<FILM_LOCK_CYCLES;i++){
+            snprintf(name,sizeof name,"P4_%02u_lock",i);
+            REQUIRE(switch_lock(p,true,full)&&sample(p,name,2,false));
+            snprintf(name,sizeof name,"P4_%02u_free",i);
+            REQUIRE(switch_lock(p,false,full)&&sample(p,name,3,false));
+        }
+        return true;
+    }
+    REQUIRE(guide_scene(p,"P5_cover","Cover BOTH again / noise"));
+    REQUIRE(sample(p,"P5_dark",32,false)&&double_raw(p,"P5_black"));
+    REQUIRE(guide_scene(p,"P5_clear","Uncover / bright window"));
+    return sample(p,"P5_return",40,false);
+}
+
 static bool experiment(Probe *p,char group,unsigned id,AePlan *plan)
 {
     FilmCamera *c=&p->cam;
     char name[40];
+    if(group=='P')return final_case(p,id);
     if(group=='A'){
         if(id<2){
             REQUIRE(toggle(p,id==0,false)&&sample(p,id?"A_awb_off":"A_ae_off",16,false));
@@ -294,6 +402,10 @@ static bool recover(Probe *p,AePlan *plan)
         c->streaming=false;
     }
     REQUIRE(c->dma_safe);
+    if(c->ae_locked){
+        film_register_close(&p->reg);
+        OK(film_camera_set_ael(c,false,film_ae_region_default()));
+    }
     bool undone=ae_undo(plan,set_checked,p);
     // C7 observes release without another CAMU level/window command.
     if(strcmp(p->stage,"C7_restore")) REQUIRE(native(p));
@@ -382,12 +494,13 @@ static FILE *output(Probe *p,const char *file)
     return fopen(path,"wb");
 }
 
-AeResult film_ae_run(char group,AeScreen screen,char result[80])
+AeResult film_ae_run(char group,AeScreen screen,AeGuide guide,char result[80])
 {
-    Probe state={.screen=screen,.light=group=='L'},*p=&state;
+    Probe state={.screen=screen,.guide=guide,.light=group=='L'},*p=&state;
     strcpy(result,"SD error / no run");
+    if(group=='P'&&(!guide||!film_runtime_source_valid("film-ae-final/v1")))return AE_INCOMPLETE;
     if(!film_runtime_source_valid("film-ae-probe/v2")||!group||
-       (group!='*'&&group!='L'&&!strchr(film_ae_groups,group)))return AE_INCOMPLETE;
+       (group!='*'&&group!='L'&&group!='P'&&!strchr(film_ae_groups,group)))return AE_INCOMPLETE;
     if(mkdir("sdmc:/3ds/Film3DS/debug",0777)&&errno!=EEXIST)return false;
     if(mkdir(ROOT_AE,0777)&&errno!=EEXIST)return false;
     snprintf(p->dir,sizeof p->dir,ROOT_AE "/%llu_%c",(unsigned long long)osGetTime(),group=='*'?'X':group);

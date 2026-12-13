@@ -96,11 +96,12 @@ static inline AeRun ae_suite(char group,AeCaseFn execute,void *context)
 {
     AeRun run={0};
     bool light=group=='L';
-    unsigned count=light?sizeof film_ae_light/sizeof *film_ae_light:sizeof film_ae_groups-1;
+    bool product=group=='P';
+    unsigned count=product?1:light?sizeof film_ae_light/sizeof *film_ae_light:sizeof film_ae_groups-1;
     for(unsigned g=0;g<count;g++){
-        char current=light?film_ae_light[g][0]:film_ae_groups[g];
+        char current=product?'P':light?film_ae_light[g][0]:film_ae_groups[g];
         if(!light&&group!='*'&&group!=current)continue;
-        for(unsigned i=0;i<(light?1:film_ae_counts[g]);i++){
+        for(unsigned i=0;i<(product?FILM_FINAL_CASES:light?1:film_ae_counts[g]);i++){
             AeCaseResult result=execute(context,current,light?(unsigned)(film_ae_light[g][1]-'0'):i);
             if(result==AE_PASS)run.passed++;
             else if(result==AE_FAIL)run.failed++;
@@ -116,5 +117,6 @@ static inline AeRun ae_suite(char group,AeCaseFn execute,void *context)
 
 typedef bool (*AeScreen)(const char *,const char *,unsigned,unsigned,bool);
 typedef enum { AE_INCOMPLETE, AE_DONE, AE_UNSAFE } AeResult;
-AeResult film_ae_run(char group, AeScreen screen, char result[80]);
+typedef int (*AeGuide)(const FilmImage *,const char *,unsigned,float);
+AeResult film_ae_run(char group,AeScreen screen,AeGuide guide,char result[80]);
 #endif

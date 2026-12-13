@@ -82,3 +82,14 @@ signals=light_report(samples,[])
 assert signals['B5']['verdict']=='held_this_run'
 assert signals['B1']['verdict']=='drift'
 assert light_report(samples,['missing'])['C4']['verdict']=='inconclusive'
+
+from tools.ae_report import product_report
+assert sum(expected('P',2).values())==776
+assert len([k for k in expected('P',2) if k.endswith('_seed')])==6
+groups={}
+for i in range(30):
+    groups[f'P4_{i:02d}_lock']=[dict(base,ae='0',seq='14')]*2
+    groups[f'P4_{i:02d}_free']=[dict(base,ae='1',seq='15')]*3
+assert product_report(None,groups,{},[])['verified_cycles']==30
+groups['P4_09_free'][0]['seq']='14'
+assert product_report(None,groups,{},[])['verified_cycles']==29

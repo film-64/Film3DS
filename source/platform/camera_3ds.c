@@ -63,6 +63,11 @@ static void close_camera(FilmCamera *cam, bool allow_stop_and_restore)
         film_register_close(&cam->exposure_transport);
         if (cam->exposure_requested) cam->exposure.failed = true;
     }
+    if(cam->ae_locked && allow_stop_and_restore && cam->dma_safe){
+        Result rc=CAMU_SetAutoExposure(SELECT_OUT1,true);
+        if(cam->runtime_log)fprintf(cam->runtime_log,"AEL close rc=%08lx\n",(unsigned long)rc);
+    }
+    cam->ae_locked=false;
     CAMU_Activate(SELECT_NONE);
     camExit();
     cam->initialized = false;
@@ -94,6 +99,7 @@ FilmStatus film_camera_open(FilmCamera *cam, FilmPixelFormat format, FilmSensor 
     cam->exposure_transport = (FilmRegisterTransport){0};
     cam->exposure_trace = NULL;
     cam->exposure_requested = false;
+    cam->ae_locked=false;
     cam->ae_window_applied=false;
     cam->dma_safe=true;
     cam->last_result = 0;

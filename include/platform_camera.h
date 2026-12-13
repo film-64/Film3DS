@@ -16,7 +16,7 @@ typedef enum {
 typedef enum { FILM_METER_MANUAL, FILM_METER_AVERAGE, FILM_METER_CENTER } FilmMeterMode;
 typedef enum { FILM_EXPOSURE_NATIVE_AE,FILM_EXPOSURE_MANUAL } FilmExposureMode;
 typedef enum { FILM_SHUTTER_IDLE, FILM_SHUTTER_ACQUIRING, FILM_SHUTTER_SAVING, FILM_SHUTTER_DONE } FilmShutterPhase;
-typedef enum { FILM_SHUTTER_DNG, FILM_SHUTTER_SHOT_REFERENCE, FILM_SHUTTER_GRAY_PAIR } FilmShutterIntent;
+typedef enum { FILM_SHUTTER_DNG, FILM_SHUTTER_SHOT_REFERENCE, FILM_SHUTTER_GRAY_PAIR, FILM_SHUTTER_DR } FilmShutterIntent;
 typedef enum {
     FILM_SHUTTER_INVALID, FILM_SHUTTER_CAMERA_OFF, FILM_SHUTTER_UNSUPPORTED,
     FILM_SHUTTER_SETTLING, FILM_SHUTTER_PREPARING, FILM_SHUTTER_RETRYABLE, FILM_SHUTTER_FAILED, FILM_SHUTTER_READY
@@ -53,6 +53,8 @@ typedef struct {
     FilmAeRegion ae_window;
     bool ae_window_applied;
     int native_ae_level;
+    bool ae_locked;
+    uint16_t held_exposure[7];
     atomic_bool debug_mode;
     atomic_uint capture_phase;
     atomic_uint shutter_phase;
@@ -119,6 +121,8 @@ FilmStatus film_camera_select_exposure_mode(FilmCamera *, FilmExposureMode, int,
 FilmStatus film_camera_configure_native_ae(FilmCamera *, int, FilmAeRegion);
 FilmStatus film_camera_open_register_session(FilmRegisterTransport *);
 FilmStatus film_camera_restore_native_ae(FilmCamera *, FilmRegisterTransport *);
+FilmStatus film_camera_set_ael(FilmCamera *,bool,FilmAeRegion);
+FilmStatus film_camera_check_ael(FilmCamera *,FilmRegisterTransport *);
 FilmStatus film_camera_verify_native_ae(FilmCamera *, FilmRegisterTransport *);
 FilmStatus film_camera_progress_manual_exposure(FilmCamera *camera);
 FilmStatus film_camera_verify_manual_capture(FilmCamera *camera);

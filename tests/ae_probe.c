@@ -1,4 +1,5 @@
 #include "ae_probe.h"
+#include "camera_dr.h"
 #include <assert.h>
 
 static unsigned receives;
@@ -68,7 +69,14 @@ int main(void)
     AeCaseResult outcome=AE_FAIL;
     AeRun quick=ae_suite('L',simulate,&outcome);
     assert(quick.passed==3&&quick.failed==1);
+    assert(film_dr_select(3,0)==0&&film_dr_select(3,.005f)==1&&film_dr_select(3,.05f)==2);
+    assert(film_dr_level(0,2)==-4&&film_dr_level(-4,2)==-5);
+    assert(film_dr_curve(0,-4).shadows>film_dr_curve(0,-2).shadows);
+    assert(film_dr_curve(-5,-5).shadows==0);
     assert(seen['B'][0]&&seen['B'][5]&&seen['B'][1]&&seen['C'][4]);
+    memset(seen,0,sizeof seen);
+    AeRun final=ae_suite('P',simulate,&outcome);
+    assert(final.failed==1&&final.passed==5&&seen['P'][5]);
     memset(seen,0,sizeof seen);
     AeRun run=ae_suite('*',simulate,&outcome);
     assert(run.passed==46 && run.failed==7 && run.stop==AE_PASS);

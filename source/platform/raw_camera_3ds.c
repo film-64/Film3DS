@@ -65,6 +65,8 @@ static FilmStatus restore_auto(void *ctx)
     FilmStatus status = auto_state(c, c->saved_ae, c->saved_awb);
     /* The transaction still owns cam:c through RAW and recovery readback. */
     if (status == FILM_OK && c->saved_ae) status = film_camera_restore_native_ae(c->sensor_owner, c->reg);
+    if(status==FILM_OK && c->sensor_owner->ae_locked)
+        status=film_camera_check_ael(c->sensor_owner,c->reg);
     return status;
 }
 static void trace(void *ctx,const char *phase,uint16_t a,uint16_t expected,uint16_t actual,FilmStatus s)
@@ -201,7 +203,8 @@ FilmRawCaptureResult film_camera_capture_raw(FilmCamera *camera, FilmFrame *out,
     const char *verify_stage = "register_open";
     if (status == FILM_OK) {
         verify_stage = manual ? "manual_gain_readback" : "native_target_readback";
-        status = manual ? film_camera_verify_manual_capture(camera) : film_camera_verify_native_ae(camera, raw.reg);
+        status = camera->ae_locked ? film_camera_check_ael(camera,raw.reg) :
+            manual ? film_camera_verify_manual_capture(camera) : film_camera_verify_native_ae(camera, raw.reg);
     } else camera->last_result = raw.reg->native_result;
     if (status != FILM_OK) {
         entry_failure(&raw, status, verify_stage);
@@ -215,7 +218,7 @@ FilmRawCaptureResult film_camera_capture_raw(FilmCamera *camera, FilmFrame *out,
     }
     Result rc = getter(&raw, 0x1a, SELECT_OUT1, &raw.saved_ae);
     if (R_SUCCEEDED(rc)) rc = getter(&raw, 0x1c, SELECT_OUT1, &raw.saved_awb);
-    if (R_FAILED(rc) || raw.saved_ae == manual) {
+    if (R_FAILED(rc) || raw.saved_ae != (!manual && !camera->ae_locked)) {
         status = R_FAILED(rc) ? FILM_DEVICE : FILM_STATE;
         camera->last_result = rc;
         entry_failure(&raw, status, "automation_snapshot");
@@ -231,6 +234,10 @@ FilmRawCaptureResult film_camera_capture_raw(FilmCamera *camera, FilmFrame *out,
     film_raw_capture_transaction_result("film-camera-raw-capture/v1",
         (FilmRawCaptureIo){&raw,read_reg,write_reg,lock,frame,idle,restore_auto,trace},
         &prepared,camera->raw_epoch,&result);
+    if(camera->ae_locked && result.camera_outcome==FILM_RAW_CAMERA_RESTORED){
+        FilmStatus held=film_camera_check_ael(camera,raw.reg);
+        if(held!=FILM_OK)lose_camera(&result,held);
+    }
     if (result.manual_drift) {
         camera->exposure.ready = false;
         camera->exposure.failed = true;

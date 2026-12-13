@@ -3,6 +3,26 @@ from pathlib import Path
 import argparse
 
 CONTRACT_MATRIX = {
+    "film-camera-ael/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="explicit_VIEW_lock_or_final_acceptance_REAR1_native_idle_only",
+        acquire="stop_preview_verify_native_then_CAMU_AE_off_confirm_1A_A102_A11D_A24F_coarse_fine_core_digital",
+        hold="AWB_unchanged_zoom_preserves_meter_deferred_EV_and_DR_frozen",
+        release="CAMU_AE_on_restore_window_level_verify_or_close",queues=False,retries=0),
+    "film-camera-dr/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="VIEW_explicit_DR_selection_native_unlocked",bias=(0,-2,-4),
+        auto="sample_current_preview_highlights_on_selection_freeze_until_next_selection",
+        output="native_level_bias_not_calibrated_EV_preserve_DNG",queues=False,retries=0),
+    "film-camera-shutter-dr/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="A_R_explicit_DR_active_fresh_preview",downstream="film-camera-raw-capture/v1",
+        output="verified_DNG_then_bound_F3E_precomputed_shadow_curve_explicit_Shot_development",queues=False,retries=0),
+    "film-ae-final/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="probe_VIEW_explicit_A_final_only",cases=("DR100","DR200","DR400","lock","cycles","native_dark"),
+        prompts="single_stopped_receive_live_until_A_or_B_START_save_confirmed_image_and_per_frame_transition_log",
+        images="DR_pairs_lock_burst_covered_pairs_low_and_high_gain",
+        meter="defer_while_locked_apply_at_release",
+        output="new_debug_AE_P_snapshots_DNG_pairs_no_Roll",cycles=30,
+        downstream="film-camera-ael/v1_film-camera-dr/v1_existing_RAW_single_receive",
+        policy="no_retry_continue_after_verified_release_or_clean_preflight_close",queues=False,retries=0),
     "film-ae-probe/v2": dict(compute=True, lane_admission=False, override=None, proof="local_trace",
         entry="probe_build_VIEW_RAW15_touch_then_explicit_A_camera_closed_no_save",
         sensor=1, chip=0x2280, fps=15, groups="ABCDF", cases=(20,6,8,7,12), hold_frames=128,
@@ -166,7 +186,7 @@ CONTRACT_MATRIX = {
         limits="ev_plus_minus_2_and_residuals_plus_minus_1_5_unverified_hardware_EV",
         unavailable="keep_identity_without_invented_capture_look",retries=0),
     "film-exposure-matrix-write/v1": dict(compute=False,lane_admission=False,override=None,proof="local_trace",
-        entry="explicit_Shot_reference_save_after_verified_original_DNG",
+        entry="explicit_Shot_reference_or_DR_curve_save_after_verified_original_DNG",
         output="atomic_88_byte_F3EM_v1_with_neutral_shot_native_level_preview_reference_ID_source_CRC",
         originals_immutable=True,existing_photo_preserved=True,retries=0),
     "film-exposure-matrix-read/v1": dict(compute=False,lane_admission=False,override=None,proof="none",
@@ -280,6 +300,7 @@ CONTRACT_MATRIX = {
     "film-camera-raw-capture/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
         entry="R_capture_REAR1_in_existing_app",sensor=1,context="preserve_live_preview_context",width=640,height=480,bytes=614400,
         transfer_unit=5120,dma_guard_bytes=256,
+        ael="native_only_verified_CAMU_off_held_snapshot_before_and_after_RAW_AWB_restored_AE_remains_off",
         native_seed_frames=0,manual_gate_frames=1,raw_settle_frames=0,raw_retained_frames=1,restored_frames=1,
         native_gate_retention="none_hardware_transition_and_restore_only_never_photo_output",
         retention="first_RAW_receive_only_no_discarded_RAW_no_later_frame_substitution",
@@ -582,6 +603,7 @@ CONTRACT_MATRIX = {
         preserve_failed_receipt=True),
 }
 RUNTIME_INTERNAL_FIELDS = (
+    "ae_locked","held_exposure","dr_mode","dr_bias","dr_base","preview_highlights",
     "maps", "gain", "photo", "readback", "planes", "sigma", "capacity", "allocated", "luma", "gpu_workspace", "gpu_planes", "gpu_sigma", "gpu_capacity", "gpu_gain_texture", "gain_ready", "gain_target", "output_target", "zero_mask", "response_code", "luma_capacity", "photo_ready", "output_renderer", "gpu_ready", "gpu_allocated", "gpu_target", "gpu_readback", "roll_decode", "decoded_scene", "decoded_id", "decoded_recipe", "decoded_calibration", "decode_selection", "decode_ids", "decode_count", "decode_position", "decode_active", "cache_crc", "original_size", "original_mtime",
     "host_seconds", "raw_isp", "scene_samples", "scene_min", "scene_max", "scene_negative", "scene_superwhite", "scene_qa_token",
     "isp_preparations",
@@ -627,6 +649,8 @@ def header(matrix=None):
     capture_defaults = CONTRACT_MATRIX["film-camera-raw-capture/v1"]
     capture = matrix.get("film-camera-raw-capture/v1", capture_defaults)
     probe = matrix.get("film-ae-probe/v2")
+    dr = matrix.get("film-camera-dr/v1", CONTRACT_MATRIX["film-camera-dr/v1"])
+    final = matrix.get("film-ae-final/v1", CONTRACT_MATRIX["film-ae-final/v1"])
     probe_rules = ""
     if probe:
         if probe["keep_stream"] is not False:
@@ -635,6 +659,8 @@ def header(matrix=None):
             raise ValueError("Invalid AE light comparison")
         first,cover,_=probe["light_phases"]
         probe_rules = ("#define FILM_AE_KEEP_STREAM false\n" +
+            "enum { FILM_LOCK_CYCLES=%d, FILM_FINAL_CASES=%d };\n" % (final["cycles"],len(final["cases"])) +
+            "static const int film_dr_bias[] = {%s};\n" % ",".join(map(str,dr["bias"])) +
             'static const char film_ae_light[][3] = {%s};\n' % ",".join('"'+x+'"' for x in probe["light_cases"]) +
             "enum { AE_OPEN_END=%d, AE_COVER_END=%d, AE_DELTA=%d };\n" % (first,first+cover,probe["light_delta"]) +
             "enum { FILM_AE_HOLD = %d };\n" % probe["hold_frames"] +

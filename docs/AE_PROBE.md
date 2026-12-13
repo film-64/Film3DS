@@ -2,9 +2,24 @@
 
 本次以本地 Film3DS-sync-20261117 的 29 個未提交檔案加在 8b5b6fa 上，快照 aecd535。只在 AE_PROBE=1 編譯入口。主程式使用現有 SD 設定和素材，測試影像不進膠卷。測試期間請避開私人文件和人臉。
 
-## 預設 AE-L Light test
+## 最後一次採集與拍攝版
 
-Archive-5 的 A、B、C（兩輪）、D、F 合計 10,220 幀，B0 原生對照在 vary 階段全畫面平均 Y 僅變動約 0.49，無法支持鎖定判定。新入口預設只選 L。原 53 項仍在右側 All。
+**日常拍攝**　首頁按 L 開啟後置相機。取景時點 LOCK 或單按 ZL，再次點擊解除。AE-L 以 CAMU 關閉 AE，核對 1A、A102、A11D、A24F 與快門、核心及數位增益。保留 AWB。拍照前及 RAW 恢復時驗證鎖定。鎖定時可變焦，測光選擇在解除時生效。要改曝光補償或模式，先解鎖並選 DR100。相機關閉時不保留鎖。
+
+DR100 維持原生檔，DR200、400 以當前補償為基準分別降低 2、4 個 CAMU 檔，最低 -5。AUTO 在點選時依目前預覽高光比例選檔，低於 0.3% 不降，0.3% 至 3% 降兩檔，3% 起降四檔。換場景需重新點選，從 DR100 評估最有可比性。這些是初版策略，不保證一檔或兩檔 EV，也沒有啟用未證實的硬體 DRT。DR 模式普通 A／R 快門產生 DNG 和綁定原始像素 CRC 的 F3E。進入暗房後選 RAW Curve 的 Shot，再按 A 套用暗部提升與高光肩部曲線。Neutral 可回原始顯影。原有 SELECT 快門保留原用途。
+
+**本輪只跑 Final**　關閉相機，點 VIEW RAW15，選 Final AE-L + DR，按 A。準備一個有明亮窗口和暗部紋理的場景，避免拍攝私人資訊，預留 100 MB 空間。上屏有即時畫面時依下屏提示按 A 確認，其他時間自動走完。B 停止。
+
+1. Bright window + dark room。盡量讓 highlights 高於 0.3%，保留室內暗部。按 A 後固定構圖，直到出現 Reframe。P0–2 各拍兩張，相同場景三個原生曝光檔，便於比較高光與暗部。
+2. Reframe。移到較暗主體再按 A。P3 保持鎖定，連拍、切換 2x 再回 1x。Cover BOTH 時完全遮住兩個後鏡頭，確認上屏變暗再按 A，等 Uncover 才移開。重新對準明亮窗口按 A。自動保持 128 幀、解除並套用中央測光。P4 自動鎖定／解鎖 30 次。
+3. Cover BOTH again。再遮住兩個鏡頭，按 A 後保持遮擋到 Uncover。移開後按 A，P5 記錄原生暗場與恢復。不要在擷取中關閉電源。
+4. 傳回 SD:/3ds/Film3DS/debug/AE/ 下這次 **_P** 結尾的整個目錄。滿額 6 項、776 個記錄樣本、12 張 DNG、101 張 PGM，另有互動取景時的 transition 記錄。Failed 時同樣保留資料。不要為湊足樣本重跑。若提示恢復未確認，退出並重啟主機。
+
+執行 `python3 tools/ae_report.py 目錄 > result.json`。各 Bayer 通道分開計算中位、P99.9、飽和率與雙幀差分。只有構圖、光源與曝光穩定時差分才可用來估算時間噪聲。黑場不是校準黑位。解除收斂指第一個連續四個樣本在末五幀亮度中位數 ±3 內的時間。曝光漂移、ISP 變動與輸出完整性分開判讀。失敗恢復採主機測試注入，未故意損壞實機資料。完整性不能替代光學驗證。
+
+## 上一版 AE-L Light test
+
+Archive-5 的 A、B、C（兩輪）、D、F 合計 10,220 幀，B0 原生對照在 vary 階段全畫面平均 Y 僅變動約 0.49，無法支持鎖定判定。L 為上次實驗，這次不必再跑。原 53 項仍在右側 All。
 
 按一次 A 後依序自動跑 B0 原生、B5 CAMU 關 AE、B1 僅停 MCU AE、C4 固定索引與虛擬增益。每項先取 32 幀，再取 128 幀光照變化，恢復後取 40 幀。LENS CLEAR 對準光線充足的固定畫面，COVER BOTH LENSES 遮住兩個後鏡頭，UNCOVER NOW 移開，保持原構圖。依序為 24、64、40 幀。每四幀更新一次提示與前一幀 Y。每項需連續三幀比第 24 幀低至少 35，移開後連續三幀比遮擋期最低值高至少 35。這是本次篩選門檻，未校準為 EV。未達門檻記錄 fail，恢復後續跑。
 
@@ -53,6 +68,6 @@ F 採 0/-1/-2 韌體檔，並非校準 EV。比較 RAW 1023 飽和率、低碼�
 
 快速列為每次 DMA 成功後的順序採樣，非 VSYNC 同步原子讀取，vsync_rc 非零時不能使用該時間。完整快照在階段邊界及 RAW 後讀取，底層手動／RAW 交易細節沿用 operations.log，並非所有服務內部操作都有數值錯誤碼。預覽為 YUYV 的 Y 平面，暗部 ≤8、高光 ≥250；不代表 RAW 剪裁。PGM 與同名 DNG 為相鄰取樣。
 
-建置用 `make -j4 -f Makefile.3ds AE_PROBE=1`，本機沿用 film3ds-jpeg-max-20261212 的 romfs/luts 與 grain/pan400.f3gt。已核對 17 份資源、ARM11 VFPv2、3DSX/SMDH。產物 SHA256 為 be0c9361e653f726bcab9e89e7b19c78c4e8815f7b49ff80fb9da84763ef36ce。尚待實機回傳。
+建置用 `make -j4 -f Makefile.3ds AE_PROBE=1`，本機沿用 film3ds-jpeg-max-20261212 的 romfs/luts 與 grain/pan400.f3gt。已核對 17 份資源、ARM11 VFPv2、3DSX/SMDH。產物 SHA256 為 37f65c129f84062f4efe107b62d94c742a41aaf5c7f858620995b0dde6284012。尚待實機回傳。
 
 契約在 tools/camera_runtime_contract.py，生成 include/film_runtime_contract.h。include/ae_probe.h 和 tests/ae_probe.c 涵蓋寫入規劃、錯誤與逆序恢復。source/platform/ae_probe_3ds.c 管理採樣、輸出及硬體生命週期，main_3ds.c 與 Makefile.3ds 隔離入口。tools/ae_report.py 和 tests/ae_report.py 檢查幀數、讀值、DNG 與恢復證據。主機 make test、23 項 camera_ui_package、獨立 C 及 Python 合成測試通過。macOS 使用 _DARWIN_C_SOURCE、Homebrew jpeg-turbo 與本機回環模擬器。無新增工作佇列、重試或排程豁免。

@@ -1,4 +1,5 @@
 #include "exposure_matrix.h"
+#include "camera_dr.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -71,6 +72,14 @@ static void exercise(void)
     assert(fputc(0xff,file)!=EOF);
     assert(fclose(file)==0);
     assert(film_exposure_matrix_read("film-exposure-matrix-read/v1",dir,12,m.source_crc,&out)==FILM_CORRUPT);
+    assert(unlink(name)==0);
+    m.native_level=film_dr_level(0,2);
+    m.shot=film_dr_curve(0,m.native_level);
+    assert(film_exposure_matrix_write("film-exposure-matrix-write/v1",dir,&m)==FILM_OK);
+    assert(film_exposure_matrix_read("film-exposure-matrix-read/v1",dir,12,m.source_crc,&out)==FILM_OK);
+    assert(out.fitted&&out.native_level==-4&&out.shot.shadows==1.25f);
+    assert(film_exposure_curve_apply(&out.shot,&recipe,&options)==FILM_OK);
+    assert(options.raw_shadows>options.raw_midtones&&options.raw_highlights==0&&options.raw_shoulder>0);
     assert(unlink(name)==0&&rmdir(dir)==0);
     m=film_exposure_matrix_default();m.preview_valid=true;
     m.preview_linear[0]=m.preview_linear[1]=m.preview_linear[2]=.2f;
