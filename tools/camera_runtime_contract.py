@@ -6,6 +6,8 @@ CONTRACT_MATRIX = {
     "film-ae-probe/v2": dict(compute=True, lane_admission=False, override=None, proof="local_trace",
         entry="probe_build_VIEW_RAW15_touch_then_explicit_A_camera_closed_no_save",
         sensor=1, chip=0x2280, fps=15, groups="ABCDF", cases=(20,6,8,7,12), hold_frames=128,
+        light_cases=("B0","B5","B1","C4"), light_phases=(24,64,40), light_delta=35,
+        light_policy="L_only_3_consecutive_dark_and_return_samples_require_responsive_B0_for_host_verdict",
         keep_stream=False, receive="single_DMA_stop_clear_idle_before_stats_or_next_arm",
         policy="each_case_once_record_failure_continue_after_verified_recovery_or_clean_preflight_close",
         stop="operator_cancel_or_unsafe_DMA_or_unverified_mutation_recovery_or_evidence_IO_failure",
@@ -629,7 +631,12 @@ def header(matrix=None):
     if probe:
         if probe["keep_stream"] is not False:
             raise ValueError("AE probe requires stopped single receives")
+        if sum(probe["light_phases"])!=probe["hold_frames"] or probe["light_cases"]!=("B0","B5","B1","C4"):
+            raise ValueError("Invalid AE light comparison")
+        first,cover,_=probe["light_phases"]
         probe_rules = ("#define FILM_AE_KEEP_STREAM false\n" +
+            'static const char film_ae_light[][3] = {%s};\n' % ",".join('"'+x+'"' for x in probe["light_cases"]) +
+            "enum { AE_OPEN_END=%d, AE_COVER_END=%d, AE_DELTA=%d };\n" % (first,first+cover,probe["light_delta"]) +
             "enum { FILM_AE_HOLD = %d };\n" % probe["hold_frames"] +
             'static const char film_ae_groups[] = "%s";\n' % probe["groups"] +
             "static const unsigned char film_ae_counts[] = {%s};\n" % ",".join(map(str,probe["cases"])) +

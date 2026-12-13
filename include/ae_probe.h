@@ -66,6 +66,28 @@ static inline bool ae_undo(AePlan *p, AeSet set, void *ctx)
     }
     return ok;
 }
+typedef struct {
+    unsigned y,base,low,streak;
+    bool dark,clear;
+} AeLight;
+
+static inline void ae_light_sample(AeLight *l,unsigned frame,unsigned y)
+{
+    l->y=y;
+    if(frame<=AE_OPEN_END){
+        l->base=y;
+        l->low=y;
+    }else if(frame<=AE_COVER_END){
+        if(y<l->low)l->low=y;
+        l->streak=y+AE_DELTA<=l->base?l->streak+1:0;
+        if(l->streak>=3)l->dark=true;
+        if(frame==AE_COVER_END)l->streak=0;
+    }else{
+        l->streak=y>=l->low+AE_DELTA?l->streak+1:0;
+        if(l->streak>=3)l->clear=true;
+    }
+}
+
 typedef enum { AE_PASS, AE_FAIL, AE_CANCEL, AE_HARDWARE_STOP, AE_IO_STOP } AeCaseResult;
 typedef AeCaseResult (*AeCaseFn)(void *,char,unsigned);
 typedef struct { unsigned passed,failed; AeCaseResult stop; } AeRun;
@@ -73,11 +95,13 @@ typedef struct { unsigned passed,failed; AeCaseResult stop; } AeRun;
 static inline AeRun ae_suite(char group,AeCaseFn execute,void *context)
 {
     AeRun run={0};
-    for(unsigned g=0;film_ae_groups[g];g++){
-        char current=film_ae_groups[g];
-        if(group!='*'&&group!=current)continue;
-        for(unsigned i=0;i<film_ae_counts[g];i++){
-            AeCaseResult result=execute(context,current,i);
+    bool light=group=='L';
+    unsigned count=light?sizeof film_ae_light/sizeof *film_ae_light:sizeof film_ae_groups-1;
+    for(unsigned g=0;g<count;g++){
+        char current=light?film_ae_light[g][0]:film_ae_groups[g];
+        if(!light&&group!='*'&&group!=current)continue;
+        for(unsigned i=0;i<(light?1:film_ae_counts[g]);i++){
+            AeCaseResult result=execute(context,current,light?(unsigned)(film_ae_light[g][1]-'0'):i);
             if(result==AE_PASS)run.passed++;
             else if(result==AE_FAIL)run.failed++;
             else {

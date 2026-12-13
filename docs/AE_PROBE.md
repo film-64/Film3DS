@@ -2,10 +2,18 @@
 
 本次以本地 Film3DS-sync-20261117 的 29 個未提交檔案加在 8b5b6fa 上，快照 aecd535。只在 AE_PROBE=1 編譯入口。主程式使用現有 SD 設定和素材，測試影像不進膠卷。測試期間請避開私人文件和人臉。
 
-## 操作
+## 預設 AE-L Light test
+
+Archive-5 的 A、B、C（兩輪）、D、F 合計 10,220 幀，B0 原生對照在 vary 階段全畫面平均 Y 僅變動約 0.49，無法支持鎖定判定。新入口預設只選 L。原 53 項仍在右側 All。
+
+按一次 A 後依序自動跑 B0 原生、B5 CAMU 關 AE、B1 僅停 MCU AE、C4 固定索引與虛擬增益。每項先取 32 幀，再取 128 幀光照變化，恢復後取 40 幀。LENS CLEAR 對準光線充足的固定畫面，COVER BOTH LENSES 遮住兩個後鏡頭，UNCOVER NOW 移開，保持原構圖。依序為 24、64、40 幀。每四幀更新一次提示與前一幀 Y。每項需連續三幀比第 24 幀低至少 35，移開後連續三幀比遮擋期最低值高至少 35。這是本次篩選門檻，未校準為 EV。未達門檻記錄 fail，恢復後續跑。
+
+回傳 debug/AE/ 下以 _L 結尾的完整資料夾。Done 只報採集結果。tools/ae_report.py 另核對 B0 在遮擋時有快門或增益響應、CAMU 和 MCU 狀態、各通道漂移、進入時跳變與解除狀態。資料不完整時不判定候選有效。即使 held_this_run 也只支持本輪 128 次獨立接收，不代表連續預覽或 RAW 生命週期已驗證。
+
+## 完整套件操作
 
 1. 啟動後先保持相機關閉。點首頁左上 VIEW RAW15 或已選取的同名底部頁籤。若相機已開，按 B 回首頁、L 關閉後再進入。
-2. 左右選組，預設 All。按 A 開始自動執行 53 項。全部成功共 7,596 個預覽樣本，另有 20 張 DNG。按 15 fps 算單是預覽就需約 8 分半鐘，實際會更久。建議預留 150 MB。每組都有獨立進度，等待 A 時不會自行繼續。
+2. 左右選組，選 All。按 A 開始自動執行 53 項。全部成功共 7,596 個預覽樣本，另有 20 張 DNG。按 15 fps 算單是預覽就需約 8 分半鐘，實際會更久。建議預留 150 MB。每組都有獨立進度，等待 A 時不會自行繼續。
 3. A 固定場景。出現 Cover lens 時遮住，Uncover lens 時移開，照提示再遮住，重啟時移開。B0–5 與 C0–7 自動連跑，不必逐項按 A。fixed 期間勿移動，vary 依提示遮、放、遮。release 立即移開。B 可中止並恢復，短按未被讀到時按住至畫面回應。
 4. D 架穩，照均勻的灰色平面，保持光線不變。F 依序準備逆光、高反差、明亮天空、室內窗景，避開直視太陽。每處按 A 一次，不要在連拍中移動。
 5. Done 顯示成功和失敗的項數，僅代表流程跑完。若 SD error 或 Stopped，保留整個目錄。若 Restore unverified，按 START 退出並重啟主機。不要在寫卡時斷電。可另選單組重跑，不覆寫舊資料。
@@ -45,6 +53,6 @@ F 採 0/-1/-2 韌體檔，並非校準 EV。比較 RAW 1023 飽和率、低碼�
 
 快速列為每次 DMA 成功後的順序採樣，非 VSYNC 同步原子讀取，vsync_rc 非零時不能使用該時間。完整快照在階段邊界及 RAW 後讀取，底層手動／RAW 交易細節沿用 operations.log，並非所有服務內部操作都有數值錯誤碼。預覽為 YUYV 的 Y 平面，暗部 ≤8、高光 ≥250；不代表 RAW 剪裁。PGM 與同名 DNG 為相鄰取樣。
 
-建置用 `make -j4 -f Makefile.3ds AE_PROBE=1`，本機沿用 film3ds-jpeg-max-20261212 的 romfs/luts 與 grain/pan400.f3gt。已核對 17 份資源、ARM11 VFPv2、3DSX/SMDH。產物 SHA256 為 ea0f250fc8c3683f0baceb2528c032d3e3bcdd612d1b8e03415e53fb929c6cd6。尚待實機回傳。
+建置用 `make -j4 -f Makefile.3ds AE_PROBE=1`，本機沿用 film3ds-jpeg-max-20261212 的 romfs/luts 與 grain/pan400.f3gt。已核對 17 份資源、ARM11 VFPv2、3DSX/SMDH。產物 SHA256 為 be0c9361e653f726bcab9e89e7b19c78c4e8815f7b49ff80fb9da84763ef36ce。尚待實機回傳。
 
 契約在 tools/camera_runtime_contract.py，生成 include/film_runtime_contract.h。include/ae_probe.h 和 tests/ae_probe.c 涵蓋寫入規劃、錯誤與逆序恢復。source/platform/ae_probe_3ds.c 管理採樣、輸出及硬體生命週期，main_3ds.c 與 Makefile.3ds 隔離入口。tools/ae_report.py 和 tests/ae_report.py 檢查幀數、讀值、DNG 與恢復證據。主機 make test、23 項 camera_ui_package、獨立 C 及 Python 合成測試通過。macOS 使用 _DARWIN_C_SOURCE、Homebrew jpeg-turbo 與本機回環模擬器。無新增工作佇列、重試或排程豁免。

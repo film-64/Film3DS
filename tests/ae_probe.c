@@ -59,7 +59,17 @@ int main(void)
     limits[5]=255;
     assert(!ae_plan(&p,'C',6,15,limits,current));
     assert(FILM_AE_HOLD>=128);
+    AeLight light={0},flat={0};
+    for(unsigned i=1;i<=128;i++){
+        ae_light_sample(&light,i,i>24&&i<=88?10:120);
+        ae_light_sample(&flat,i,i==35?10:120);
+    }
+    assert(light.dark&&light.clear&&!flat.dark);
     AeCaseResult outcome=AE_FAIL;
+    AeRun quick=ae_suite('L',simulate,&outcome);
+    assert(quick.passed==3&&quick.failed==1);
+    assert(seen['B'][0]&&seen['B'][5]&&seen['B'][1]&&seen['C'][4]);
+    memset(seen,0,sizeof seen);
     AeRun run=ae_suite('*',simulate,&outcome);
     assert(run.passed==46 && run.failed==7 && run.stop==AE_PASS);
     assert(seen['A'][1] && seen['B'][4] && seen['D'][6] && seen['F'][11]);

@@ -47,7 +47,49 @@ def describe(rows):
                 y_span=max(float(r['y']) for r in rows)-min(float(r['y']) for r in rows))
 
 
+LIGHT_CASES=('B0','B5','B1','C4')
+
+
+def light_report(groups, errors):
+    signals={}
+    controls=('coarse','gr','r','b','gb','dg')
+    isp=('isp0','isp1','isp2','isp3')
+    for case in LIGHT_CASES:
+        rows=groups.get(case+'_light',[])
+        seed=groups.get(case+'_seed',[])
+        release=groups.get(case+'_release',[])
+        if len(rows)!=128 or not seed or not release:
+            signals[case]=dict(verdict='incomplete')
+            continue
+        y=[int(float(r['y'])) for r in rows]
+        low=min(y[24:88])
+        dark=any(max(y[i:i+3])<=y[23]-35 for i in range(24,86))
+        clear=any(min(y[i:i+3])>=low+35 for i in range(88,126))
+        def changed(keys):
+            return first(rows,lambda r:any(r[k]!=rows[0][k] for k in keys))
+        flags=all(int(r['ae'])==int(case!='B5') and
+                  int(r['seq'])&1==int(case in ('B0','C4')) for r in rows)
+        restored=all(int(r['ae']) and int(r['seq'])&1 for r in release)
+        drift=changed(controls)
+        isp_drift=changed(isp)
+        jump=[k for k in controls+isp if seed[-1][k]!=rows[0][k]]
+        verdict='inconclusive'
+        if not errors and dark and clear and flags and restored:
+            if case=='B0':
+                if any(any(r[k]!=rows[0][k] for k in controls) for r in rows[24:88]):
+                    verdict='responsive'
+            elif signals['B0']['verdict']=='responsive':
+                verdict='drift' if drift or isp_drift else 'entry_change' if jump else 'held_this_run'
+        signals[case]=dict(verdict=verdict,light_ok=dark and clear,flags_ok=flags,
+                           release_ae=restored,first_control_change=drift,first_isp_change=isp_drift,
+                           entry_changes=jump,open_y=y[23],min_y=low)
+    return signals
+
+
 def expected(group, version=1):
+    if group=='L' and version==2:
+        return {case+'_'+stage:n for case in LIGHT_CASES for stage,n in
+                (('seed',32),('light',128),('release',40))}
     if group == '*':
         return {k:v for g in 'ABCDF' for k,v in expected(g,version).items()}
     counts = dict(A=1,B=6,C=8,D=1,F=4)
@@ -85,7 +127,7 @@ def report(root):
     meta=json.loads((root/'summary.json').read_text())
     if meta.get('source') not in ('film-ae-probe/v1','film-ae-probe/v2'):
         raise ValueError('Unknown source')
-    if meta.get("group") not in ("*", "A", "B", "C", "D", "F"):
+    if meta.get('group') not in ('*','A','B','C','D','F','L') or (meta['group']=='L' and meta['source']!='film-ae-probe/v2'):
         raise ValueError("Unknown group")
     version=int(meta['source'][-1])
     stages_expected=expected(meta['group'],version)
@@ -185,7 +227,7 @@ def report(root):
             if base and raw[name]['center']:
                 values['raw_center_ratio_ev']=math.log2(raw[name]['center']/base)
                 values['nominal_ev']=int(name.split('_')[-1])
-    return dict(run=meta,cases=cases,evidence_errors=errors,stages=stages,raw=raw,
+    return dict(run=meta,light=light_report(groups,errors) if meta['group']=='L' else {},cases=cases,evidence_errors=errors,stages=stages,raw=raw,
                 native_levels={k:v for k,v in regs.items() if k.startswith('A_level_')})
 
 

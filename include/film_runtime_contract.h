@@ -63,6 +63,8 @@ static const unsigned short film_hw_core[] = {528,528,528,528,528,528,544};
 static const unsigned short film_native_ae_base_targets[] = {42,48,54,61,65,95,83,98,112,137,158};
 #define FILM_HW_REGISTER_SERVICE "cam:c"
 #define FILM_AE_KEEP_STREAM false
+static const char film_ae_light[][3] = {"B0","B5","B1","C4"};
+enum { AE_OPEN_END=24, AE_COVER_END=88, AE_DELTA=35 };
 enum { FILM_AE_HOLD = 128 };
 static const char film_ae_groups[] = "ABCDF";
 static const unsigned char film_ae_counts[] = {20,6,8,7,12};

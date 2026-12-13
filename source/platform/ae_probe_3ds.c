@@ -17,7 +17,8 @@ typedef struct {
     AeScreen screen;
     char dir[112],stage[40];
     unsigned frame,total;
-    bool cancelled,unsafe;
+    bool cancelled,unsafe,light;
+    AeLight stimulus;
     uint16_t baseline[6],seq;
 } Probe;
 
@@ -93,6 +94,7 @@ static bool stats(Probe *p,FilmImage im,FilmCaptureTiming t,u64 tick,s64 vs,Resu
         t.arm_us,t.wait_us,t.total_us,s.exposure,s.white_balance);
     for(unsigned i=0;i<sizeof fast/sizeof *fast;i++) fprintf(f,",%u",v[i]);
     double n=w*h;
+    if(p->light&&strstr(p->stage,"_light"))ae_light_sample(&p->stimulus,p->frame,sum/(w*h));
     fprintf(f,",%u,%u,%.4f,%.4f",w,h,sum/n,center*16/n);
     for(int i=0;i<4;i++) fprintf(f,",%.4f",corner[i]*16/n);
     unsigned dark=0,clip=0;
@@ -132,7 +134,14 @@ static bool sample(Probe *p,const char *name,unsigned n,bool vary)
     FilmCamera *c=&p->cam;
     for(unsigned i=0;i<n;i++){
         p->frame=i+1;
-        if(!(i%8)) REQUIRE(display(p,!vary?"Hold still":i<n/3?"Cover lens":i<2*n/3?"Uncover lens":"Cover lens",n,false));
+        if(p->light && vary){
+            if(!(i%4)){
+                char prompt[48];
+                const char *cue=i<AE_OPEN_END?"LENS CLEAR":i<AE_COVER_END?"COVER BOTH LENSES":"UNCOVER NOW";
+                snprintf(prompt,sizeof prompt,"%s   Y %u",cue,p->stimulus.y);
+                REQUIRE(display(p,prompt,n,false));
+            }
+        }else if(!(i%8)) REQUIRE(display(p,!vary?"Hold still":i<n/3?"Cover lens":i<2*n/3?"Uncover lens":"Cover lens",n,false));
         FilmFrame frame={0};
         FilmCaptureTiming t={0};
         bool settling=c->exposure_requested&&!c->exposure.ready;
@@ -259,6 +268,14 @@ static bool experiment(Probe *p,char group,unsigned id,AePlan *plan)
         p->frame=0;
         REQUIRE(ae_apply(plan,set_checked,p));
         if(group=='B'&&id==5) REQUIRE(toggle(p,true,false));
+        if(p->light){
+            p->stimulus=(AeLight){0};
+            snprintf(name,sizeof name,"%c%u_light",group,id);
+            REQUIRE(sample(p,name,FILM_AE_HOLD,true));
+            AeLight l=p->stimulus;
+            fprintf(p->log,"stimulus=%c%u base=%u low=%u dark=%d clear=%d\n",group,id,l.base,l.low,l.dark,l.clear);
+            return l.dark&&l.clear;
+        }
         snprintf(name,sizeof name,"%c%u_fixed",group,id);
         REQUIRE(sample(p,name,FILM_AE_HOLD,false));
         snprintf(name,sizeof name,"%c%u_vary",group,id);
@@ -367,10 +384,10 @@ static FILE *output(Probe *p,const char *file)
 
 AeResult film_ae_run(char group,AeScreen screen,char result[80])
 {
-    Probe state={.screen=screen},*p=&state;
+    Probe state={.screen=screen,.light=group=='L'},*p=&state;
     strcpy(result,"SD error / no run");
     if(!film_runtime_source_valid("film-ae-probe/v2")||!group||
-       (group!='*'&&!strchr(film_ae_groups,group)))return AE_INCOMPLETE;
+       (group!='*'&&group!='L'&&!strchr(film_ae_groups,group)))return AE_INCOMPLETE;
     if(mkdir("sdmc:/3ds/Film3DS/debug",0777)&&errno!=EEXIST)return false;
     if(mkdir(ROOT_AE,0777)&&errno!=EEXIST)return false;
     snprintf(p->dir,sizeof p->dir,ROOT_AE "/%llu_%c",(unsigned long long)osGetTime(),group=='*'?'X':group);

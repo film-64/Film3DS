@@ -2466,7 +2466,7 @@ static bool ae_screen(const char *stage,const char *msg,unsigned i,unsigned n,bo
 
 static bool ae_menu(C3D_RenderTarget *bottom)
 {
-    static const char *names[]={"All   A B C D F","A   Native AE","B   CAMU / MCU","C   AE limits","D   Manual + RAW","F   Dynamic range"};
+    static const char *names[]={"AE-L   Light test","All   A B C D F","A   Native AE","B   CAMU / MCU","C   AE limits","D   Manual + RAW","F   Dynamic range"};
     ae_bottom=bottom;
     unsigned index=0;
     char result[80]="Rear 1    /    15 fps    /    Local only";
@@ -2475,12 +2475,12 @@ static bool ae_menu(C3D_RenderTarget *bottom)
         u32 keys=hidKeysDown();
         if(keys&KEY_START)return false;
         if(keys&KEY_B)return true;
-        if(keys&KEY_LEFT)index=(index+5)%6;
-        if(keys&KEY_RIGHT)index=(index+1)%6;
+        if(keys&KEY_LEFT)index=(index+6)%7;
+        if(keys&KEY_RIGHT)index=(index+1)%7;
         if(keys&KEY_A){
             if(app.camera.initialized)strcpy(result,"B  Return and press L to close camera");
             else {
-                AeResult status=film_ae_run("*ABCDF"[index],ae_screen,result);
+                AeResult status=film_ae_run("L*ABCDF"[index],ae_screen,result);
                 if(ae_exit)return false;
                 if(status==AE_UNSAFE){
                     while(aptMainLoop()){

@@ -65,3 +65,20 @@ with tempfile.TemporaryDirectory() as directory:
     assert result['evidence_errors']==['B0 fail at B0_fixed frame 7']
     assert result['cases'][-1]['case']=='B5' and 'B5_vary' in result['stages']
     assert len([k for k in expected('*',2) if k.endswith('_seed')])==53
+
+from tools.ae_report import light_report, LIGHT_CASES
+assert sum(expected('L',2).values())==800
+samples={}
+base["dg"]="128"
+for case in LIGHT_CASES:
+    row=dict(base,ae='0' if case=='B5' else '1',seq='15' if case in ('C4','B0') else '14')
+    samples[case+'_seed']=samples[case+'_release']=[dict(base,seq='15')]
+    samples[case+'_light']=[dict(row,frame=str(i+1),y='10' if 24<=i<88 else '120')
+                            for i in range(128)]
+assert light_report(samples,[])['B5']['verdict']=='inconclusive'
+samples['B0_light'][47]['coarse']='128'
+samples['B1_light'][56]['isp0']='133'
+signals=light_report(samples,[])
+assert signals['B5']['verdict']=='held_this_run'
+assert signals['B1']['verdict']=='drift'
+assert light_report(samples,['missing'])['C4']['verdict']=='inconclusive'
