@@ -2426,6 +2426,78 @@ static void run_hardware_qa(const char *token, bool frames, C3D_RenderTarget *to
     snprintf(app.probe_rows[0], sizeof app.probe_rows[0], "%s", sent ? "Report sent to host" : "Report interrupted");
 }
 
+#ifdef FILM_AE_PROBE
+#include "ae_probe.h"
+static C3D_RenderTarget *ae_bottom;
+static bool ae_exit;
+
+static void ae_panel(const char *name,const char *message,const char *action,float progress)
+{
+    u32 bg=C2D_Color32(18,22,23,255),fg=C2D_Color32(241,235,216,255),gold=C2D_Color32(248,193,107,255);
+    C2D_TextBufClear(app.text);
+    if(!C3D_FrameBegin(C3D_FRAME_SYNCDRAW))return;
+    C2D_TargetClear(ae_bottom,bg);
+    C2D_SceneBegin(ae_bottom);
+    text_at(14,10,.62f,gold,"DEBUG   /   AE LAB");
+    text_at(14,49,.68f,fg,name);
+    text_at(14,86,.49f,gold,message);
+    C2D_DrawRectSolid(14,123,0,292,4,C2D_Color32(56,65,64,255));
+    if(progress>0)C2D_DrawRectSolid(14,123,0,292*progress,4,gold);
+    text_at(14,150,.45f,fg,"SD   /3ds/Film3DS/debug/AE/");
+    text_at(14,199,.48f,fg,action);
+    C3D_FrameEnd(0);
+}
+
+static bool ae_screen(const char *stage,const char *msg,unsigned i,unsigned n,bool wait)
+{
+    char line[80];
+    if(n)snprintf(line,sizeof line,"%s    %u / %u",stage,i,n);
+    else snprintf(line,sizeof line,"%s",stage);
+    do {
+        if(!aptMainLoop()){ae_exit=true;return false;}
+        hidScanInput();
+        u32 keys=hidKeysDown();
+        if(keys&KEY_START)ae_exit=true;
+        if(ae_exit||(keys&KEY_B))return false;
+        ae_panel(line,msg,wait?"A  Continue      B  Stop":"B  Stop and restore",n?(float)i/n:0);
+        if(!wait||(keys&KEY_A))return true;
+    }while(true);
+}
+
+static bool ae_menu(C3D_RenderTarget *bottom)
+{
+    static const char *names[]={"All   A B C D F","A   Native AE","B   CAMU / MCU","C   AE limits","D   Manual + RAW","F   Dynamic range"};
+    ae_bottom=bottom;
+    unsigned index=0;
+    char result[80]="Rear 1    /    15 fps    /    Local only";
+    while(aptMainLoop()){
+        hidScanInput();
+        u32 keys=hidKeysDown();
+        if(keys&KEY_START)return false;
+        if(keys&KEY_B)return true;
+        if(keys&KEY_LEFT)index=(index+5)%6;
+        if(keys&KEY_RIGHT)index=(index+1)%6;
+        if(keys&KEY_A){
+            if(app.camera.initialized)strcpy(result,"B  Return and press L to close camera");
+            else {
+                AeResult status=film_ae_run("*ABCDF"[index],ae_screen,result);
+                if(ae_exit)return false;
+                if(status==AE_UNSAFE){
+                    while(aptMainLoop()){
+                        ae_panel("Restore unverified",result,"START  Exit / restart device",0);
+                        hidScanInput();
+                        if(hidKeysDown()&KEY_START)break;
+                    }
+                    return false;
+                }
+            }
+        }
+        ae_panel(names[index],result,"< >  Group      A  Run      B  Back",0);
+    }
+    return false;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const char *scene_qa_token=NULL;bool scene_qa_gray=false;
@@ -2795,6 +2867,15 @@ int main(int argc, char **argv)
         if (keys & KEY_TOUCH) {
             touchPosition touch;
             hidTouchRead(&touch);
+#ifdef FILM_AE_PROBE
+            if(app.ui.page==FILM_VIEW && !app.save.thread &&
+               ((touch.px>=10 && touch.px<150 && touch.py>=5 && touch.py<36) ||
+                (touch.px<107 && touch.py>=204))){
+                if(!ae_menu(bottom))break;
+                draw(top,bottom);
+                continue;
+            }
+#endif
             /* ROLL_TOUCH_BEGIN */
             if (app.ui.page==FILM_ROLL && touch.py<204) {
                 if (touch.py >= HEADER_Y && touch.py < HEADER_Y + HEADER_HEIGHT) {

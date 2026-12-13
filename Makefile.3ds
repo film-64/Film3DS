@@ -7,31 +7,32 @@ DEVKITARM ?= $(DEVKITPRO)/devkitARM
 include $(DEVKITARM)/3ds_rules
 export PATH := $(DEVKITPRO)/tools/bin:$(PATH)
 
-APP_TITLE := Film3DS
+APP_TITLE := $(if $(AE_PROBE),FilmAEProbe,Film3DS)
 APP_DESCRIPTION := Film camera and darkroom
 APP_AUTHOR := Film3DS
 ARCH := -march=armv6k -mtune=mpcore -mfpu=vfp -mfloat-abi=hard -mtp=soft
-CFLAGS = -std=gnu11 -O2 -g -Wall -Wextra -mword-relocations -ffunction-sections -fdata-sections $(ARCH) $(INCLUDE) -D__3DS__
+CFLAGS = -std=gnu11 -O2 -g -Wall -Wextra -mword-relocations -ffunction-sections -fdata-sections $(ARCH) $(INCLUDE) -D__3DS__ $(if $(AE_PROBE),-DFILM_AE_PROBE)
 LDFLAGS = -specs=3dsx.specs $(ARCH) -g -Wl,--gc-sections,-Map,$(OUTPUT).map
 LIBS = -lcitro2d -lcitro3d -lctru $(ARM_JPEG) -lm
 LIBDIRS := $(CTRULIB)
 LD := $(CC)
 
-ifneq ($(notdir $(CURDIR)),build-3ds)
+BUILD_DIR := $(if $(AE_PROBE),build-ae,build-3ds)
+ifneq ($(notdir $(CURDIR)),$(BUILD_DIR))
 SOURCES := $(wildcard source/*)
 export TOPDIR := $(CURDIR)
-export OUTPUT := $(CURDIR)/Film3DS
-export JPEG_BUILD := $(CURDIR)/build-3ds/jpeg-arm11
+export OUTPUT := $(CURDIR)/$(APP_TITLE)
+export JPEG_BUILD := $(CURDIR)/$(BUILD_DIR)/jpeg-arm11
 export ARM_JPEG := $(JPEG_BUILD)/obj/libjpeg.a
 export INCLUDE := -I$(CURDIR)/include -I$(JPEG_BUILD)/source/src -I$(JPEG_BUILD)/obj \
                   $(foreach dir,$(LIBDIRS),-I$(dir)/include)
 export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 export OFILES := $(notdir $(foreach dir,$(SOURCES),$(patsubst %.c,%.o,$(wildcard $(dir)/*.c))))
 export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
-export DEPSDIR := $(CURDIR)/build-3ds
+export DEPSDIR := $(CURDIR)/$(BUILD_DIR)
 .PHONY: all
 all: $(ARM_JPEG)
-	$(MAKE) --no-print-directory -C build-3ds -f $(TOPDIR)/Makefile.3ds
+	$(MAKE) --no-print-directory -C $(BUILD_DIR) -f $(TOPDIR)/Makefile.3ds
 $(ARM_JPEG): tools/build_arm_jpeg.sh Makefile.3ds
 	sh tools/build_arm_jpeg.sh "$(JPEG_BUILD)" "$(DEVKITARM)"
 else

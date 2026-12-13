@@ -1,0 +1,58 @@
+"""Synthetic records test report integrity, never camera performance."""
+import json
+import sys
+import tempfile
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from tools.ae_report import describe, expected, report
+
+assert sum(expected('*').values())==6300
+base=dict.fromkeys('gr r b gb isp0 isp1 isp2 isp3'.split(),'128')
+base.update(frame='1',y='35',ae='1',seq='14',coarse='64',lines='704',vsync_rc='00000000')
+stats=describe([base,dict(base,frame='2',isp3='133')])
+assert stats['first_isp133']==stats['first_change']['isp3']==2
+assert stats['camu_ae']==[1] and stats['mcu_ae']==[0]
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)
+    for name in ('operations.log','registers.csv','frames.csv'):
+        (path/name).touch()
+    summary=dict(source='film-ae-probe/v1',complete=True,cancelled=False,restore_unverified=False,frames=0,group='B')
+    (path/'summary.json').write_text(json.dumps(summary))
+    errors=report(path)['evidence_errors']
+    assert 'Missing or unordered frames B1_fixed' in errors
+    assert 'Missing recovery B1_release' in errors
+    summary['source']='unknown'
+    (path/'summary.json').write_text(json.dumps(summary))
+    try:
+        report(path)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Unknown source accepted')
+
+# Build a complete synthetic B run with the same schema as the device.
+import csv
+import re
+probe=(Path(__file__).resolve().parents[1]/'source/platform/ae_probe_3ds.c').read_text()
+headers=re.findall(r'fputs\("(stage,[^"]+)\\n",p->',probe)
+addresses=re.findall(r'0x([a-f0-9]{4})',probe.split('addresses[]={')[1].split('};')[0])
+with tempfile.TemporaryDirectory() as directory:
+    root=Path(directory)
+    summary.update(source='film-ae-probe/v1',frames=sum(expected('B').values()))
+    (root/'summary.json').write_text(json.dumps(summary))
+    (root/'operations.log').write_text(''.join(f'case=B{i} restore_verified=1\n' for i in range(6)))
+    with (root/'frames.csv').open('w') as f,(root/'registers.csv').open('w') as reg:
+        reg.write(headers[0]+'\n')
+        writer=csv.DictWriter(f,fieldnames=headers[1].split(','))
+        writer.writeheader()
+        for stage,count in expected('B').items():
+            (root/(stage+'.pgm')).write_bytes(b'P5\n640 480\n255\n'+bytes(640*480))
+            for address in addresses+['001a','001c']:
+                reg.write(f'{stage},0,0,R,MCU,{address.upper()},0,0,00000000\n')
+            for i in range(count):
+                writer.writerow(dict(base,stage=stage,frame=i+1,width=640,height=480,hist='307200'+' 0'*255))
+    result=report(root)
+    assert not result['evidence_errors'], result['evidence_errors']
+    assert result['stages']['B1_vary']['first_driver_reenable'] is None
+    assert result['stages']['B2_fixed']['first_driver_reenable']==1
+    assert result['stages']['B5_fixed']['first_camu_mismatch']==1

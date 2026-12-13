@@ -1,0 +1,369 @@
+#ifdef FILM_AE_PROBE
+#include "ae_probe.h"
+#include "platform_camera.h"
+#include <3ds.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <stdlib.h>
+
+#define ROOT_AE "sdmc:/3ds/Film3DS/debug/AE"
+#define REQUIRE(expr) do { if (!(expr)) { fprintf(p->log,"failed %s:%d %s rc=%08lx\n",p->stage,__LINE__,#expr,(unsigned long)p->cam.last_result); return false; } } while(0)
+#define OK(expr) REQUIRE((expr)==FILM_OK)
+
+typedef struct {
+    FilmCamera cam;
+    FilmRegisterTransport reg;
+    FILE *log,*regs,*frames;
+    AeScreen screen;
+    char dir[112],stage[40];
+    unsigned frame,total;
+    bool cancelled,unsafe;
+    uint16_t baseline[6],seq;
+} Probe;
+
+static bool access_reg(Probe *p,bool write,uint16_t address,uint16_t *v)
+{
+    bool mcu=address>=0x8000 || (address>=0x2100 && address<0x2300);
+    FilmRegisterTransport *reg=p->cam.exposure_requested?&p->cam.exposure_transport:&p->reg;
+    if(reg==&p->reg&&!reg->register_handle) OK(film_camera_open_register_session(reg));
+    FilmStatus s=film_register_access(reg,write,mcu,address,v);
+    fprintf(p->regs,"%s,%u,%llu,%s,%s,%04X,%u,%d,%08lX\n",p->stage,p->frame,
+        (unsigned long long)osGetTime(),write?"W":"R",mcu?"MCU":"REG",address,*v,s,
+        (unsigned long)reg->native_result);
+    return s==FILM_OK;
+}
+
+static bool read_reg(Probe *p,uint16_t a,uint16_t *v)
+{
+    *v=0;
+    return access_reg(p,false,a,v);
+}
+
+static bool set_checked(void *ctx,uint16_t a,uint16_t v)
+{
+    Probe *p=ctx;
+    if (!p->cam.initialized || p->cam.streaming || !p->cam.dma_safe || p->cam.preview_event) return false;
+    uint16_t actual;
+    bool wrote=access_reg(p,true,a,&v);
+    return read_reg(p,a,&actual) && wrote && actual==v;
+}
+
+static bool flags(Probe *p,FilmCameraAutoState *s)
+{
+    bool verbose=atomic_exchange(&p->cam.debug_mode,false);
+    *s=film_camera_auto_state(&p->cam);
+    atomic_store(&p->cam.debug_mode,verbose);
+    fprintf(p->regs,"%s,%u,%llu,R,CAMU,001A,%d,%d,%08lX\n%s,%u,%llu,R,CAMU,001C,%d,%d,%08lX\n",
+        p->stage,p->frame,(unsigned long long)osGetTime(),s->exposure,R_FAILED((Result)s->exposure_result),(unsigned long)s->exposure_result,
+        p->stage,p->frame,(unsigned long long)osGetTime(),s->white_balance,R_FAILED((Result)s->white_balance_result),(unsigned long)s->white_balance_result);
+    return R_SUCCEEDED((Result)s->exposure_result)&&R_SUCCEEDED((Result)s->white_balance_result);
+}
+
+static bool snapshot(Probe *p)
+{
+    static const uint16_t addresses[]={0xa102,0xa103,0xa104,0xa111,0xa11d,0xa11e,0xa11f,
+        0xa202,0xa203,0xa206,0xa207,0xa20b,0xa20c,0xa20d,0xa20e,0x2212,0xa217,0xa218,
+        0xa21b,0xa21c,0x221f,0xa24a,0xa24b,0xa24c,0xa24f,0x300a,0x300c,0x3012,0x3014,
+        0x3056,0x3058,0x305a,0x305c,0x32d4,0x32d6,0x32d8,0x32da,0xa34e,0xa34f,0xa350,0xa355};
+    FilmCameraAutoState s;
+    REQUIRE(flags(p,&s));
+    uint16_t v;
+    for (unsigned i=0;i<sizeof addresses/sizeof *addresses;i++) REQUIRE(read_reg(p,addresses[i],&v));
+    return !ferror(p->regs);
+}
+
+static bool stats(Probe *p,FilmImage im,FilmCaptureTiming t,u64 tick,s64 vs,Result vr)
+{
+    static const uint16_t fast[]={0xa102,0xa21b,0xa21c,0x221f,0x300a,0x3012,
+        0x3056,0x3058,0x305a,0x305c,0x32d4,0x32d6,0x32d8,0x32da};
+    FilmCameraAutoState s;
+    REQUIRE(flags(p,&s));
+    uint16_t v[sizeof fast/sizeof *fast];
+    for (unsigned i=0;i<sizeof fast/sizeof *fast;i++) REQUIRE(read_reg(p,fast[i],&v[i]));
+    unsigned hist[256]={0},sum=0,center=0,corner[4]={0},w=im.width,h=im.height;
+    for(unsigned y=0;y<h;y++) for(unsigned x=0;x<w;x++){
+        unsigned l=im.pixels[2*(y*w+x)];
+        hist[l]++; sum+=l;
+        if(x>=w*3/8 && x<w*5/8 && y>=h*3/8 && y<h*5/8) center+=l;
+        if((x<w/4||x>=3*w/4)&&(y<h/4||y>=3*h/4)) corner[(x>=w/2)+2*(y>=h/2)]+=l;
+    }
+    FILE *f=p->frames;
+    fprintf(f,"%s,%u,%llu,%llu,%lld,%08lX,%u,%u,%u,%d,%d",p->stage,p->frame,
+        (unsigned long long)osGetTime(),(unsigned long long)tick,(long long)vs,(unsigned long)vr,
+        t.arm_us,t.wait_us,t.total_us,s.exposure,s.white_balance);
+    for(unsigned i=0;i<sizeof fast/sizeof *fast;i++) fprintf(f,",%u",v[i]);
+    double n=w*h;
+    fprintf(f,",%u,%u,%.4f,%.4f",w,h,sum/n,center*16/n);
+    for(int i=0;i<4;i++) fprintf(f,",%.4f",corner[i]*16/n);
+    unsigned dark=0,clip=0;
+    for(int i=0;i<256;i++){if(i<=8)dark+=hist[i];if(i>=250)clip+=hist[i];}
+    fprintf(f,",%.7f,%.7f,",clip/n,dark/n);
+    for(int i=0;i<256;i++)fprintf(f,"%u%c",hist[i],i==255?'\n':' ');
+    return !ferror(f)&&!ferror(p->regs);
+}
+
+static bool preview(Probe *p,FilmImage im)
+{
+    char path[180];
+    snprintf(path,sizeof path,"%s/%s.pgm",p->dir,p->stage);
+    FILE *f=fopen(path,"wb");
+    if (!f) return false;
+    fprintf(f,"P5\n%u %u\n255\n",im.width,im.height);
+    unsigned char row[640];
+    for(unsigned y=0;y<im.height;y++){
+        for(unsigned x=0;x<im.width;x++)row[x]=im.pixels[2*(y*im.width+x)];
+        if(fwrite(row,1,im.width,f)!=im.width){fclose(f);return false;}
+    }
+    return fclose(f)==0;
+}
+
+static bool display(Probe *p,const char *msg,unsigned n,bool wait)
+{
+    if(p->screen(p->stage,msg,p->frame,n,wait))return true;
+    p->cancelled=true;
+    return false;
+}
+
+static bool sample(Probe *p,const char *name,unsigned n,bool vary)
+{
+    snprintf(p->stage,sizeof p->stage,"%s",name);
+    p->frame=0;
+    REQUIRE(snapshot(p));
+    FilmCamera *c=&p->cam;
+    for(unsigned i=0;i<n;i++){
+        p->frame=i+1;
+        if(!(i%8)) REQUIRE(display(p,!vary?"Hold still":i<n/3?"Cover lens":i<2*n/3?"Uncover lens":"Cover lens",n,false));
+        FilmFrame frame={0};
+        FilmCaptureTiming t={0};
+        bool settling=c->exposure_requested&&!c->exposure.ready;
+        atomic_store(&c->debug_mode,false);
+        FilmStatus s=film_camera_measure(c,&frame,!settling&&i+1<n,&t);
+        u64 tick=svcGetSystemTick();
+        atomic_store(&c->debug_mode,true);
+        s64 vs=0;
+        if(s!=FILM_OK){
+            fprintf(p->log,"DMA failure %s %u %d %08lx\n",name,i+1,s,(unsigned long)c->last_result);
+            film_frame_free(&frame);
+            return false;
+        }
+        Result vr=CAMU_GetLatestVsyncTiming(&vs,c->port,1);
+        p->total++;
+        bool good=stats(p,frame.source,t,tick,vs,vr);
+        if(good && i+1==n) good=preview(p,frame.source);
+        film_frame_free(&frame);
+        REQUIRE(good);
+        if(settling) OK(film_camera_progress_manual_exposure(c));
+    }
+    REQUIRE(snapshot(p));
+    return !fflush(p->frames)&&!fflush(p->regs)&&!fflush(p->log);
+}
+
+static bool raw_pair(Probe *p)
+{
+    char path[180];
+    snprintf(path,sizeof path,"%s/%s.dng",p->dir,p->stage);
+    FilmFrame frame={0};
+    frame.recipe=film_default_recipe();
+    film_register_close(&p->reg);
+    OK(film_camera_prepare_raw(&p->cam,p->log));
+    FilmRawCaptureResult r=film_camera_capture_raw(&p->cam,&frame,p->log);
+    fprintf(p->log,"%s raw=%d valid=%d restore=%d outcome=%d\n",p->stage,r.capture_status,r.raw_valid,r.restore_status,r.camera_outcome);
+    bool ok=r.raw_valid && film_raw_capture_status(r)==FILM_OK && film_frame_write(path,&frame)==FILM_OK;
+    film_frame_free(&frame);
+    REQUIRE(ok);
+    return snapshot(p);
+}
+
+static bool native(Probe *p)
+{
+    film_register_close(&p->reg);
+    OK(film_camera_set_zoom(&p->cam,1));
+    OK(film_camera_select_exposure_mode(&p->cam,FILM_EXPOSURE_NATIVE_AE,0,film_ae_region_default(),p->log));
+    return true;
+}
+
+static bool envelope(Probe *p,uint16_t limits[6],uint16_t *seq)
+{
+    FilmCameraAutoState s;
+    uint16_t chip,cmd,state;
+    REQUIRE(flags(p,&s)&&s.exposure&&s.white_balance);
+    REQUIRE(read_reg(p,0,&chip)&&chip==FILM_HW_CHIP);
+    REQUIRE(read_reg(p,0xa103,&cmd)&&cmd==0&&read_reg(p,0xa104,&state)&&state==3);
+    REQUIRE(read_reg(p,0xa102,seq)&&(*seq&1));
+    for(int i=0;i<6;i++) REQUIRE(read_reg(p,film_ae_limits[i],limits+i));
+    OK(film_camera_verify_native_ae(&p->cam,&p->reg));
+    return true;
+}
+
+static bool toggle(Probe *p,bool ae,bool on)
+{
+    Result rc=ae?CAMU_SetAutoExposure(SELECT_OUT1,on):CAMU_SetAutoWhiteBalance(SELECT_OUT1,on);
+    fprintf(p->log,"CAMU %s=%d %08lx\n",ae?"AE":"AWB",on,(unsigned long)rc);
+    return R_SUCCEEDED(rc);
+}
+
+static bool experiment(Probe *p,char group,unsigned id,AePlan *plan)
+{
+    FilmCamera *c=&p->cam;
+    char name[40];
+    if(group=='A'){
+        REQUIRE(toggle(p,true,false)&&sample(p,"A_ae_off",16,false));
+        REQUIRE(toggle(p,true,true)&&sample(p,"A_ae_on",16,false));
+        REQUIRE(toggle(p,false,false)&&sample(p,"A_awb_off",16,false));
+        REQUIRE(toggle(p,false,true)&&sample(p,"A_awb_on",16,false));
+        for(int ev=-5;ev<=5;ev++){
+            film_register_close(&p->reg);
+            OK(film_camera_configure_native_ae(c,ev,film_ae_region_default()));
+            snprintf(name,sizeof name,"A_level_%+d",ev);
+            REQUIRE(sample(p,name,20,false));
+        }
+        FilmAeRegion regions[]={film_ae_metering_region(FILM_AE_CENTER),{0,0,320,240},{560,420,80,60},film_ae_region_default()};
+        for(unsigned i=0;i<4;i++){
+            film_register_close(&p->reg);
+            OK(film_camera_configure_native_ae(c,0,regions[i]));
+            snprintf(name,sizeof name,"A_meter_%u",i);
+            REQUIRE(sample(p,name,20,false));
+        }
+        REQUIRE(display(p,"Cover lens first",0,true)&&sample(p,"A_light",128,true));
+        REQUIRE(display(p,"Uncover lens",0,true)&&sample(p,"A_restart",24,false));
+        OK(film_camera_set_zoom(c,2));
+        REQUIRE(sample(p,"A_zoom2",16,false));
+        OK(film_camera_set_zoom(c,1));
+        REQUIRE(sample(p,"A_zoom1",24,false)&&raw_pair(p)&&sample(p,"A_return",20,false));
+    } else if(group=='D'){
+        film_register_close(&p->reg);
+        OK(film_camera_select_exposure_mode(c,FILM_EXPOSURE_MANUAL,0,film_ae_region_default(),p->log));
+        REQUIRE(sample(p,"D_init",24,false)&&c->exposure.ready);
+        for(int ev=FILM_HW_MIN;ev<=FILM_HW_MAX;ev++){
+            OK(film_camera_set_control(c,FILM_CAM_EXPOSURE,ev));
+            snprintf(name,sizeof name,"D_step_%+d",ev);
+            REQUIRE(sample(p,name,20,false)&&c->exposure.ready&&raw_pair(p));
+            snprintf(name,sizeof name,"D_return_%+d",ev);
+            REQUIRE(sample(p,name,8,false));
+        }
+    } else if(group=='F'){
+        for(int ev=0;ev>=-2;ev--){
+            film_register_close(&p->reg);
+            OK(film_camera_configure_native_ae(c,ev,film_ae_region_default()));
+            snprintf(name,sizeof name,"F_scene_%u_level_%d",id,ev);
+            REQUIRE(sample(p,name,40,false)&&raw_pair(p));
+        }
+    } else {
+        uint16_t current[3];
+        REQUIRE(read_reg(p,0xa21b,current)&&read_reg(p,0xa21c,current+1)&&read_reg(p,0x221f,current+2));
+        REQUIRE(ae_plan(plan,group,id,p->seq,p->baseline,current));
+        snprintf(p->stage,sizeof p->stage,"%c%u_apply",group,id);
+        p->frame=0;
+        REQUIRE(ae_apply(plan,set_checked,p));
+        if(group=='B'&&id==5) REQUIRE(toggle(p,true,false));
+        snprintf(name,sizeof name,"%c%u_fixed",group,id);
+        REQUIRE(sample(p,name,FILM_AE_HOLD,false));
+        snprintf(name,sizeof name,"%c%u_vary",group,id);
+        REQUIRE(sample(p,name,FILM_AE_HOLD,true));
+    }
+    return true;
+}
+
+static bool recover(Probe *p,AePlan *plan,bool baseline)
+{
+    FilmCamera *c=&p->cam;
+    REQUIRE(c->initialized);
+    if(c->streaming){
+        Result rc=film_camera_stop_port(c->port,p->log,&c->dma_safe);
+        if(R_FAILED(rc)){film_camera_abandon(c);return false;}
+        c->streaming=false;
+    }
+    REQUIRE(c->dma_safe);
+    bool undone=ae_undo(plan,set_checked,p);
+    // C7 observes release without another CAMU level/window command.
+    if(strcmp(p->stage,"C7_restore")) REQUIRE(native(p));
+    uint16_t limits[6],seq;
+    REQUIRE(envelope(p,limits,&seq));
+    REQUIRE(undone&&baseline&&seq==p->seq&&!memcmp(limits,p->baseline,sizeof limits));
+    return snapshot(p);
+}
+
+static bool run_case(Probe *p,char group,unsigned id)
+{
+    static const char *scenes[]={"Backlit subject","High contrast","Bright sky","Indoor window"};
+    snprintf(p->stage,sizeof p->stage,"%c%u_seed",group,id);
+    p->frame=0;
+    if(group=='F') REQUIRE(display(p,scenes[id],0,true));
+    if(group=='B'||group=='C') REQUIRE(display(p,"Uncover lens / steady light",0,true));
+    FilmCamera *c=&p->cam;
+    c->runtime_log=p->log;
+    atomic_store(&c->debug_mode,true);
+    OK(film_camera_open(c,FILM_YUYV,FILM_CAMERA_REAR1));
+    AePlan plan={0};
+    char name[40];
+    snprintf(name,sizeof name,"%s",p->stage);
+    bool baseline=film_camera_request_15fps(c)==FILM_OK && native(p) &&
+        sample(p,name,32,false) && envelope(p,p->baseline,&p->seq);
+    bool ok=baseline && experiment(p,group,id,&plan);
+    fprintf(p->log,"case=%c%u last=%s frame=%u success=%d\n",group,id,p->stage,p->frame,ok);
+    snprintf(p->stage,sizeof p->stage,"%c%u_restore",group,id);
+    p->frame=0;
+    bool restored=recover(p,&plan,baseline);
+    if(ok&&restored){
+        snprintf(name,sizeof name,"%c%u_release",group,id);
+        ok=display(p,"Uncover lens",0,false)&&sample(p,name,40,false);
+        uint16_t limits[6],seq;
+        if(ok)restored=envelope(p,limits,&seq)&&seq==p->seq&&!memcmp(limits,p->baseline,sizeof limits);
+        else restored=recover(p,&plan,baseline);
+    }
+    film_register_close(&p->reg);
+    film_camera_close(c);
+    p->unsafe=!restored||!c->dma_safe;
+    fprintf(p->log,"case=%c%u restore_verified=%d\n",group,id,!p->unsafe);
+    REQUIRE(!fflush(p->log)&&!fflush(p->regs)&&!fflush(p->frames));
+    return ok&&!p->unsafe;
+}
+
+static FILE *output(Probe *p,const char *file)
+{
+    char path[180];
+    snprintf(path,sizeof path,"%s/%s",p->dir,file);
+    return fopen(path,"wb");
+}
+
+AeResult film_ae_run(char group,AeScreen screen,char result[80])
+{
+    Probe state={.screen=screen},*p=&state;
+    strcpy(result,"SD error / no run");
+    if(!film_runtime_source_valid("film-ae-probe/v1")||!group||!strchr("*ABCDF",group))return false;
+    if(mkdir("sdmc:/3ds/Film3DS/debug",0777)&&errno!=EEXIST)return false;
+    if(mkdir(ROOT_AE,0777)&&errno!=EEXIST)return false;
+    snprintf(p->dir,sizeof p->dir,ROOT_AE "/%llu_%c",(unsigned long long)osGetTime(),group=='*'?'X':group);
+    if(mkdir(p->dir,0777))return false;
+    p->log=output(p,"operations.log");
+    p->regs=output(p,"registers.csv");
+    p->frames=output(p,"frames.csv");
+    bool ok=p->log&&p->regs&&p->frames;
+    if(ok){
+        setvbuf(p->regs,NULL,_IOFBF,65536);
+        setvbuf(p->frames,NULL,_IOFBF,65536);
+        fputs("stage,frame,ms,op,bus,address,value,status,rc\n",p->regs);
+        fputs("stage,frame,ms,tick,vsync,vsync_rc,arm_us,wait_us,dma_us,ae,awb,seq,idx,vg,dg,lines,coarse,gr,r,b,gb,isp0,isp1,isp2,isp3,width,height,y,center,tl,tr,bl,br,clip,dark,hist\n",p->frames);
+        for(const char *g="ABCDF";ok&&*g;g++){
+            if(group!='*'&&group!=*g)continue;
+            unsigned count=*g=='B'?6:*g=='C'?8:*g=='F'?4:1;
+            snprintf(p->stage,sizeof p->stage,"Batch %c",*g);
+            if(*g=='A'||*g=='D')ok=display(p,*g=='D'?"Fixed light / gray card":"Steady scene / lens clear",0,true);
+            for(unsigned i=0;ok&&i<count;i++)ok=run_case(p,*g,i);
+        }
+    }
+    FILE *files[]={p->log,p->regs,p->frames};
+    for(unsigned i=0;i<3;i++)if(files[i]){
+        if(ferror(files[i]))ok=false;
+        if(fclose(files[i]))ok=false;
+    }
+    FILE *summary=output(p,"summary.json");
+    if(summary){
+        int n=fprintf(summary,"{\"source\":\"film-ae-probe/v1\",\"group\":\"%c\",\"complete\":%s,\"frames\":%u,\"cancelled\":%s,\"restore_unverified\":%s,\"last\":\"%s\"}\n",
+            group,ok?"true":"false",p->total,p->cancelled?"true":"false",p->unsafe?"true":"false",p->stage);
+        if(fclose(summary)||n<0)ok=false;
+    }else ok=false;
+    snprintf(result,80,"%s  %.24s",p->unsafe?"Restore unverified / exit":ok?"Saved":p->cancelled?"Stopped":"Failed",p->dir+strlen(ROOT_AE)+1);
+    return p->unsafe?AE_UNSAFE:ok?AE_DONE:AE_INCOMPLETE;
+}
+#endif
