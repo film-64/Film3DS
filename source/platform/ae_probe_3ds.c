@@ -137,7 +137,7 @@ static bool sample(Probe *p,const char *name,unsigned n,bool vary)
         FilmCaptureTiming t={0};
         bool settling=c->exposure_requested&&!c->exposure.ready;
         atomic_store(&c->debug_mode,false);
-        FilmStatus s=film_camera_measure(c,&frame,!settling&&i+1<n,&t);
+        FilmStatus s=ae_receive_one(c,&frame,&t);
         u64 tick=svcGetSystemTick();
         atomic_store(&c->debug_mode,true);
         s64 vs=0;
@@ -382,6 +382,7 @@ AeResult film_ae_run(char group,AeScreen screen,char result[80])
     AeRun run={0};
     bool ok=p->log&&p->regs&&p->frames&&p->cases;
     if(ok){
+        fputs("AE receive=single_stop_per_frame\n",p->log);
         setvbuf(p->regs,NULL,_IOFBF,65536);
         setvbuf(p->frames,NULL,_IOFBF,65536);
         fputs("stage,frame,ms,op,bus,address,value,status,rc\n",p->regs);

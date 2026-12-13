@@ -11,6 +11,10 @@
 5. Done 顯示成功和失敗的項數，僅代表流程跑完。若 SD error 或 Stopped，保留整個目錄。若 Restore unverified，按 START 退出並重啟主機。不要在寫卡時斷電。可另選單組重跑，不覆寫舊資料。
 6. 打包 SD:/3ds/Film3DS/debug/AE/ 下本次目錄，包含 cases.csv、summary.json、operations.log、registers.csv、frames.csv、PGM 和 DNG。檔名末尾 X 表示 All。若程式異常退出造成缺檔，也請保留現場。主機端執行 `python3 tools/ae_report.py 跑次目錄 > report.json`。報告只讀取原件。缺少摘要的中斷資料需另讀 CSV 和操作日誌。
 
+## 第 2 幀接收回歸
+
+12 月 13 日實機 A0–A19、B0–B3 共 24 次都只完成第 1 幀，第二次接收出現 D8A053FE，停止後 DMA 安全。B4 由操作者取消。沒有進入實驗，不能據此推斷 AE-L 表現。舊版在第一幀保留串流，期間又插入 IPC、影像統計及記錄。修正版遵循 manual_exposure_3ds.c 的 hardware_seed 順序，每次接收後先停止、清空並驗證閒置，再讀值和準備下一幀。operations.log 首行有 AE receive=single_stop_per_frame。128 個樣本為獨立接收，非連續 15 fps。主機測試覆蓋第二幀、整段取樣與 DMA 不安全時禁止再次接收。是否解決實機問題待確認。
+
 ## v2 失敗處理
 
 A0–1 依次檢查 AE 和 AWB 關開，A2–12 各測一個補償檔，A13–16 各測一個測光窗口，A17 為明暗和重啟，A18 變焦，A19 RAW。D0–6 各自從原生初始化切到手動 -3 至 +3 的單一檔，與 v1 連續換檔的起始條件不同。F0–11 按每個場景三檔獨立採集。每項有 32 幀前置採樣，B/C 解除後取 40 幀，其餘取 8 幀。
@@ -41,6 +45,6 @@ F 採 0/-1/-2 韌體檔，並非校準 EV。比較 RAW 1023 飽和率、低碼�
 
 快速列為每次 DMA 成功後的順序採樣，非 VSYNC 同步原子讀取，vsync_rc 非零時不能使用該時間。完整快照在階段邊界及 RAW 後讀取，底層手動／RAW 交易細節沿用 operations.log，並非所有服務內部操作都有數值錯誤碼。預覽為 YUYV 的 Y 平面，暗部 ≤8、高光 ≥250；不代表 RAW 剪裁。PGM 與同名 DNG 為相鄰取樣。
 
-建置用 `make -j4 -f Makefile.3ds AE_PROBE=1`，本機沿用 film3ds-jpeg-max-20261212 的 romfs/luts 與 grain/pan400.f3gt。已核對 17 份資源、ARM11 VFPv2、3DSX/SMDH。產物 SHA256 為 b4b51a1e5006af83f370fb7532a0c90b1936f484272a90323df34a7bff168ee6。尚待實機回傳。
+建置用 `make -j4 -f Makefile.3ds AE_PROBE=1`，本機沿用 film3ds-jpeg-max-20261212 的 romfs/luts 與 grain/pan400.f3gt。已核對 17 份資源、ARM11 VFPv2、3DSX/SMDH。產物 SHA256 為 ea0f250fc8c3683f0baceb2528c032d3e3bcdd612d1b8e03415e53fb929c6cd6。尚待實機回傳。
 
 契約在 tools/camera_runtime_contract.py，生成 include/film_runtime_contract.h。include/ae_probe.h 和 tests/ae_probe.c 涵蓋寫入規劃、錯誤與逆序恢復。source/platform/ae_probe_3ds.c 管理採樣、輸出及硬體生命週期，main_3ds.c 與 Makefile.3ds 隔離入口。tools/ae_report.py 和 tests/ae_report.py 檢查幀數、讀值、DNG 與恢復證據。主機 make test、23 項 camera_ui_package、獨立 C 及 Python 合成測試通過。macOS 使用 _DARWIN_C_SOURCE、Homebrew jpeg-turbo 與本機回環模擬器。無新增工作佇列、重試或排程豁免。

@@ -1,6 +1,17 @@
 #include "ae_probe.h"
 #include <assert.h>
 
+static unsigned receives;
+static bool unsafe_stop;
+FilmStatus film_camera_measure(FilmCamera *cam,FilmFrame *frame,bool keep,FilmCaptureTiming *timing)
+{
+    (void)frame;(void)timing;
+    assert(!keep && !cam->streaming && cam->dma_safe);
+    receives++;
+    cam->dma_safe=!unsafe_stop;
+    return FILM_OK;
+}
+
 static unsigned calls;
 static uint16_t order[10];
 static bool inject(void *ctx,uint16_t address,uint16_t value)
@@ -19,6 +30,15 @@ static AeCaseResult simulate(void *ctx,char group,unsigned id)
 }
 int main(void)
 {
+    FilmCamera cam={.dma_safe=true};
+    FilmFrame frame={0};
+    FilmCaptureTiming timing={0};
+    for(unsigned i=0;i<32+FILM_AE_HOLD;i++)
+        assert(ae_receive_one(&cam,&frame,&timing)==FILM_OK);
+    unsafe_stop=true;
+    assert(ae_receive_one(&cam,&frame,&timing)==FILM_STATE);
+    assert(ae_receive_one(&cam,&frame,&timing)==FILM_STATE);
+    assert(receives==33+FILM_AE_HOLD);
     assert(film_runtime_source_valid("film-ae-probe/v2"));
     assert(!film_runtime_source_valid("film-ae-probe/v1"));
     uint16_t limits[]={0,24,16,128,32768,4},current[]={4,20,128};

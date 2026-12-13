@@ -1,8 +1,17 @@
 #ifndef FILM_AE_PROBE_H
 #define FILM_AE_PROBE_H
-#include "film_runtime_contract.h"
+#include "platform_camera.h"
 #include <stdint.h>
 #include <stdbool.h>
+
+// Match hardware_seed: the sensor must be idle before any per-frame IPC or SD work.
+static inline FilmStatus ae_receive_one(FilmCamera *cam,FilmFrame *frame,FilmCaptureTiming *timing)
+{
+    if(cam->streaming || cam->preview_event || !cam->dma_safe)return FILM_STATE;
+    FilmStatus status=film_camera_measure(cam,frame,FILM_AE_KEEP_STREAM,timing);
+    if(status!=FILM_OK)return status;
+    return cam->dma_safe && !cam->streaming && !cam->preview_event ? FILM_OK : FILM_STATE;
+}
 
 typedef struct { uint16_t address, before, target; } AeChange;
 typedef struct { AeChange items[6]; unsigned count, dirty; } AePlan;
