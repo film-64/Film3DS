@@ -5,17 +5,23 @@
 ## 操作
 
 1. 啟動後先保持相機關閉。點首頁左上 VIEW RAW15 或已選取的同名底部頁籤。若相機已開，按 B 回首頁、L 關閉後再進入。
-2. 左右選組，預設 All。按 A 進入，再按提示確認。全程 6,300 個預覽樣本，另有 20 張 DNG。按 15 fps 算單是預覽就需 7 分鐘，實際會更久。建議預留 150 MB。每組都有獨立進度，等待 A 時不會自行繼續。
-3. A 固定場景。出現 Cover lens 時遮住，Uncover lens 時移開，照提示再遮住，重啟時移開。B0–5 與 C0–7 每次先移開手指，穩定後按 A。fixed 期間勿移動，vary 依提示遮、放、遮。release 立即移開。B 可中止並恢復，短按未被讀到時按住至畫面回應。
+2. 左右選組，預設 All。按 A 開始自動執行 53 項。全部成功共 7,596 個預覽樣本，另有 20 張 DNG。按 15 fps 算單是預覽就需約 8 分半鐘，實際會更久。建議預留 150 MB。每組都有獨立進度，等待 A 時不會自行繼續。
+3. A 固定場景。出現 Cover lens 時遮住，Uncover lens 時移開，照提示再遮住，重啟時移開。B0–5 與 C0–7 自動連跑，不必逐項按 A。fixed 期間勿移動，vary 依提示遮、放、遮。release 立即移開。B 可中止並恢復，短按未被讀到時按住至畫面回應。
 4. D 架穩，照均勻的灰色平面，保持光線不變。F 依序準備逆光、高反差、明亮天空、室內窗景，避開直視太陽。每處按 A 一次，不要在連拍中移動。
-5. Saved 代表採集流程完成。若 Failed 或 Stopped，保留整個目錄。若 Restore unverified，按 START 退出並重啟主機。不要在寫卡時斷電。可另選單組重跑，不覆寫舊資料。
-6. 打包 SD:/3ds/Film3DS/debug/AE/ 下本次目錄，包含 summary.json、operations.log、registers.csv、frames.csv、PGM 和 DNG。檔名末尾 X 表示 All。若程式異常退出造成缺檔，也請保留現場。主機端執行 `python3 tools/ae_report.py 跑次目錄 > report.json`。報告只讀取原件。缺少摘要的中斷資料需另讀 CSV 和操作日誌。
+5. Done 顯示成功和失敗的項數，僅代表流程跑完。若 SD error 或 Stopped，保留整個目錄。若 Restore unverified，按 START 退出並重啟主機。不要在寫卡時斷電。可另選單組重跑，不覆寫舊資料。
+6. 打包 SD:/3ds/Film3DS/debug/AE/ 下本次目錄，包含 cases.csv、summary.json、operations.log、registers.csv、frames.csv、PGM 和 DNG。檔名末尾 X 表示 All。若程式異常退出造成缺檔，也請保留現場。主機端執行 `python3 tools/ae_report.py 跑次目錄 > report.json`。報告只讀取原件。缺少摘要的中斷資料需另讀 CSV 和操作日誌。
+
+## v2 失敗處理
+
+A0–1 依次檢查 AE 和 AWB 關開，A2–12 各測一個補償檔，A13–16 各測一個測光窗口，A17 為明暗和重啟，A18 變焦，A19 RAW。D0–6 各自從原生初始化切到手動 -3 至 +3 的單一檔，與 v1 連續換檔的起始條件不同。F0–11 按每個場景三檔獨立採集。每項有 32 幀前置採樣，B/C 解除後取 40 幀，其餘取 8 幀。
+
+每項僅執行一次。相依操作在該項出錯時結束，寫入 cases.csv 後自動進入下一項。preflight_closed 代表原生準備或基線未完成，尚未執行實驗，已關閉相機並確認 DMA 安全。verified 代表已驗證恢復。使用者中止、DMA 或實驗恢復無法確認、證據日誌無法可靠寫入時停止整輪。summary.json 的 complete 表示走完，failed 才是失敗數。分析工具相容 v1，v2 會核對清單、順序、計數並保留後續成功資料。
 
 ## AE-L 可行性
 
 A 組用 CAMU 切換 AE、AWB、11 級補償、全幅／中心／兩個偏移窗口、停啟和變焦。RAW 配對另走既有 RAW 交易，該交易本身會操作 MCU，不納入純 CAMU 因果推斷。A24F 是現有韌體驗證的 base target，A11D 在零補償讀 1、非零讀 2。A206 是有效目標，不能拿它替代 base。0 與 +1 的 base 分別是 95、83，需對照讀值與光線再解釋。
 
-B0 原生、B1–4 僅清 A102 遮罩 1、3、11、15，B5 用 CAMU 關 AE。刻意保留 Preview 設定，以便看出 MCU 是否重載。C0 原生、C1 上限、C2 索引、C3 虛擬增益、C4 兩者、C5 加數位增益上限、C6 gate 加一、C7 重做 C4 並直接解除。8 位限制須在當次上下限內，16 位數位增益另限 128–512 且不超過原上限。這是探索範圍，未證明在此韌體有效。B/C 不跑手動初始化、不寫實體快門和核心增益、不發 Refresh。每組 128+128 幀，逆序恢復並讀回，檢查 AE/AWB、A102、A103/4、base、預覽模式、六項限制與 DMA 安全。解除後再取 40 幀。C7 不重設 CAMU，其他組回到中性全幅。驗證項目不等同已證明光學收斂。
+B0 原生、B1–4 僅清 A102 遮罩 1、3、11、15，B5 用 CAMU 關 AE。刻意保留 Preview 設定，以便看出 MCU 是否重載。C0 原生、C1 上限、C2 索引、C3 虛擬增益、C4 兩者、C5 加數位增益上限、C6 gate 加一、C7 重做 C4 並直接解除。8 位限制須在當次上下限內，16 位數位增益另限 128–512 且不超過原上限。這是探索範圍，未證明在此韌體有效。B/C 不跑手動初始化、不寫實體快門和核心增益、不發 Refresh。每組 128+128 幀，逆序恢復並讀回，檢查 AE/AWB、A102、A103/4、base、預覽模式、六項限制與 DMA 安全。B/C 解除後再取 40 幀。C7 不重設 CAMU，其他組回到中性全幅。驗證項目不等同已證明光學收斂。
 
 先比較 B0、C0 的明暗響應，若場景未變則不能判斷鎖定。對候選比較固定與變光兩段的 coarse、四核心與四 ISP、數位增益、AWB、亮度跳變及解除曲線。CAMU 旗標與 A102 分別讀取。尚無本次實機結論。待確認候選後才執行 E 的 30 次循環、連拍、長保持與故障恢復。
 
@@ -35,6 +41,6 @@ F 採 0/-1/-2 韌體檔，並非校準 EV。比較 RAW 1023 飽和率、低碼�
 
 快速列為每次 DMA 成功後的順序採樣，非 VSYNC 同步原子讀取，vsync_rc 非零時不能使用該時間。完整快照在階段邊界及 RAW 後讀取，底層手動／RAW 交易細節沿用 operations.log，並非所有服務內部操作都有數值錯誤碼。預覽為 YUYV 的 Y 平面，暗部 ≤8、高光 ≥250；不代表 RAW 剪裁。PGM 與同名 DNG 為相鄰取樣。
 
-建置用 `make -j4 -f Makefile.3ds AE_PROBE=1`，本機沿用 film3ds-jpeg-max-20261212 的 romfs/luts 與 grain/pan400.f3gt。已核對 17 份資源、ARM11 VFPv2、3DSX/SMDH。產物 SHA256 為 0db7c904b82927c8a765b5ea2a0edccc94946a625ee24edb37df861074c58e41。3dslink 傳送成功，未取得主機畫面與實機結果。
+建置用 `make -j4 -f Makefile.3ds AE_PROBE=1`，本機沿用 film3ds-jpeg-max-20261212 的 romfs/luts 與 grain/pan400.f3gt。已核對 17 份資源、ARM11 VFPv2、3DSX/SMDH。產物 SHA256 為 b4b51a1e5006af83f370fb7532a0c90b1936f484272a90323df34a7bff168ee6。尚待實機回傳。
 
 契約在 tools/camera_runtime_contract.py，生成 include/film_runtime_contract.h。include/ae_probe.h 和 tests/ae_probe.c 涵蓋寫入規劃、錯誤與逆序恢復。source/platform/ae_probe_3ds.c 管理採樣、輸出及硬體生命週期，main_3ds.c 與 Makefile.3ds 隔離入口。tools/ae_report.py 和 tests/ae_report.py 檢查幀數、讀值、DNG 與恢復證據。主機 make test、23 項 camera_ui_package、獨立 C 及 Python 合成測試通過。macOS 使用 _DARWIN_C_SOURCE、Homebrew jpeg-turbo 與本機回環模擬器。無新增工作佇列、重試或排程豁免。

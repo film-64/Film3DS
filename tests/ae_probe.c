@@ -9,10 +9,18 @@ static bool inject(void *ctx,uint16_t address,uint16_t value)
     order[calls++]=address;
     return calls!=3 && calls!=4;
 }
+static unsigned seen[256][20];
+static AeCaseResult simulate(void *ctx,char group,unsigned id)
+{
+    assert(id<20 && !seen[(unsigned)group][id]++);
+    if(group=='A' && id==0)return AE_FAIL;
+    if(group=='B' && id==3)return *(AeCaseResult *)ctx;
+    return id==1?AE_FAIL:AE_PASS;
+}
 int main(void)
 {
-    assert(film_runtime_source_valid("film-ae-probe/v1"));
-    assert(!film_runtime_source_valid("film-ae-probe/v2"));
+    assert(film_runtime_source_valid("film-ae-probe/v2"));
+    assert(!film_runtime_source_valid("film-ae-probe/v1"));
     uint16_t limits[]={0,24,16,128,32768,4},current[]={4,20,128};
     AePlan p;
     assert(!ae_plan(&p,'E',0,15,limits,current));
@@ -31,4 +39,16 @@ int main(void)
     limits[5]=255;
     assert(!ae_plan(&p,'C',6,15,limits,current));
     assert(FILM_AE_HOLD>=128);
+    AeCaseResult outcome=AE_FAIL;
+    AeRun run=ae_suite('*',simulate,&outcome);
+    assert(run.passed==46 && run.failed==7 && run.stop==AE_PASS);
+    assert(seen['A'][1] && seen['B'][4] && seen['D'][6] && seen['F'][11]);
+    for(outcome=AE_CANCEL;outcome<=AE_IO_STOP;outcome++){
+        memset(seen,0,sizeof seen);
+        run=ae_suite('*',simulate,&outcome);
+        assert(run.stop==outcome && !seen['B'][4] && !seen['C'][0]);
+    }
+    memset(seen,0,sizeof seen);
+    run=ae_suite('C',simulate,&outcome);
+    assert(run.failed==1 && run.passed==7 && !seen['D'][0]);
 }

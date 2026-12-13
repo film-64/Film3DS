@@ -57,6 +57,30 @@ static inline bool ae_undo(AePlan *p, AeSet set, void *ctx)
     }
     return ok;
 }
+typedef enum { AE_PASS, AE_FAIL, AE_CANCEL, AE_HARDWARE_STOP, AE_IO_STOP } AeCaseResult;
+typedef AeCaseResult (*AeCaseFn)(void *,char,unsigned);
+typedef struct { unsigned passed,failed; AeCaseResult stop; } AeRun;
+
+static inline AeRun ae_suite(char group,AeCaseFn execute,void *context)
+{
+    AeRun run={0};
+    for(unsigned g=0;film_ae_groups[g];g++){
+        char current=film_ae_groups[g];
+        if(group!='*'&&group!=current)continue;
+        for(unsigned i=0;i<film_ae_counts[g];i++){
+            AeCaseResult result=execute(context,current,i);
+            if(result==AE_PASS)run.passed++;
+            else if(result==AE_FAIL)run.failed++;
+            else {
+                if(result!=AE_CANCEL)run.failed++;
+                run.stop=result;
+                return run;
+            }
+        }
+    }
+    return run;
+}
+
 typedef bool (*AeScreen)(const char *,const char *,unsigned,unsigned,bool);
 typedef enum { AE_INCOMPLETE, AE_DONE, AE_UNSAFE } AeResult;
 AeResult film_ae_run(char group, AeScreen screen, char result[80]);

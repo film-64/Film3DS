@@ -3,9 +3,11 @@ from pathlib import Path
 import argparse
 
 CONTRACT_MATRIX = {
-    "film-ae-probe/v1": dict(compute=True, lane_admission=False, override=None, proof="local_trace",
+    "film-ae-probe/v2": dict(compute=True, lane_admission=False, override=None, proof="local_trace",
         entry="probe_build_VIEW_RAW15_touch_then_explicit_A_camera_closed_no_save",
-        sensor=1, chip=0x2280, fps=15, groups="ABCDF", hold_frames=128,
+        sensor=1, chip=0x2280, fps=15, groups="ABCDF", cases=(20,6,8,7,12), hold_frames=128,
+        policy="each_case_once_record_failure_continue_after_verified_recovery_or_clean_preflight_close",
+        stop="operator_cancel_or_unsafe_DMA_or_unverified_mutation_recovery_or_evidence_IO_failure",
         writes="native_CAMU_or_existing_manual_RAW_transactions_or_idle_verified_BC_only",
         masks=(0,1,3,11,15,0), limits=(0xa20b,0xa20c,0xa20d,0xa20e,0x2212,0xa207),
         bounds="observed_native_envelope_dgain_128_to_512_gate_plus_one_u8",
@@ -621,10 +623,12 @@ def header(matrix=None):
     bad_pixel = matrix.get("film-raw-bad-pixel/v1", bad_pixel_defaults)
     capture_defaults = CONTRACT_MATRIX["film-camera-raw-capture/v1"]
     capture = matrix.get("film-camera-raw-capture/v1", capture_defaults)
-    probe = matrix.get("film-ae-probe/v1")
+    probe = matrix.get("film-ae-probe/v2")
     probe_rules = ""
     if probe:
         probe_rules = ("enum { FILM_AE_HOLD = %d };\n" % probe["hold_frames"] +
+            'static const char film_ae_groups[] = "%s";\n' % probe["groups"] +
+            "static const unsigned char film_ae_counts[] = {%s};\n" % ",".join(map(str,probe["cases"])) +
             "static const unsigned char film_ae_masks[] = {%s};\n" % ",".join(map(str,probe["masks"])) +
             "static const unsigned short film_ae_limits[] = {%s};\n" % ",".join(map(hex,probe["limits"])))
     names = "\n".join(f'    if (!strcmp(source, "{name}")) return true;' for name in matrix)

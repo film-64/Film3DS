@@ -63,12 +63,14 @@ static const unsigned short film_hw_core[] = {528,528,528,528,528,528,544};
 static const unsigned short film_native_ae_base_targets[] = {42,48,54,61,65,95,83,98,112,137,158};
 #define FILM_HW_REGISTER_SERVICE "cam:c"
 enum { FILM_AE_HOLD = 128 };
+static const char film_ae_groups[] = "ABCDF";
+static const unsigned char film_ae_counts[] = {20,6,8,7,12};
 static const unsigned char film_ae_masks[] = {0,1,3,11,15,0};
 static const unsigned short film_ae_limits[] = {0xa20b,0xa20c,0xa20d,0xa20e,0x2212,0xa207};
 static inline bool film_runtime_source_valid(const char *source)
 {
     if (!source) return false;
-    if (!strcmp(source, "film-ae-probe/v1")) return true;
+    if (!strcmp(source, "film-ae-probe/v2")) return true;
     if (!strcmp(source, "film-neutral-balance/v1")) return true;
     if (!strcmp(source, "film-lut-adapter/v1")) return true;
     if (!strcmp(source, "film-color-encoding/v1")) return true;

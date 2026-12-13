@@ -13,7 +13,7 @@
 typedef struct {
     FilmCamera cam;
     FilmRegisterTransport reg;
-    FILE *log,*regs,*frames;
+    FILE *log,*regs,*frames,*cases;
     AeScreen screen;
     char dir[112],stage[40];
     unsigned frame,total;
@@ -207,47 +207,50 @@ static bool experiment(Probe *p,char group,unsigned id,AePlan *plan)
     FilmCamera *c=&p->cam;
     char name[40];
     if(group=='A'){
-        REQUIRE(toggle(p,true,false)&&sample(p,"A_ae_off",16,false));
-        REQUIRE(toggle(p,true,true)&&sample(p,"A_ae_on",16,false));
-        REQUIRE(toggle(p,false,false)&&sample(p,"A_awb_off",16,false));
-        REQUIRE(toggle(p,false,true)&&sample(p,"A_awb_on",16,false));
-        for(int ev=-5;ev<=5;ev++){
+        if(id<2){
+            REQUIRE(toggle(p,id==0,false)&&sample(p,id?"A_awb_off":"A_ae_off",16,false));
+            REQUIRE(toggle(p,id==0,true)&&sample(p,id?"A_awb_on":"A_ae_on",16,false));
+        }else if(id<13){
+            int ev=(int)id-7;
             film_register_close(&p->reg);
             OK(film_camera_configure_native_ae(c,ev,film_ae_region_default()));
             snprintf(name,sizeof name,"A_level_%+d",ev);
             REQUIRE(sample(p,name,20,false));
-        }
-        FilmAeRegion regions[]={film_ae_metering_region(FILM_AE_CENTER),{0,0,320,240},{560,420,80,60},film_ae_region_default()};
-        for(unsigned i=0;i<4;i++){
+        }else if(id<17){
+            FilmAeRegion regions[]={film_ae_metering_region(FILM_AE_CENTER),{0,0,320,240},
+                                    {560,420,80,60},film_ae_region_default()};
             film_register_close(&p->reg);
-            OK(film_camera_configure_native_ae(c,0,regions[i]));
-            snprintf(name,sizeof name,"A_meter_%u",i);
+            OK(film_camera_configure_native_ae(c,0,regions[id-13]));
+            snprintf(name,sizeof name,"A_meter_%u",id-13);
             REQUIRE(sample(p,name,20,false));
+        }else if(id==17){
+            REQUIRE(display(p,"Cover lens first",0,true)&&sample(p,"A_light",128,true));
+            REQUIRE(display(p,"Uncover lens",0,true)&&sample(p,"A_restart",24,false));
+        }else if(id==18){
+            OK(film_camera_set_zoom(c,2));
+            REQUIRE(sample(p,"A_zoom2",16,false));
+            OK(film_camera_set_zoom(c,1));
+            REQUIRE(sample(p,"A_zoom1",24,false));
+        }else{
+            REQUIRE(sample(p,"A_raw",24,false)&&raw_pair(p)&&sample(p,"A_return",20,false));
         }
-        REQUIRE(display(p,"Cover lens first",0,true)&&sample(p,"A_light",128,true));
-        REQUIRE(display(p,"Uncover lens",0,true)&&sample(p,"A_restart",24,false));
-        OK(film_camera_set_zoom(c,2));
-        REQUIRE(sample(p,"A_zoom2",16,false));
-        OK(film_camera_set_zoom(c,1));
-        REQUIRE(sample(p,"A_zoom1",24,false)&&raw_pair(p)&&sample(p,"A_return",20,false));
     } else if(group=='D'){
+        int ev=FILM_HW_MIN+(int)id;
         film_register_close(&p->reg);
         OK(film_camera_select_exposure_mode(c,FILM_EXPOSURE_MANUAL,0,film_ae_region_default(),p->log));
-        REQUIRE(sample(p,"D_init",24,false)&&c->exposure.ready);
-        for(int ev=FILM_HW_MIN;ev<=FILM_HW_MAX;ev++){
-            OK(film_camera_set_control(c,FILM_CAM_EXPOSURE,ev));
-            snprintf(name,sizeof name,"D_step_%+d",ev);
-            REQUIRE(sample(p,name,20,false)&&c->exposure.ready&&raw_pair(p));
-            snprintf(name,sizeof name,"D_return_%+d",ev);
-            REQUIRE(sample(p,name,8,false));
-        }
+        snprintf(name,sizeof name,"D_init_%+d",ev);
+        REQUIRE(sample(p,name,24,false)&&c->exposure.ready);
+        OK(film_camera_set_control(c,FILM_CAM_EXPOSURE,ev));
+        snprintf(name,sizeof name,"D_step_%+d",ev);
+        REQUIRE(sample(p,name,20,false)&&c->exposure.ready&&raw_pair(p));
+        snprintf(name,sizeof name,"D_return_%+d",ev);
+        REQUIRE(sample(p,name,8,false));
     } else if(group=='F'){
-        for(int ev=0;ev>=-2;ev--){
-            film_register_close(&p->reg);
-            OK(film_camera_configure_native_ae(c,ev,film_ae_region_default()));
-            snprintf(name,sizeof name,"F_scene_%u_level_%d",id,ev);
-            REQUIRE(sample(p,name,40,false)&&raw_pair(p));
-        }
+        int ev=-(int)(id%3);
+        film_register_close(&p->reg);
+        OK(film_camera_configure_native_ae(c,ev,film_ae_region_default()));
+        snprintf(name,sizeof name,"F_scene_%u_level_%d",id/3,ev);
+        REQUIRE(sample(p,name,40,false)&&raw_pair(p));
     } else {
         uint16_t current[3];
         REQUIRE(read_reg(p,0xa21b,current)&&read_reg(p,0xa21c,current+1)&&read_reg(p,0x221f,current+2));
@@ -264,7 +267,7 @@ static bool experiment(Probe *p,char group,unsigned id,AePlan *plan)
     return true;
 }
 
-static bool recover(Probe *p,AePlan *plan,bool baseline)
+static bool recover(Probe *p,AePlan *plan)
 {
     FilmCamera *c=&p->cam;
     REQUIRE(c->initialized);
@@ -279,44 +282,80 @@ static bool recover(Probe *p,AePlan *plan,bool baseline)
     if(strcmp(p->stage,"C7_restore")) REQUIRE(native(p));
     uint16_t limits[6],seq;
     REQUIRE(envelope(p,limits,&seq));
-    REQUIRE(undone&&baseline&&seq==p->seq&&!memcmp(limits,p->baseline,sizeof limits));
-    return snapshot(p);
+    REQUIRE(undone&&seq==p->seq&&!memcmp(limits,p->baseline,sizeof limits));
+    return true;
 }
 
-static bool run_case(Probe *p,char group,unsigned id)
+static bool checkpoint(Probe *p)
 {
+    FILE *files[]={p->log,p->regs,p->frames,p->cases};
+    for(unsigned i=0;i<4;i++)if(fflush(files[i])||ferror(files[i]))return false;
+    return true;
+}
+
+static AeCaseResult run_case(void *context,char group,unsigned id)
+{
+    Probe *p=context;
     static const char *scenes[]={"Backlit subject","High contrast","Bright sky","Indoor window"};
-    snprintf(p->stage,sizeof p->stage,"%c%u_seed",group,id);
+    char name[40],last[40];
+    snprintf(name,sizeof name,"%c%u_seed",group,id);
+    strcpy(p->stage,name);
     p->frame=0;
-    if(group=='F') REQUIRE(display(p,scenes[id],0,true));
-    if(group=='B'||group=='C') REQUIRE(display(p,"Uncover lens / steady light",0,true));
+    if(group=='F'&&id%3==0){
+        if(!display(p,scenes[id/3],0,true))return AE_CANCEL;
+    }else if(group=='D'&&!id){
+        if(!display(p,"Fixed light / gray card",0,true))return AE_CANCEL;
+    }else if(!display(p,"Lens clear / steady light",0,false))return AE_CANCEL;
+
     FilmCamera *c=&p->cam;
-    c->runtime_log=p->log;
+    *c=(FilmCamera){.runtime_log=p->log};
     atomic_store(&c->debug_mode,true);
-    OK(film_camera_open(c,FILM_YUYV,FILM_CAMERA_REAR1));
     AePlan plan={0};
-    char name[40];
-    snprintf(name,sizeof name,"%s",p->stage);
-    bool baseline=film_camera_request_15fps(c)==FILM_OK && native(p) &&
-        sample(p,name,32,false) && envelope(p,p->baseline,&p->seq);
-    bool ok=baseline && experiment(p,group,id,&plan);
-    fprintf(p->log,"case=%c%u last=%s frame=%u success=%d\n",group,id,p->stage,p->frame,ok);
+    bool opened=film_camera_open(c,FILM_YUYV,FILM_CAMERA_REAR1)==FILM_OK;
+    bool baseline=opened&&film_camera_request_15fps(c)==FILM_OK&&native(p)&&
+        sample(p,name,32,false)&&envelope(p,p->baseline,&p->seq);
+    if(baseline){
+        snprintf(p->stage,sizeof p->stage,"%c%u_setup",group,id);
+        p->frame=0;
+    }
+    bool ok=baseline&&experiment(p,group,id,&plan);
+    strcpy(last,p->stage);
+    unsigned frame=p->frame;
+    fprintf(p->log,"case=%c%u last=%s frame=%u success=%d rc=%08lx\n",
+            group,id,last,frame,ok,(unsigned long)c->last_result);
     snprintf(p->stage,sizeof p->stage,"%c%u_restore",group,id);
     p->frame=0;
-    bool restored=recover(p,&plan,baseline);
+    // Preflight only uses native setup and reads. No experiment can run before
+    // its baseline is complete. Close the camera and check DMA in either case.
+    bool restored=baseline&&recover(p,&plan);
+    if(restored&&!snapshot(p)){
+        if(ok){strcpy(last,p->stage);frame=p->frame;}
+        ok=false;
+    }
     if(ok&&restored){
         snprintf(name,sizeof name,"%c%u_release",group,id);
-        ok=display(p,"Uncover lens",0,false)&&sample(p,name,40,false);
+        unsigned n=(group=='B'||group=='C')?40:8;
+        ok=display(p,"Uncover lens",0,false)&&sample(p,name,n,false);
         uint16_t limits[6],seq;
         if(ok)restored=envelope(p,limits,&seq)&&seq==p->seq&&!memcmp(limits,p->baseline,sizeof limits);
-        else restored=recover(p,&plan,baseline);
+        else {
+            strcpy(last,p->stage);
+            frame=p->frame;
+            restored=recover(p,&plan);
+        }
     }
     film_register_close(&p->reg);
     film_camera_close(c);
-    p->unsafe=!restored||!c->dma_safe;
-    fprintf(p->log,"case=%c%u restore_verified=%d\n",group,id,!p->unsafe);
-    REQUIRE(!fflush(p->log)&&!fflush(p->regs)&&!fflush(p->frames));
-    return ok&&!p->unsafe;
+    p->unsafe=(baseline&&!restored)||!c->dma_safe;
+    const char *status=p->unsafe?"unsafe":p->cancelled?"cancelled":ok?"pass":"fail";
+    fprintf(p->log,"case=%c%u restore_verified=%d\n",group,id,restored&&!p->unsafe);
+    fprintf(p->cases,"%c%u,%s,%s,%u,%s\n",group,id,status,last,frame,
+            p->unsafe?"unverified":baseline?"verified":"preflight_closed");
+    bool saved=checkpoint(p);
+    if(p->unsafe)return AE_HARDWARE_STOP;
+    if(!saved)return AE_IO_STOP;
+    if(p->cancelled)return AE_CANCEL;
+    return ok?AE_PASS:AE_FAIL;
 }
 
 static FILE *output(Probe *p,const char *file)
@@ -330,7 +369,8 @@ AeResult film_ae_run(char group,AeScreen screen,char result[80])
 {
     Probe state={.screen=screen},*p=&state;
     strcpy(result,"SD error / no run");
-    if(!film_runtime_source_valid("film-ae-probe/v1")||!group||!strchr("*ABCDF",group))return false;
+    if(!film_runtime_source_valid("film-ae-probe/v2")||!group||
+       (group!='*'&&!strchr(film_ae_groups,group)))return AE_INCOMPLETE;
     if(mkdir("sdmc:/3ds/Film3DS/debug",0777)&&errno!=EEXIST)return false;
     if(mkdir(ROOT_AE,0777)&&errno!=EEXIST)return false;
     snprintf(p->dir,sizeof p->dir,ROOT_AE "/%llu_%c",(unsigned long long)osGetTime(),group=='*'?'X':group);
@@ -338,32 +378,32 @@ AeResult film_ae_run(char group,AeScreen screen,char result[80])
     p->log=output(p,"operations.log");
     p->regs=output(p,"registers.csv");
     p->frames=output(p,"frames.csv");
-    bool ok=p->log&&p->regs&&p->frames;
+    p->cases=output(p,"cases.csv");
+    AeRun run={0};
+    bool ok=p->log&&p->regs&&p->frames&&p->cases;
     if(ok){
         setvbuf(p->regs,NULL,_IOFBF,65536);
         setvbuf(p->frames,NULL,_IOFBF,65536);
         fputs("stage,frame,ms,op,bus,address,value,status,rc\n",p->regs);
         fputs("stage,frame,ms,tick,vsync,vsync_rc,arm_us,wait_us,dma_us,ae,awb,seq,idx,vg,dg,lines,coarse,gr,r,b,gb,isp0,isp1,isp2,isp3,width,height,y,center,tl,tr,bl,br,clip,dark,hist\n",p->frames);
-        for(const char *g="ABCDF";ok&&*g;g++){
-            if(group!='*'&&group!=*g)continue;
-            unsigned count=*g=='B'?6:*g=='C'?8:*g=='F'?4:1;
-            snprintf(p->stage,sizeof p->stage,"Batch %c",*g);
-            if(*g=='A'||*g=='D')ok=display(p,*g=='D'?"Fixed light / gray card":"Steady scene / lens clear",0,true);
-            for(unsigned i=0;ok&&i<count;i++)ok=run_case(p,*g,i);
-        }
+        fputs("case,status,last_stage,frame,recovery\n",p->cases);
+        ok=checkpoint(p);
+        if(ok)run=ae_suite(group,run_case,p);
+        if(run.stop!=AE_PASS)ok=false;
     }
-    FILE *files[]={p->log,p->regs,p->frames};
-    for(unsigned i=0;i<3;i++)if(files[i]){
+    FILE *files[]={p->log,p->regs,p->frames,p->cases};
+    for(unsigned i=0;i<4;i++)if(files[i]){
         if(ferror(files[i]))ok=false;
         if(fclose(files[i]))ok=false;
     }
     FILE *summary=output(p,"summary.json");
     if(summary){
-        int n=fprintf(summary,"{\"source\":\"film-ae-probe/v1\",\"group\":\"%c\",\"complete\":%s,\"frames\":%u,\"cancelled\":%s,\"restore_unverified\":%s,\"last\":\"%s\"}\n",
-            group,ok?"true":"false",p->total,p->cancelled?"true":"false",p->unsafe?"true":"false",p->stage);
+        int n=fprintf(summary,"{\"source\":\"film-ae-probe/v2\",\"group\":\"%c\",\"complete\":%s,\"passed\":%u,\"failed\":%u,\"frames\":%u,\"cancelled\":%s,\"restore_unverified\":%s,\"last\":\"%s\"}\n",
+            group,ok?"true":"false",run.passed,run.failed,p->total,p->cancelled?"true":"false",p->unsafe?"true":"false",p->stage);
         if(fclose(summary)||n<0)ok=false;
     }else ok=false;
-    snprintf(result,80,"%s  %.24s",p->unsafe?"Restore unverified / exit":ok?"Saved":p->cancelled?"Stopped":"Failed",p->dir+strlen(ROOT_AE)+1);
+    snprintf(result,80,"%s   %u OK   %u failed",p->unsafe?"Unsafe":ok?"Done":p->cancelled?"Stopped":"SD error",
+             run.passed,run.failed);
     return p->unsafe?AE_UNSAFE:ok?AE_DONE:AE_INCOMPLETE;
 }
 #endif

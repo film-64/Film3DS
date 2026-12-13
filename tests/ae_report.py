@@ -56,3 +56,12 @@ with tempfile.TemporaryDirectory() as directory:
     assert result['stages']['B1_vary']['first_driver_reenable'] is None
     assert result['stages']['B2_fixed']['first_driver_reenable']==1
     assert result['stages']['B5_fixed']['first_camu_mismatch']==1
+    summary.update(source='film-ae-probe/v2',passed=5,failed=1)
+    (root/'summary.json').write_text(json.dumps(summary))
+    rows=['case,status,last_stage,frame,recovery','B0,fail,B0_fixed,7,verified']
+    rows.extend(f'B{i},pass,B{i}_vary,128,verified' for i in range(1,6))
+    (root/'cases.csv').write_text('\n'.join(rows)+'\n')
+    result=report(root)
+    assert result['evidence_errors']==['B0 fail at B0_fixed frame 7']
+    assert result['cases'][-1]['case']=='B5' and 'B5_vary' in result['stages']
+    assert len([k for k in expected('*',2) if k.endswith('_seed')])==53

@@ -47,26 +47,34 @@ def describe(rows):
                 y_span=max(float(r['y']) for r in rows)-min(float(r['y']) for r in rows))
 
 
-def expected(group):
+def expected(group, version=1):
     if group == '*':
-        return {k:v for g in 'ABCDF' for k,v in expected(g).items()}
+        return {k:v for g in 'ABCDF' for k,v in expected(g,version).items()}
     counts = dict(A=1,B=6,C=8,D=1,F=4)
+    if version==2:
+        counts.update(A=20,D=7,F=12)
     out = {}
     for i in range(counts[group]):
         name=f'{group}{i}'
         out[name+'_seed']=32
-        out[name+'_release']=40
+        out[name+'_release']=40 if version==1 or group in 'BC' else 8
         if group in 'BC':
             out[name+'_fixed']=out[name+'_vary']=128
         elif group=='F':
-            out.update({f'F_scene_{i}_level_{ev}':40 for ev in (0,-1,-2)})
+            scene=i if version==1 else i//3
+            out.update({f'F_scene_{scene}_level_{ev}':40 for ev in (0,-1,-2)})
     if group=='A':
         out.update({f'A_{x}_{y}':16 for x in ('ae','awb') for y in ('on','off')})
         out.update({f'A_level_{ev:+d}':20 for ev in range(-5,6)})
         out.update({f'A_meter_{i}':20 for i in range(4)})
+        if version==2:
+            out['A_raw']=24
         out.update(A_light=128,A_restart=24,A_zoom2=16,A_zoom1=24,A_return=20)
     if group=='D':
-        out['D_init']=24
+        if version==1:
+            out['D_init']=24
+        else:
+            out.update({f'D_init_{ev:+d}':24 for ev in range(-3,4)})
         for ev in range(-3,4):
             out[f'D_step_{ev:+d}']=20
             out[f'D_return_{ev:+d}']=8
@@ -75,10 +83,12 @@ def expected(group):
 
 def report(root):
     meta=json.loads((root/'summary.json').read_text())
-    if meta.get('source')!='film-ae-probe/v1':
+    if meta.get('source') not in ('film-ae-probe/v1','film-ae-probe/v2'):
         raise ValueError('Unknown source')
     if meta.get("group") not in ("*", "A", "B", "C", "D", "F"):
         raise ValueError("Unknown group")
+    version=int(meta['source'][-1])
+    stages_expected=expected(meta['group'],version)
     groups=defaultdict(list)
     errors=[]
     with (root/'frames.csv').open() as f:
@@ -91,6 +101,19 @@ def report(root):
         errors.append('Incomplete or restoration not verified')
     if sum(map(len,groups.values()))!=meta['frames']:
         errors.append('Frame count mismatch')
+    cases=[]
+    if version==2:
+        with (root/'cases.csv').open() as f:
+            cases=list(csv.DictReader(f))
+        planned=[name.removesuffix('_seed') for name in stages_expected if name.endswith('_seed')]
+        if [case['case'] for case in cases]!=planned:
+            errors.append('Missing, duplicated or out-of-order cases')
+        for case in cases:
+            if case['status']!='pass' or case['recovery']!='verified':
+                errors.append(f"{case['case']} {case['status']} at {case['last_stage']} frame {case['frame']}")
+        if (meta['passed']!=sum(c['status']=='pass' for c in cases) or
+                meta['failed']!=sum(c['status'] in ('fail','unsafe') for c in cases)):
+            errors.append('Case totals differ from summary')
     ops=(root/'operations.log').read_text()
     regs=defaultdict(dict)
     with (root/'registers.csv').open() as f:
@@ -108,7 +131,7 @@ def report(root):
             else:
                 errors.append('Unknown operation')
     raw={}
-    for name,n in expected(meta['group']).items():
+    for name,n in stages_expected.items():
         rows=groups.get(name,[])
         if [int(r['frame']) for r in rows]!=list(range(1,n+1)):
             errors.append('Missing or unordered frames '+name)
@@ -120,13 +143,13 @@ def report(root):
         if (not pgm.is_file() or pgm.stat().st_size!=len(header)+w*h or
                 not pgm.read_bytes().startswith(header) or len(regs[name])<43):
             errors.append('Missing preview or snapshot '+name)
-        if name=='A_zoom1' or name.startswith(('D_step_', 'F_scene_')):
+        if name==('A_zoom1' if version==1 else 'A_raw') or name.startswith(('D_step_', 'F_scene_')):
             path=root/(name+'.dng')
             if path.is_file():
                 raw[name]=raw_stats(path)
             else:
                 errors.append('Missing DNG '+name)
-    extra=set(groups)-expected(meta['group']).keys()
+    extra=set(groups)-stages_expected.keys()
     if extra:
         errors.append("Unexpected stages "+str(sorted(extra)))
     stages={name:describe(rows) for name,rows in groups.items()}
@@ -162,7 +185,7 @@ def report(root):
             if base and raw[name]['center']:
                 values['raw_center_ratio_ev']=math.log2(raw[name]['center']/base)
                 values['nominal_ev']=int(name.split('_')[-1])
-    return dict(run=meta,evidence_errors=errors,stages=stages,raw=raw,
+    return dict(run=meta,cases=cases,evidence_errors=errors,stages=stages,raw=raw,
                 native_levels={k:v for k,v in regs.items() if k.startswith('A_level_')})
 
 
