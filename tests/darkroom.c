@@ -267,7 +267,7 @@ static void preview_and_storage(void)
     assert(!room.preview.pixels && files(directory) == 1);
     assert(film_darkroom_preview(&room, &frame, NULL, NULL) == FILM_OK);
     assert(film_darkroom_input(&room, select_key, select_key) == DARKROOM_INPUT_SAVE && room.preview.pixels);
-    assert(film_jpeg_write(expected, &room.preview, room.quality) == FILM_OK);
+    assert(film_jpeg_write_darkroom(expected, &room.preview) == FILM_OK);
     /* Saving needs only the displayed pixels: poison the old render inputs. */
     film_develop_canvas_free(&room.canvas);
     room.recipe.scale=FILM_200;

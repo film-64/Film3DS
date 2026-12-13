@@ -21,12 +21,65 @@ static void bad_pixels(void)
     for(unsigned y=0;y<12;++y)for(unsigned x=0;x<12;++x)raw[y*12+x]=x<6?100:800;
     memcpy(before,raw,sizeof raw);assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
     assert(!memcmp(before,raw,sizeof raw)); /* Coherent edge is not a defect. */
-    for(unsigned i=0;i<144;++i)raw[i]=100;
-    raw[4*12+4]=raw[4*12+6]=900;memcpy(before,raw,sizeof raw);
+    for (unsigned i = 0; i < 144; ++i) before[i] = 96;
+    memcpy(raw, before, sizeof raw);
+    raw[3*12+3] = raw[3*12+5] = raw[5*12+3] = 900; /* Three nearby B sites. */
+    raw[8*12+9] = 0; /* A weak green dropout that used to render magenta. */
+    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    assert(!memcmp(before,raw,sizeof raw));
+
+    for (unsigned y = 0; y < 12; ++y) for (unsigned x = 0; x < 12; ++x)
+        before[y*12+x] = x < 8 ? 54 : 320;
+    memcpy(raw, before, sizeof raw);
+    raw[0*12+3] = raw[2*12+5] = raw[4*12+5] = 0; /* Same-phase chain reaching the border. */
+    raw[6*12+10] = raw[8*12+10] = 0;
+    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    assert(!memcmp(before,raw,sizeof raw));
+
+    for (unsigned y = 0; y < 12; ++y) for (unsigned x = 0; x < 12; ++x)
+        raw[y*12+x] = x < 6 ? 0 : 96; /* Genuine black region and its edge. */
+    memcpy(before, raw, sizeof raw);
+    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    assert(!memcmp(before,raw,sizeof raw));
+
+    for (unsigned i = 0; i < 144; ++i) raw[i] = 96;
+    for (unsigned x = 0; x < 12; ++x) raw[4*12+x] = 900; /* Thin scene detail. */
+    raw[8*12+8] = raw[8*12+9] = raw[9*12+8] = raw[9*12+9] = 800; /* Detail in all phases. */
+    memcpy(before, raw, sizeof raw);
+    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK&&!memcmp(before,raw,sizeof raw));
+
+    /* ROLL0138: both green sites alongside a small highlight must survive cleanup. */
+    static const uint16_t highlight[7][7] = {
+        {103, 87,  92,  78,  88, 80,  97},
+        { 87, 95,  90,  91,  90, 89,  86},
+        { 99, 94, 159, 188, 160, 94, 113},
+        { 91,108, 186, 357, 197, 93,  94},
+        {104, 99, 143, 138, 144, 99, 107},
+        { 90, 90,  94,  92,  84, 78,  93},
+        { 99, 93, 113,  90, 109, 85, 101},
+    };
+    for (unsigned i = 0; i < 144; ++i) raw[i] = 90;
+    for (unsigned y = 0; y < 7; ++y) memcpy(raw + (y+2)*12+2, highlight[y], sizeof highlight[y]);
+    memcpy(before, raw, sizeof raw);
+    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    assert(!memcmp(before,raw,sizeof raw));
+    FilmRaw10View view = {12,12,raw};
+    FilmRawIsp isp = film_raw_isp_default();
+    FilmRawScene scene = {0};
+    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&isp,&scene)==FILM_OK);
+    FilmRgb center = scene.pixels[5*12+5];
+    assert(fabsf(center.b-357.f/1023.f)<1e-6f);
+    assert(center.g >= 138.f/1023.f && center.g <= 197.f/1023.f);
+    film_raw_scene_free(&scene);
+
+    for (unsigned i = 0; i < 144; ++i) raw[i] = 320;
+    raw[4*12+4] = raw[4*12+6] = raw[6*12+4] = raw[6*12+6] = 1023; /* Ambiguous larger cluster. */
+    raw[8*12+9] = 224; /* Regular threshold still applies outside dark flat areas. */
+    memcpy(before, raw, sizeof raw);
     assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK&&!memcmp(before,raw,sizeof raw));
     raw[3]=1024;memcpy(before,raw,sizeof raw);
     assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_CORRUPT&&!memcmp(before,raw,sizeof raw));
-    puts("PASS same-CFA hot/dead correction, immutable rejection, borders, edges and clusters");
+    puts("PASS hot/dead, exact-zero dropouts and small same-CFA cluster correction; black and detail preserved");
 }
 static void layout(void)
 {
@@ -114,9 +167,14 @@ static void grain_and_pair(void)
     for(unsigned y=0;y<crop.height;++y)assert(!memcmp(inset.pixels+(size_t)y*crop.width*3,
         room.composition_view.pixels+((size_t)(crop.y+y)*510+crop.x)*3,(size_t)crop.width*3));
     const char *expected="build/gpu-pair-expected.jpg",*saved="build/gpu-pair-saved.jpg";unlink(expected);unlink(saved);
-    assert(film_jpeg_write(expected,&room.preview,room.quality)==FILM_OK);
+    assert(film_jpeg_write_darkroom(expected,&room.preview)==FILM_OK);
     assert(film_darkroom_finish(&room,true,saved)==FILM_OK&&grain_calls==1);
     FILE *a=fopen(expected,"rb"),*b=fopen(saved,"rb");assert(a&&b);int x,y;
+    do{x=fgetc(a);y=fgetc(b);assert(x==y);}while(x!=EOF);fclose(a);fclose(b);unlink(saved);
+    assert(film_darkroom_render_output("film-darkroom-output-render/v1",&room,&frame,NULL,NULL,&options)==FILM_OK);
+    assert(grain_calls==2&&!room.composition_view.pixels&&!room.canvas.pixels);
+    assert(film_darkroom_finish(&room,true,saved)==FILM_OK&&grain_calls==2);
+    a=fopen(expected,"rb");b=fopen(saved,"rb");assert(a&&b);
     do{x=fgetc(a);y=fgetc(b);assert(x==y);}while(x!=EOF);fclose(a);fclose(b);unlink(expected);unlink(saved);
     film_image_free(&inset);film_frame_free(&frame);
     printf("PASS deterministic 3-scale masks, 254px boundaries, seed/size changes, single grain pass, composition/output and JPEG identity; software affine max error=%u/255\n",maximum);

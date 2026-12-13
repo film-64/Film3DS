@@ -144,7 +144,7 @@ static void render_and_storage(void)
     assert(room.composition_view.width==64 && room.composition_view.height==48);
     /* Geometry is baked at A; SELECT preserves even a cached preview whose
      * original canvas/recipe can no longer be rendered. */
-    assert(film_jpeg_write(expected,&room.preview,room.quality)==FILM_OK);
+    assert(film_jpeg_write_darkroom(expected,&room.preview)==FILM_OK);
     film_develop_canvas_free(&room.canvas);
     memset(frame.source.pixels,255,64*48*3);
     assert(film_darkroom_finish(&room,true,saved)==FILM_OK);

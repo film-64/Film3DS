@@ -70,7 +70,7 @@ FilmStatus film_roll_jpeg_preview(const char *source,const char *directory,unsig
     return s;
 }
 
-FilmStatus film_roll_export_preview(const char *path, FilmImage *out)
+static FilmStatus open_roll_export(const char *path, FilmImage *out, bool thumbnail)
 {
     if (!film_runtime_source_valid("film-roll-export-preview/v1")) return FILM_STATE;
     if (!path || !out || out->pixels) return FILM_INVALID;
@@ -86,12 +86,23 @@ FilmStatus film_roll_export_preview(const char *path, FilmImage *out)
     if (data)
         status = fread(data, 1, bytes, file) == bytes && fgetc(file) == EOF && !ferror(file) ? FILM_OK : FILM_IO;
     if (fclose(file) && status == FILM_OK) status = FILM_IO;
-    if (status == FILM_OK) status = film_native_jpeg_decode_preview(data, bytes, out);
+    if (status == FILM_OK) status = thumbnail ? film_native_jpeg_decode_thumbnail(data, bytes, out) :
+                                               film_native_jpeg_decode_preview(data, bytes, out);
     free(data);
     return status;
 }
+
+FilmStatus film_roll_export_preview(const char *path, FilmImage *out)
+{
+    return open_roll_export(path, out, false);
+}
+
+FilmStatus film_roll_export_thumbnail(const char *path, FilmImage *out)
+{
+    return open_roll_export(path, out, true);
+}
 FilmStatus film_roll_pair_publish_with_crc(const char *source,const FilmFrame *frame,const FilmRawScene *scene,
-    const char *directory,unsigned id,uint32_t source_crc)
+    const char *directory,unsigned id,uint32_t source_crc,FilmRollWriteDetail *detail)
 {
     if(!source||(strcmp(source,"film-roll-pair-publish/v1")&&strcmp(source,"film-roll-decode/v1"))||!film_runtime_source_valid(source))return FILM_STATE;
     if(!frame||!frame->source.pixels||!shape(frame->source.width,frame->source.height,frame->source.format))return FILM_INVALID;
@@ -115,7 +126,7 @@ FilmStatus film_roll_pair_publish_with_crc(const char *source,const FilmFrame *f
         }
     }
     film_raw_scene_free(&decoded);
-    if(s==FILM_OK){publish_stage="JPG encode/write";s=film_jpeg_write(jpeg,&small,70);}
+    if(s==FILM_OK){publish_stage="JPG encode/write";s=film_jpeg_write_roll(jpeg,&small,70,detail);}
     film_image_free(&small);if(s!=FILM_OK)return s;
     publish_stage="JPG readback";uint8_t *data=NULL;size_t bytes=0;
     s=encoded(jpeg,&data,&bytes);if(s!=FILM_OK)return s;
@@ -124,9 +135,10 @@ FilmStatus film_roll_pair_publish_with_crc(const char *source,const FilmFrame *f
     put(b+16,frame->source.width);put(b+20,frame->source.height);put(b+24,source_crc);
     put(b+28,jpeg_crc);put(b+32,320);put(b+36,240);put(b+40,~update(UINT32_MAX,b,40));
     publish_stage="F3I index write";
-    FilmWrite write;s=film_write_begin(&write,index);if(s!=FILM_OK)return s;
+    FilmWrite write;s=film_write_begin_roll(&write,index,detail);if(s!=FILM_OK)return s;
+    errno=0;
     if(fwrite(b,1,sizeof b,write.file)!=sizeof b)s=FILM_IO;
-    s=film_write_end(&write,s);
+    s=film_write_end_roll(&write,s,detail);
     if(s==FILM_OK)publish_stage="complete";
     return s;
 }
@@ -134,7 +146,7 @@ FilmStatus film_roll_pair_publish(const char *source,const FilmFrame *frame,cons
 {
     if(!source||(strcmp(source,"film-roll-pair-publish/v1")&&strcmp(source,"film-roll-decode/v1"))||!film_runtime_source_valid(source))return FILM_STATE;
     if(!frame||!frame->source.pixels||!shape(frame->source.width,frame->source.height,frame->source.format))return FILM_INVALID;
-    return film_roll_pair_publish_with_crc(source,frame,scene,directory,id,film_roll_source_crc(&frame->source));
+    return film_roll_pair_publish_with_crc(source,frame,scene,directory,id,film_roll_source_crc(&frame->source),NULL);
 }
 FilmStatus film_roll_pair_verify(const char *source,const FilmFrame *frame,const FilmRollPair *pair)
 {

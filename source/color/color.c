@@ -75,6 +75,12 @@ static uint32_t lut_crc_byte(uint32_t crc, unsigned byte)
     return (crc >> 4) ^ table[crc & 15];
 }
 
+static bool cube_comment_is(char *line, const char *comment)
+{
+    size_t length = strlen(comment);
+    return !strncmp(line, comment, length) && !*skip_space(line + length);
+}
+
 FilmStatus film_lut_load(FILE *file, FilmLut *out, unsigned *error_line)
 {
     if (error_line) *error_line = 0;
@@ -85,6 +91,8 @@ FilmStatus film_lut_load(FILE *file, FilmLut *out, unsigned *error_line)
     size_t count = 0, expected = 0;
     bool have_title = false, have_min = false, have_max = false, have_range = false;
     bool have_input_transfer=false,have_output_transfer=false;
+    bool fujifilm = false, fujifilm_log = false, fujifilm_gamut = false;
+    const char log_header[] = "#Gamma:F-Log2C to ";
     FilmStatus status = FILM_CORRUPT;
     char buffer[1024];
     for (;;) {
@@ -103,8 +111,15 @@ FilmStatus film_lut_load(FILE *file, FilmLut *out, unsigned *error_line)
         char *line = skip_space(buffer);
         if (!count && !strcmp(line, "# FILM3DS_TRILINEAR")) lut.trilinear = true;
         if (!count && !strcmp(line, "# FILM3DS_SHAPER_DARK_1_5")) lut.shadow_shaper = true;
-        /* An ordinary .cube file contains no reliable color-space metadata.
-         * Apply explicit Film3DS metadata only when BOTH tags are present. */
+        if (!count) {
+            if (cube_comment_is(line, "#FUJIFILM Corporation")) fujifilm = true;
+            if (!strncmp(line, "#Gamma:", sizeof "#Gamma:" - 1))
+                fujifilm_log = !strncmp(line, log_header, sizeof log_header - 1) &&
+                               *skip_space(line + sizeof log_header - 1);
+            if (!strncmp(line, "#Gamut:", sizeof "#Gamut:" - 1))
+                fujifilm_gamut = cube_comment_is(line, "#Gamut:F-GamutC to ITU-R BT.709");
+        }
+        /* Film3DS tags must form a pair and take precedence over vendor comments. */
         const char *input_key="# FILM3DS_INPUT ";
         const char *output_key="# FILM3DS_OUTPUT ";
         if (!strncmp(line,input_key,strlen(input_key))) {
@@ -174,7 +189,12 @@ FilmStatus film_lut_load(FILE *file, FilmLut *out, unsigned *error_line)
     }
     if (ferror(file)) { status = FILM_IO; goto fail; }
     if (have_input_transfer!=have_output_transfer)goto fail;
-    lut.has_transfer=have_input_transfer;
+    lut.vendor_transfer = !have_input_transfer && fujifilm && fujifilm_log && fujifilm_gamut;
+    if (lut.vendor_transfer) {
+        lut.input = FILM_FLOG2C;
+        lut.output = FILM_REC709;
+    }
+    lut.has_transfer = have_input_transfer || lut.vendor_transfer;
     if (!expected || count != expected || lut.min.r >= lut.max.r ||
         lut.min.g >= lut.max.g || lut.min.b >= lut.max.b ||
         !isfinite(lut.max.r - lut.min.r) || !isfinite(lut.max.g - lut.min.g) ||

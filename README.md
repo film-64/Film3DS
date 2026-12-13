@@ -44,7 +44,9 @@ SELECT+R 保存灰阶诊断配对。出现 RAW 准备读取失败时，SELECT+L 
 
 ## 从源图重新洗印
 
-暗房上下选择参数，左右调整；WB shift 的网格只改数值，按 A 才预览。完整原图与构图框保留，B＋方向键移动框，构图比例改变框大小。A 同时准备最终裁切的保存快取，SELECT 只编码保存该快取；改变构图后再按 A。RAW 原件为 `rolls/ROLLnnnn.DNG`，原件不会被构图或 LUT 改写；旧 F3S 仍可读取。
+暗房上下选择参数，左右调整。WB shift 网格只改待确认的数值，A 应用并预览，X 取消。`Shot (approx)` 在按 A 预览时读取并拟合拍摄参考。预览保留完整构图，B＋方向键移动框。改变构图后再按 A，SELECT 保存当前预览的裁切。若当前是 RAW 快速预览，SELECT 会按原分辨率生成同一裁切，再编码 JPEG。原件为 `rolls/ROLLnnnn.DNG`，旧 F3S 仍可读取。
+
+RAW 解码先修正孤立及小簇坏点，再按边缘方向重建色彩，减少高反差边缘的假色。用旧版解码过的照片，在 ROLL 按 SELECT 可基于原始 DNG 重建预览和场景快取。
 
 暗房颗粒档位使用本机 DxO Silver Efex Pro 3 的三款参考输出。细为 Ilford PAN F Plus 50，中为 Ilford Pan 400，粗为 Ilford Delta 3200 Pro。使用 `python3 tools/measure_grain.py --chart chart.tif` 生成九级灰阶，逐个选择胶卷类型并保存无损 TIFF，然后运行 `python3 tools/measure_grain.py rendered.tif --out measurements.json --profile stock.f3g`。Film3DS 在放大后、裁切和 JPEG 编码前，根据画面亮度查表调节颗粒 RMS 和相邻像素相关性。ROMFS 中保存的是输出统计拟合。
 

@@ -40,6 +40,23 @@ static void grid(void)
     puts("PASS 10-column grid, 3-row scrolling, empty/partial rows, touch gaps, 9999-file bounds and A opens darkroom");
 }
 
+static void export_grid(void)
+{
+    const size_t count = 10024;
+    size_t selection = 10019;
+    assert(film_roll_grid_move(selection, count, 1, 0) == 10020);
+    assert(film_roll_grid_move(selection, count, 0, 1) == count-1);
+    assert(film_roll_grid_move(count-1, count, -1, 0) == count-2);
+    assert(film_roll_grid_first(9990, count-1, count) == 10000);
+    assert(film_roll_grid_touch(10000, count, FILM_ROLL_GRID_X+3*FILM_ROLL_CELL,
+                                FILM_ROLL_GRID_Y+2*FILM_ROLL_CELL, &selection));
+    assert(selection == count-1);
+    assert(!film_roll_grid_touch(10000, count, FILM_ROLL_GRID_X+4*FILM_ROLL_CELL,
+                                 FILM_ROLL_GRID_Y+2*FILM_ROLL_CELL, &selection));
+    assert(!film_roll_grid_touch(0, 0, FILM_ROLL_GRID_X, FILM_ROLL_GRID_Y, &selection));
+    puts("PASS export grid uses RAW movement, visible rows and touch bounds beyond RAW IDs");
+}
+
 static void create(const char *directory,unsigned id)
 {
     char path[512];snprintf(path,sizeof path,"%s/ROLL%04u.F3S",directory,id);
@@ -164,5 +181,5 @@ int main(void)
 {
     assert(film_runtime_source_valid("film-roll-preview/v1") && film_runtime_source_valid("film-roll-delete/v1"));
     assert(!film_runtime_source_valid("film-roll-delete/unknown") && !film_runtime_source_valid("scheduler_decision:admitted"));
-    grid();deletion();decode_selection();export_deletion_smoke();return 0;
+    grid();export_grid();deletion();decode_selection();export_deletion_smoke();return 0;
 }

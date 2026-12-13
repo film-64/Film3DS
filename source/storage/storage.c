@@ -117,6 +117,32 @@ FilmStatus film_write_end(FilmWrite *write, FilmStatus status)
     return status;
 }
 
+FilmStatus film_write_begin_roll(FilmWrite *write, const char *path, FilmRollWriteDetail *detail)
+{
+    errno = 0;
+    FILE *file = fopen(path, "wb");
+    if (!file) {
+        if (detail) *detail = (FilmRollWriteDetail){"open", errno};
+        return FILM_IO;
+    }
+    *write = (FilmWrite){.file = file, .destination = path};
+    return FILM_OK;
+}
+
+FilmStatus film_write_end_roll(FilmWrite *write, FilmStatus status, FilmRollWriteDetail *detail)
+{
+    FilmRollWriteDetail failure = {"write", status == FILM_IO ? errno : 0};
+    if (fclose(write->file) != 0 && status == FILM_OK) {
+        status = FILM_IO;
+        failure = (FilmRollWriteDetail){"close", errno};
+    }
+    if (status != FILM_OK) {
+        if (detail) *detail = failure;
+        errno = failure.system_error;
+    }
+    return status;
+}
+
 static FilmStatus write_end_new(FilmWrite *write, FilmStatus status, FilmPresetWriteDetail *detail)
 {
     if (fclose(write->file) != 0 && status == FILM_OK) {

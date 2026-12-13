@@ -94,7 +94,30 @@ static void loading(void)
     expect_failure(path,FILM_CORRUPT);
     metadata(sidecar,annotated,"SRGB","SRGB","preserve","");
     assert(film_lut_load_path(path,&lut,NULL)==FILM_OK); film_lut_free(&lut);
-    assert(!unlink(sidecar) && !unlink(path) && !rmdir(dir));
+    assert(!unlink(sidecar));
+    char vendor[512];
+    const char *header = "#FUJIFILM Corporation\r\n#Gamma:F-Log2C to CLASSIC CHROME\r\n"
+                         "#Gamut:F-GamutC to ITU-R BT.709\r\n";
+    snprintf(vendor, sizeof vendor, "%s%s", header, cube);
+    write_file(path, vendor);
+    assert(film_lut_load_path(path, &lut, NULL) == FILM_OK);
+    assert(lut.has_transfer && lut.vendor_transfer && lut.input == FILM_FLOG2C && lut.output == FILM_REC709);
+    film_lut_free(&lut);
+    metadata(sidecar, vendor, "SRGB", "SRGB", "preserve", "");
+    assert(film_lut_load_path(path, &lut, NULL) == FILM_OK);
+    assert(lut.has_adapter && !lut.vendor_transfer && lut.input == FILM_SRGB && lut.output == FILM_SRGB);
+    film_lut_free(&lut);
+    assert(!unlink(sidecar));
+    snprintf(vendor, sizeof vendor, "#Gamma:F-Log2C to CLASSIC CHROME\n%s", cube);
+    write_file(path, vendor);
+    assert(film_lut_load_path(path, &lut, NULL) == FILM_OK && !lut.has_transfer);
+    film_lut_free(&lut);
+    snprintf(vendor, sizeof vendor, "# FILM3DS_INPUT SRGB\n# FILM3DS_OUTPUT LINEAR_SRGB\n%s%s", header, cube);
+    write_file(path, vendor);
+    assert(film_lut_load_path(path, &lut, NULL) == FILM_OK);
+    assert(lut.has_transfer && !lut.vendor_transfer && lut.input == FILM_SRGB && lut.output == FILM_LINEAR_SRGB);
+    film_lut_free(&lut);
+    assert(!unlink(path) && !rmdir(dir));
     puts("PASS exact CUBE binding, CRLF/no final newline, absent/conflicting/stale/corrupt metadata and unchanged failure output");
 }
 

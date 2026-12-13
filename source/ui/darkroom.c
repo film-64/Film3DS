@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <math.h>
+#include <string.h>
 #include <sys/stat.h>
 
 const char *film_darkroom_label(FilmDarkroomRow row)
@@ -93,7 +94,6 @@ void film_darkroom_discard(FilmDarkroom *room)
     film_image_free(&room->preview);
     film_image_free(&room->composition_view);
     film_develop_canvas_free(&room->canvas);
-    room->quality = 0;
 }
 
 bool film_darkroom_geometry_row(FilmDarkroomRow row)
@@ -104,7 +104,7 @@ bool film_darkroom_geometry_row(FilmDarkroomRow row)
 void film_darkroom_update_geometry(FilmDarkroom *room, const FilmRecipe *r)
 {
     /* Geometry edits move the frame on the full original view. They never
-     * render or allow an outdated final crop to be saved. A rebuilds it. */
+     * render or allow an outdated final crop to be saved. A or SELECT rebuilds it. */
     if(room->recipe.aspect!=r->aspect || room->recipe.scale!=r->scale || room->recipe.filter!=r->filter ||
        room->recipe.crop_percent!=r->crop_percent || room->recipe.crop_x!=r->crop_x ||
        room->recipe.crop_y!=r->crop_y || room->recipe.crop_positioned!=r->crop_positioned)
@@ -135,7 +135,6 @@ static FilmStatus render_preview(FilmDarkroom *room,const FilmRecipe *recipe,
         status=film_develop_canvas_render_pair(&room->canvas,recipe,options,&room->composition_view,&room->preview);}
     if (status == FILM_OK) {
         room->failure_phase=NULL;
-        room->quality = recipe->jpeg_quality;
         room->recipe=*recipe;
         room->options=options?*options:(FilmDevelopOptions){0};
         room->options.camera_color=NULL;
@@ -171,6 +170,27 @@ FilmStatus film_darkroom_scene_preview(FilmDarkroom *room,const FilmRawScene *sc
     return render_preview(room,recipe,options,s);
 }
 
+FilmStatus film_darkroom_render_output(const char *source, FilmDarkroom *room, const FilmFrame *frame,
+                                      const FilmRawScene *scene, const FilmLut *lut, const FilmDevelopOptions *options)
+{
+    if (!source || strcmp(source, "film-darkroom-output-render/v1") || !film_runtime_source_valid(source))
+        return FILM_STATE;
+    if (!room || !frame) return FILM_INVALID;
+    film_darkroom_discard(room);
+    if (scene && options && options->raw_isp) return FILM_STATE;
+    FilmDevelopCanvas canvas = {0};
+    room->failure_phase = "color";
+    FilmStatus status = scene ? film_raw_scene_grade("film-raw-scene-grade/v1",scene,&frame->recipe,lut,options,&canvas) :
+                                film_develop_canvas(frame,lut,options,&canvas);
+    if (status == FILM_OK) {
+        room->failure_phase = "render";
+        status = film_develop_canvas_render(&canvas,&frame->recipe,options,false,&room->preview);
+    }
+    film_develop_canvas_free(&canvas);
+    if (status == FILM_OK) room->failure_phase = NULL;
+    return status;
+}
+
 FilmStatus film_darkroom_finish(FilmDarkroom *room, bool select_only, const char *path)
 {
     if (!room || !room->preview.pixels) return FILM_STATE;
@@ -182,7 +202,7 @@ FilmStatus film_darkroom_finish(FilmDarkroom *room, bool select_only, const char
         else if (stat(path, &existing) == 0) status = FILM_STATE;
         else if (errno != ENOENT) status = FILM_IO;
         else {
-            status=film_jpeg_write_new(path,&room->preview,room->quality);
+            status=film_jpeg_write_darkroom(path,&room->preview);
         }
     }
     film_darkroom_discard(room);

@@ -116,7 +116,10 @@ static void denoise(void)
     for(unsigned i=0;i<25;++i){float a=.2126f*before[i].r+.7152f*before[i].g+.0722f*before[i].b;
         float b=.2126f*rgb[i].r+.7152f*rgb[i].g+.0722f*rgb[i].b;assert(fabsf(a-b)<1e-6f);}
     FilmFrame f={.recipe=film_default_recipe()};assert(film_image_alloc(&f.source,16,12,FILM_RAW10_RGGB)==FILM_OK);
-    for(unsigned i=0;i<192;++i){f.source.pixels[2*i]=50;f.source.pixels[2*i+1]=0;}f.source.pixels[2*68]=250;f.source.pixels[2*70]=250;
+    for(unsigned i=0;i<192;++i){f.source.pixels[2*i]=50;f.source.pixels[2*i+1]=0;}
+    /* A continuous red detail survives RAW defect correction and exercises
+     * the separate post-demosaic chroma filter. */
+    for (unsigned x = 0; x < 16; x += 2) f.source.pixels[2*(4*16+x)] = 250;
     uint8_t raw[384];memcpy(raw,f.source.pixels,sizeof raw);
     FilmRawPrepared base={0},zero={0},clean={0};FilmDevelopOptions options={0};
     assert(film_raw_frame_prepare(&f,NULL,&base)==FILM_OK);

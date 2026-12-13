@@ -38,7 +38,6 @@ typedef struct {
     FilmDarkroomRow row;
     unsigned first_row;
     FilmImage preview, composition_view;
-    unsigned quality;
     FilmDevelopCanvas canvas;
     FilmRecipe recipe;
     FilmDevelopOptions options;
@@ -56,12 +55,16 @@ bool film_darkroom_adjust(FilmRecipe *recipe, FilmDarkroomRow row, int direction
 bool film_darkroom_geometry_row(FilmDarkroomRow row);
 void film_darkroom_update_geometry(FilmDarkroom *room, const FilmRecipe *recipe);
 FilmStatus film_darkroom_pan(FilmRecipe *recipe, unsigned w, unsigned h, int dx, int dy, bool circle);
-/* A preview owns final output pixels plus a full-frame composition view.
- * It never writes a file or calls a camera. SELECT only JPEG-encodes these pixels. */
+/* A preview owns output pixels plus a full-frame composition view. It never
+ * writes a file or calls a camera. A fast RAW preview needs a full-size output
+ * render before JPEG encoding. */
 FilmStatus film_darkroom_preview(FilmDarkroom *room, const FilmFrame *frame,
                                  const FilmLut *lut, const FilmDevelopOptions *options);
 FilmStatus film_darkroom_scene_preview(FilmDarkroom *,const FilmRawScene *,const FilmRecipe *,
                                       const FilmLut *,const FilmDevelopOptions *);
+/* Build only the full-quality output crop for the caller to encode. */
+FilmStatus film_darkroom_render_output(const char *, FilmDarkroom *, const FilmFrame *,
+                                      const FilmRawScene *, const FilmLut *, const FilmDevelopOptions *);
 void film_darkroom_discard(FilmDarkroom *room);
 /* Non-SELECT input releases the preview and continues normal key dispatch. */
 FilmDarkroomInput film_darkroom_input(FilmDarkroom *room, uint32_t keys, uint32_t select_key);

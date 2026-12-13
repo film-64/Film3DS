@@ -66,8 +66,9 @@ static FilmStatus apply_adapter(FILE *file, FilmLut *lut)
     int ch;
     while ((ch=fgetc(file))!=EOF) if (!isspace((unsigned char)ch)) return FILM_CORRUPT;
     if (ferror(file)) return FILM_IO;
-    if (lut->has_transfer && (lut->input!=input || lut->output!=output)) return FILM_CORRUPT;
+    if (lut->has_transfer && !lut->vendor_transfer && (lut->input!=input || lut->output!=output)) return FILM_CORRUPT;
     lut->input=input; lut->output=output; lut->has_transfer=true;
+    lut->vendor_transfer=false;
     lut->has_adapter=true; lut->bypass_raw_shoulder=bypass;
     lut->has_output_intent=version2; lut->scene_output=scene; lut->map_output_peak=map;
     return FILM_OK;

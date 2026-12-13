@@ -103,7 +103,7 @@ FilmStatus film_native_jpeg_decode(const char *source, const uint8_t *data, size
     return decode_jpeg(source, data, bytes, member, pixels, stride, capacity, width, height, 1);
 }
 
-FilmStatus film_native_jpeg_decode_preview(const uint8_t *data, size_t bytes, FilmImage *out)
+static FilmStatus decode_preview(const uint8_t *data, size_t bytes, unsigned long_side, FilmImage *out)
 {
     if (!film_runtime_source_valid("film-roll-export-preview/v1")) return FILM_STATE;
     if (!out || out->pixels) return FILM_INVALID;
@@ -113,7 +113,7 @@ FilmStatus film_native_jpeg_decode_preview(const uint8_t *data, size_t bytes, Fi
     if (media.count != 1) return FILM_UNSUPPORTED;
     const FilmNativeJpeg image = media.images[0];
     unsigned scale = 1;
-    while ((image.width > 640 * scale || image.height > 640 * scale) && scale < 8) scale *= 2;
+    while ((image.width > long_side * scale || image.height > long_side * scale) && scale < 8) scale *= 2;
     unsigned width = (image.width + scale - 1) / scale, height = (image.height + scale - 1) / scale;
     size_t capacity = (size_t)width * height * 3;
     uint8_t *pixels = malloc(capacity);
@@ -123,4 +123,14 @@ FilmStatus film_native_jpeg_decode_preview(const uint8_t *data, size_t bytes, Fi
     if (status == FILM_OK) *out = (FilmImage){width, height, FILM_RGB24, pixels};
     else free(pixels);
     return status;
+}
+
+FilmStatus film_native_jpeg_decode_preview(const uint8_t *data, size_t bytes, FilmImage *out)
+{
+    return decode_preview(data, bytes, 640, out);
+}
+
+FilmStatus film_native_jpeg_decode_thumbnail(const uint8_t *data, size_t bytes, FilmImage *out)
+{
+    return decode_preview(data, bytes, FILM_ROLL_EXPORT_THUMB_LONG_SIDE, out);
 }

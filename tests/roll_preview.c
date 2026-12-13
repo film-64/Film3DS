@@ -13,6 +13,82 @@ static unsigned notified;
 static bool note(unsigned i,unsigned total,unsigned id){assert(i&&total&&id);++notified;return true;}
 static bool cancel(unsigned i,unsigned total,unsigned id){(void)i;(void)total;(void)id;return false;}
 
+static void write_legacy_cache_header(FILE *file, uint8_t version)
+{
+    uint8_t header[64];
+    assert(fread(header, 1, sizeof header, file) == sizeof header);
+    header[4] = version;
+    header[5] = header[6] = header[7] = 0;
+    uint32_t crc = UINT32_MAX;
+    for (unsigned i = 0; i < 60; ++i) {
+        crc ^= header[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1) ? UINT32_C(0xedb88320) : 0);
+    }
+    for (unsigned i = 0; i < 4; ++i) header[60+i] = (uint8_t)(~crc >> (8*i));
+    assert(fseek(file, 0, SEEK_SET) == 0);
+    assert(fwrite(header, 1, sizeof header, file) == sizeof header);
+}
+
+static void raw_cluster_decode(void)
+{
+    char directory[] = "build/roll-defects.XXXXXX";
+    assert(mkdtemp(directory));
+    char original[128], jpeg[128], index[128], cache[128];
+    assert(film_roll_original_path(original,sizeof original,directory,1)==FILM_OK);
+    snprintf(jpeg,sizeof jpeg,"%s/ROLL0001.JPG",directory);
+    snprintf(index,sizeof index,"%s/ROLL0001.F3I",directory);
+    snprintf(cache,sizeof cache,"%s/ROLL0001.F3C",directory);
+
+    FilmFrame frame = {.recipe = film_default_recipe()};
+    assert(film_image_alloc(&frame.source,16,12,FILM_RAW10_RGGB)==FILM_OK);
+    for (unsigned i = 0; i < 16*12; ++i) {
+        frame.source.pixels[2*i] = 13;
+        frame.source.pixels[2*i+1] = 2;
+    }
+    frame.source.pixels[2*(3*16+3)] = frame.source.pixels[2*(3*16+5)] = 225;
+    const unsigned dropouts[] = {7, 6*16+8, 8*16+8, 8*16+11};
+    for (unsigned i = 0; i < sizeof dropouts / sizeof *dropouts; ++i) {
+        frame.source.pixels[2*dropouts[i]] = 0;
+        frame.source.pixels[2*dropouts[i]+1] = 0;
+    }
+    FilmRollSaveResult save;
+    assert(film_roll_capture_save("film-roll-capture-save/v1",&frame,original,directory,1,&save)==FILM_OK);
+    assert(film_roll_decode("film-roll-decode/v1",directory,directory,1,NULL,NULL)==FILM_OK);
+    FilmRawScene scene = {0};
+    for (uint8_t version = 2; version <= 5; ++version) {
+        FILE *file = fopen(cache,"r+b");
+        assert(file);
+        write_legacy_cache_header(file,version);
+        assert(fclose(file)==0);
+        assert(film_roll_decode_load("film-roll-decode-load/v1",directory,directory,1,&scene)==FILM_CORRUPT);
+        assert(!scene.pixels);
+    }
+    const char *outputs[] = {cache, jpeg, index};
+    struct stat existing[3];
+    for (unsigned i = 0; i < 3; ++i) assert(stat(outputs[i], &existing[i]) == 0);
+    assert(film_roll_decode("film-roll-decode/v1",directory,directory,1,NULL,NULL)==FILM_OK);
+    for (unsigned i = 0; i < 3; ++i) {
+        struct stat rewritten;
+        assert(stat(outputs[i], &rewritten) == 0 && rewritten.st_ino == existing[i].st_ino);
+    }
+    assert(film_roll_decode_load("film-roll-decode-load/v1",directory,directory,1,&scene)==FILM_OK);
+    float neutral = 54.f / 1023.f;
+    for (unsigned i = 0; i < 16*12; ++i) {
+        FilmRgb p = scene.pixels[i];
+        assert(fabsf(p.r-neutral)<1e-7f && fabsf(p.g-neutral)<1e-7f && fabsf(p.b-neutral)<1e-7f);
+    }
+    FilmFrame saved = {0};
+    assert(film_frame_read(original,&saved)==FILM_OK);
+    assert(saved.source.format==FILM_RAW10_RGGB && saved.source.width==16 && saved.source.height==12);
+    assert(!memcmp(frame.source.pixels,saved.source.pixels,16*12*2));
+    film_frame_free(&saved);
+    film_raw_scene_free(&scene);
+    film_frame_free(&frame);
+    assert(unlink(original)==0 && unlink(jpeg)==0 && unlink(index)==0 && unlink(cache)==0 && rmdir(directory)==0);
+    puts("PASS DNG cluster and zero dropout repair, legacy cache rejection, same-file overwrite and exact original");
+}
+
 static void preview(void)
 {
     char directory[]="build/roll-pair.XXXXXX";int fd=mkstemp(directory);assert(fd>=0);close(fd);unlink(directory);assert(mkdir(directory,0700)==0);
@@ -52,6 +128,12 @@ static void preview(void)
     assert(cached.preview.width==fresh.preview.width&&cached.preview.height==fresh.preview.height);
     assert(!memcmp(cached.preview.pixels,fresh.preview.pixels,film_image_bytes(fresh.preview.width,fresh.preview.height,FILM_RGB24)));
     assert(!memcmp(cached.composition_view.pixels,fresh.composition_view.pixels,576));
+    assert(film_darkroom_render_output("scheduler_decision:admitted",&fresh,&raw,&scene,NULL,&options)==FILM_STATE);
+    assert(fresh.preview.pixels&&fresh.composition_view.pixels);
+    assert(film_darkroom_render_output("film-darkroom-output-render/v1",&fresh,&raw,&scene,NULL,&options)==FILM_OK);
+    assert(!fresh.canvas.pixels&&!fresh.composition_view.pixels);
+    assert(cached.preview.width==fresh.preview.width&&cached.preview.height==fresh.preview.height);
+    assert(!memcmp(cached.preview.pixels,fresh.preview.pixels,film_image_bytes(fresh.preview.width,fresh.preview.height,FILM_RGB24)));
     FilmRawIsp calibration=film_raw_isp_default();options.raw_isp=&calibration;
     assert(film_darkroom_scene_preview(&cached,&scene,&raw.recipe,NULL,&options)==FILM_STATE);
     film_darkroom_discard(&cached);film_darkroom_discard(&fresh);
@@ -163,4 +245,4 @@ static void yuyv_grain(void)
     film_grain_texture_free(&texture);film_frame_free(&frame);
     printf("PASS YUYV actual darkroom Fine/Medium/Coarse grain and bounded GPU encoding; field range %.3f..%.3f\n",range_min,range_max);
 }
-int main(void){preview();yuyv_grain();return 0;}
+int main(void){preview();raw_cluster_decode();yuyv_grain();return 0;}

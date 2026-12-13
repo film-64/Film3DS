@@ -3,9 +3,16 @@
 #define FILM_RUNTIME_CONTRACT_H
 #include <stdbool.h>
 #include <string.h>
-#define FILM_RAW_SCENE_CACHE_VERSION 2u
+#define FILM_RAW_SCENE_CACHE_VERSION 6u
 #define FILM_RAW_BAD_PIXEL_RANGE 64u
 #define FILM_RAW_BAD_PIXEL_DIFFERENCE 128u
+#define FILM_RAW_BAD_PIXEL_MIN_SUPPORT 6u
+#define FILM_RAW_BAD_PIXEL_DARK_MAX 192u
+#define FILM_RAW_BAD_PIXEL_DARK_RANGE 16u
+#define FILM_RAW_BAD_PIXEL_DARK_DIFFERENCE 64u
+#define FILM_RAW_ZERO_DROPOUT_FLOOR 32u
+#define FILM_RAW_ZERO_DROPOUT_MIN_SUPPORT 4u
+#define FILM_RAW_ZERO_DROPOUT_MAX_ZERO_NEIGHBORS 2u
 #define FILM_GPU_COMPOSE_SIDE 256u
 #define FILM_GPU_COMPOSE_CORE 254u
 #define FILM_GPU_GAIN_LIMIT 1.95f
@@ -16,11 +23,14 @@
 #define FILM_CAPTURE_DMA_GUARD 256u
 #define FILM_RAW_MAX_PIXELS 786432u
 #define FILM_RAW_MAX_BAD_PIXELS 4096u
+#define FILM_RAW_DEMOSAIC_GREEN_WEIGHT_OFFSET 0.015625f
 #define FILM_NATIVE_MEDIA_MAX_BYTES 16777216u
 #define FILM_NATIVE_MEDIA_MAX_DIMENSION 4096u
 #define FILM_NATIVE_MEDIA_MAX_MPF_IFDS 8u
 #define FILM_NATIVE_MEDIA_MAX_PADDING 63u
 #define FILM_NATIVE_DECODE_MAX_PIXELS 786432u
+#define FILM_ROLL_EXPORT_THUMB_LONG_SIDE 64u
+#define FILM_DARKROOM_JPEG_QUALITY 100u
 #define FILM_NATIVE_DECODE_VIRTUAL_BUDGET_BYTES 4194304L
 #define FILM_CURVE_SHADOW_RANGE 0.1f
 #define FILM_CURVE_MID_RANGE 0.06f
@@ -94,6 +104,7 @@ static inline bool film_runtime_source_valid(const char *source)
     if (!strcmp(source, "film-roll-export-delete/v1")) return true;
     if (!strcmp(source, "film-roll-decode-load/v1")) return true;
     if (!strcmp(source, "film-darkroom-scene-preview/v1")) return true;
+    if (!strcmp(source, "film-darkroom-output-render/v1")) return true;
     if (!strcmp(source, "film-roll-pair-index/v1")) return true;
     if (!strcmp(source, "film-roll-jpeg-preview/v1")) return true;
     if (!strcmp(source, "film-roll-original-open/v1")) return true;

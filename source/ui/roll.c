@@ -7,38 +7,58 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+size_t film_roll_grid_first(size_t first, size_t selection, size_t count)
+{
+    if (!count) return 0;
+    if (selection >= count) selection = count - 1;
+    size_t row = selection / FILM_ROLL_COLUMNS;
+    size_t first_row = first / FILM_ROLL_COLUMNS;
+    if (row < first_row) first_row = row;
+    else if (row - first_row >= FILM_ROLL_ROWS) first_row = row - FILM_ROLL_ROWS + 1;
+    return first_row * FILM_ROLL_COLUMNS;
+}
+
+size_t film_roll_grid_move(size_t selection, size_t count, int dx, int dy)
+{
+    if (!count) return 0;
+    if (selection >= count) selection = count - 1;
+    if ((dy < 0 && selection < FILM_ROLL_COLUMNS) ||
+        (dy > 0 && selection/FILM_ROLL_COLUMNS == (count-1)/FILM_ROLL_COLUMNS)) dy = 0;
+    int step = ((dx > 0) - (dx < 0)) + ((dy > 0) - (dy < 0))*FILM_ROLL_COLUMNS;
+    /* A missing cell in the final row is not selectable; down lands on its last photo. */
+    if (step < 0) return (size_t)-step > selection ? 0 : selection - (size_t)-step;
+    return (size_t)step >= count - selection ? count - 1 : selection + (size_t)step;
+}
+
+bool film_roll_grid_touch(size_t first, size_t count, unsigned x, unsigned y, size_t *selection)
+{
+    if (!selection || first >= count || x<FILM_ROLL_GRID_X || y<FILM_ROLL_GRID_Y) return false;
+    x-=FILM_ROLL_GRID_X;y-=FILM_ROLL_GRID_Y;
+    if (x>=FILM_ROLL_COLUMNS*FILM_ROLL_CELL || y>=FILM_ROLL_ROWS*FILM_ROLL_CELL ||
+        x%FILM_ROLL_CELL>=FILM_ROLL_SQUARE || y%FILM_ROLL_CELL>=FILM_ROLL_SQUARE) return false;
+    unsigned offset=(y/FILM_ROLL_CELL)*FILM_ROLL_COLUMNS+x/FILM_ROLL_CELL;
+    if (offset >= count - first) return false;
+    *selection = first + offset;
+    return true;
+}
+
 void film_roll_sync(FilmRoll *roll, const FilmUi *ui)
 {
-    unsigned row=ui->selection/FILM_ROLL_COLUMNS;
-    unsigned first_row=roll->first/FILM_ROLL_COLUMNS;
-    if (!ui->photos) first_row=0;
-    else if (row<first_row) first_row=row;
-    else if (row>=first_row+FILM_ROLL_ROWS) first_row=row-FILM_ROLL_ROWS+1;
-    roll->first=first_row*FILM_ROLL_COLUMNS;
+    roll->first = (unsigned)film_roll_grid_first(roll->first, ui->selection, ui->photos);
 }
 
 void film_roll_move(FilmRoll *roll, FilmUi *ui, int dx, int dy)
 {
     if (!ui->photos || roll->deleting) return;
-    if ((dy<0 && ui->selection<FILM_ROLL_COLUMNS) ||
-        (dy>0 && (ui->selection/FILM_ROLL_COLUMNS+1)*FILM_ROLL_COLUMNS>=ui->photos)) dy=0;
-    int next=(int)ui->selection+(dx>0?1:dx<0?-1:0)+(dy>0?FILM_ROLL_COLUMNS:dy<0?-FILM_ROLL_COLUMNS:0);
-    /* A missing cell in the final row is not selectable; down lands on its last photo. */
-    if (next<0) next=0;
-    if ((unsigned)next>=ui->photos) next=(int)ui->photos-1;
-    ui->selection=(unsigned)next;
-    film_roll_sync(roll,ui);
+    ui->selection = (unsigned)film_roll_grid_move(ui->selection, ui->photos, dx, dy);
+    film_roll_sync(roll, ui);
 }
 
 bool film_roll_touch(FilmRoll *roll, FilmUi *ui, unsigned x, unsigned y)
 {
-    if (roll->deleting || x<FILM_ROLL_GRID_X || y<FILM_ROLL_GRID_Y) return false;
-    x-=FILM_ROLL_GRID_X;y-=FILM_ROLL_GRID_Y;
-    if (x>=FILM_ROLL_COLUMNS*FILM_ROLL_CELL || y>=FILM_ROLL_ROWS*FILM_ROLL_CELL ||
-        x%FILM_ROLL_CELL>=FILM_ROLL_SQUARE || y%FILM_ROLL_CELL>=FILM_ROLL_SQUARE) return false;
-    unsigned index=roll->first+(y/FILM_ROLL_CELL)*FILM_ROLL_COLUMNS+x/FILM_ROLL_CELL;
-    if (index>=ui->photos) return false;
-    ui->selection=index;
+    size_t selection;
+    if (roll->deleting || !film_roll_grid_touch(roll->first, ui->photos, x, y, &selection)) return false;
+    ui->selection = (unsigned)selection;
     return true;
 }
 

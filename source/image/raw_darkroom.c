@@ -42,6 +42,59 @@ static float median(float *v,unsigned n)
     return n&1?v[n/2]:(v[n/2-1]+v[n/2])*.5f;
 }
 
+/* The immediate samples on each axis are in a different Bayer phase from
+ * the center. Compare each with its same-phase references across the axis.
+ * Real detail can extend into one reference, so accept a contrast on either side. */
+static bool supports_detail_on_axis(const uint16_t *center, ptrdiff_t along, ptrdiff_t across,
+                                    float direction, float threshold)
+{
+    for (int side = -1; side <= 1; side += 2) {
+        const uint16_t *near = center + side * along;
+        if (direction * (*near - near[-2 * across]) >= threshold ||
+            direction * (*near - near[ 2 * across]) >= threshold) return true;
+    }
+    return false;
+}
+
+/* An exact zero can be a dropped sample even if a textured neighborhood
+ * fails the normal contrast gate. Require signal in the surrounding phases
+ * and enough same-phase support to distinguish dark scene detail. */
+static uint16_t zero_dropout_replacement(const uint16_t *raw, unsigned w, unsigned h, unsigned x, unsigned y)
+{
+    size_t pos = (size_t)y*w+x;
+    const unsigned floor = FILM_RAW_ZERO_DROPOUT_FLOOR;
+    if ((x && raw[pos-1] < floor) || (x+1 < w && raw[pos+1] < floor) ||
+        (y && raw[pos-w] < floor) || (y+1 < h && raw[pos+w] < floor)) return 0;
+
+    uint16_t grid[9] = {0};
+    float neighbors[8];
+    unsigned count = 0, zero_neighbors = 0;
+    for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+        int yy = (int)y+2*dy, xx = (int)x+2*dx;
+        if ((!dx && !dy) || xx < 0 || yy < 0 || (unsigned)xx >= w || (unsigned)yy >= h) continue;
+        uint16_t value = raw[(size_t)yy*w+(unsigned)xx];
+        if (!value) { ++zero_neighbors; continue; }
+        if (value < floor) return 0;
+        grid[3*(dy+1)+dx+1] = value;
+        neighbors[count++] = value;
+    }
+    if (count < FILM_RAW_ZERO_DROPOUT_MIN_SUPPORT || zero_neighbors > FILM_RAW_ZERO_DROPOUT_MAX_ZERO_NEIGHBORS)
+        return 0;
+
+    int best_gradient = FILM_RAW_BAD_PIXEL_RANGE + 1;
+    uint16_t replacement = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        uint16_t a = grid[i], b = grid[8-i];
+        if (!a || !b) continue;
+        int gradient = abs(a-b);
+        if (gradient < best_gradient) {
+            best_gradient = gradient;
+            replacement = (uint16_t)((a+b+1)/2);
+        }
+    }
+    return replacement ? replacement : (uint16_t)lroundf(median(neighbors,count));
+}
+
 FilmStatus film_raw_bad_pixel_clean(const char *source,uint16_t *samples,unsigned w,unsigned h)
 {
     if(!admitted(source,"film-raw-bad-pixel/v1"))return FILM_STATE;
@@ -50,32 +103,122 @@ FilmStatus film_raw_bad_pixel_clean(const char *source,uint16_t *samples,unsigne
     for(size_t i=0;i<count;++i)if(samples[i]>1023)return FILM_CORRUPT;
     uint16_t *original=malloc(count*sizeof *original);if(!original)return FILM_NOMEM;
     memcpy(original,samples,count*sizeof *original);
-    for(unsigned y=2;y+2<h;++y)for(unsigned x=2;x+2<w;++x){
-        float neighbors[8];unsigned n=0;uint16_t lo=1023,hi=0;
-        for(int dy=-2;dy<=2;dy+=2)for(int dx=-2;dx<=2;dx+=2){
-            if(!dx&&!dy)continue;
-            uint16_t v=original[(size_t)((int)y+dy)*w+(unsigned)((int)x+dx)];
-            neighbors[n++]=v;if(v<lo)lo=v;if(v>hi)hi=v;
+    const ptrdiff_t row = w;
+    for (unsigned y = 0; y < h; ++y) for (unsigned x = 0; x < w; ++x) {
+        size_t pos = (size_t)y * w + x;
+        const uint16_t *center = original + pos;
+        if (!*center) {
+            uint16_t replacement = zero_dropout_replacement(original,w,h,x,y);
+            if (replacement) { samples[pos] = replacement; continue; }
         }
-        if((unsigned)(hi-lo)>FILM_RAW_BAD_PIXEL_RANGE)continue; /* Protect edges, texture and uncertain clusters. */
-        float center=median(neighbors,8);
-        if(fabsf(original[(size_t)y*w+x]-center)>=FILM_RAW_BAD_PIXEL_DIFFERENCE)
-            samples[(size_t)y*w+x]=(uint16_t)lroundf(center);
+        if (x < 2 || x + 2 >= w || y < 2 || y + 2 >= h) continue;
+        float neighbors[8] = {
+            center[-2*row-2], center[-2*row], center[-2*row+2], center[-2],
+            center[2], center[2*row-2], center[2*row], center[2*row+2]
+        };
+        float sorted[8];
+        memcpy(sorted, neighbors, sizeof sorted);
+        float direction = *center > median(sorted, 8) ? 1.f : -1.f;
+        unsigned first = 0, last = 7;
+        while (sorted[last] - sorted[first] > FILM_RAW_BAD_PIXEL_RANGE &&
+               last - first + 1 > FILM_RAW_BAD_PIXEL_MIN_SUPPORT) {
+            if (direction > 0) --last;
+            else ++first;
+        }
+        float span = sorted[last] - sorted[first];
+        if (span > FILM_RAW_BAD_PIXEL_RANGE) continue;
+        float background = (sorted[(first+last)/2] + sorted[(first+last+1)/2]) * .5f;
+        float threshold = FILM_RAW_BAD_PIXEL_DIFFERENCE;
+        if (background <= FILM_RAW_BAD_PIXEL_DARK_MAX && span <= FILM_RAW_BAD_PIXEL_DARK_RANGE)
+            threshold = FILM_RAW_BAD_PIXEL_DARK_DIFFERENCE;
+        if (direction * (*center - background) < threshold ||
+            (first && background - sorted[first-1] < threshold) ||
+            (last < 7 && sorted[last+1] - background < threshold)) continue;
+
+        /* An opposing pair can be a narrow line through the candidate. */
+        bool line = false;
+        for (unsigned i = 0; i < 4; ++i) {
+            if (direction * (neighbors[i] - background) >= threshold &&
+                direction * (neighbors[7-i] - background) >= threshold) {
+                line = true;
+                break;
+            }
+        }
+        if (line || (supports_detail_on_axis(center, 1, row, direction, threshold / 2) &&
+                     supports_detail_on_axis(center, row, 1, direction, threshold / 2))) continue;
+        samples[pos] = (uint16_t)lroundf(background);
     }
     free(original);return FILM_OK;
 }
 
-static float interpolate(const float *raw,unsigned w,unsigned h,FilmCfa cfa,unsigned x,unsigned y,unsigned c)
+typedef struct { float green, gradient; } GreenEstimate;
+
+static GreenEstimate green_axis(float center, float near_a, float near_b, float far_a, float far_b)
 {
-    if (color(cfa,x,y)==c) return raw[(size_t)y*w+x];
-    float value=0,weight=0;
-    for (int dy=-1;dy<=1;++dy) for (int dx=-1;dx<=1;++dx) {
-        unsigned xx=reflect((int)x+dx,w),yy=reflect((int)y+dy,h);
-        if (color(cfa,xx,yy)!=c) continue;
-        float k=(dx?1.f:2.f)*(dy?1.f:2.f);
-        value+=raw[(size_t)yy*w+xx]*k;weight+=k;
+    float curvature = 2*center - far_a - far_b;
+    float estimate = (near_a + near_b)*.5f + curvature*.25f;
+    return (GreenEstimate){fmaxf(fminf(near_a, near_b), fminf(fmaxf(near_a, near_b), estimate)),
+                           fabsf(near_a - near_b) + fabsf(curvature)};
+}
+
+/* Interpolate chroma instead of brightness. Neighbors with similar green
+ * contribute more so a brightness edge is less likely to become a color edge. */
+static float interpolate_chroma(const float *raw, const FilmRgb *rgb, float green,
+                                const size_t *neighbors, unsigned count)
+{
+    float sum = 0, weights = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        size_t n = neighbors[i];
+        float weight = 1 / (FILM_RAW_DEMOSAIC_GREEN_WEIGHT_OFFSET + fabsf(rgb[n].g - green));
+        sum += (raw[n] - rgb[n].g) * weight;
+        weights += weight;
     }
-    return value/weight;
+    return fmaxf(0, green + sum / weights);
+}
+
+static void demosaic(const float *raw, FilmRgb *rgb, unsigned w, unsigned h, FilmCfa cfa)
+{
+    for (unsigned y = 0; y < h; ++y) {
+        size_t row = (size_t)y*w;
+        size_t up = (size_t)reflect((int)y-1,h)*w, down = (size_t)reflect((int)y+1,h)*w;
+        size_t up2 = (size_t)reflect((int)y-2,h)*w, down2 = (size_t)reflect((int)y+2,h)*w;
+        for (unsigned x = 0; x < w; ++x) {
+            size_t i = row+x;
+            rgb[i].g = raw[i];
+            if (color(cfa,x,y) == 1) continue;
+            GreenEstimate horizontal = green_axis(raw[i], raw[row+reflect((int)x-1,w)], raw[row+reflect((int)x+1,w)],
+                                                 raw[row+reflect((int)x-2,w)], raw[row+reflect((int)x+2,w)]);
+            GreenEstimate vertical = green_axis(raw[i], raw[up+x], raw[down+x], raw[up2+x], raw[down2+x]);
+            if (horizontal.gradient < vertical.gradient) rgb[i].g = horizontal.green;
+            else if (vertical.gradient < horizontal.gradient) rgb[i].g = vertical.green;
+            else rgb[i].g = (horizontal.green + vertical.green)*.5f;
+        }
+    }
+
+    for (unsigned y = 0; y < h; ++y) {
+        size_t row = (size_t)y*w;
+        size_t up = (size_t)reflect((int)y-1,h)*w, down = (size_t)reflect((int)y+1,h)*w;
+        for (unsigned x = 0; x < w; ++x) {
+            size_t i = row+x;
+            unsigned left = reflect((int)x-1,w), right = reflect((int)x+1,w);
+            unsigned measured = color(cfa,x,y);
+            float green = rgb[i].g;
+            if (measured == 1) {
+                const size_t horizontal[] = {row+left, row+right};
+                const size_t vertical[] = {up+x, down+x};
+                float horizontal_color = interpolate_chroma(raw,rgb,green,horizontal,2);
+                float vertical_color = interpolate_chroma(raw,rgb,green,vertical,2);
+                bool horizontal_is_red = color(cfa,x^1u,y) == 0;
+                rgb[i].r = horizontal_is_red ? horizontal_color : vertical_color;
+                rgb[i].b = horizontal_is_red ? vertical_color : horizontal_color;
+            } else {
+                const size_t diagonal[] = {up+left, up+right, down+left, down+right};
+                float missing = interpolate_chroma(raw,rgb,green,diagonal,4);
+                rgb[i].r = measured == 0 ? raw[i] : missing;
+                rgb[i].b = measured == 2 ? raw[i] : missing;
+            }
+        }
+    }
 }
 
 static float encode(float v)
@@ -168,10 +311,12 @@ static FilmStatus prepare(const char *source,const FilmRaw10View *raw,
         work[i]=fmaxf(v-p->black[phase],0)/(p->white-p->black[phase]);
     }
     free(mask);
+    demosaic(work,rgb,w,h,p->cfa);
+    free(work);
     float exposure=exp2f(p->exposure_ev);
     for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
-        float v[3];
-        for (unsigned c=0;c<3;++c) v[c]=interpolate(work,w,h,p->cfa,x,y,c)*p->wb[c]*exposure;
+        FilmRgb pixel = rgb[(size_t)y*w+x];
+        float v[3] = {pixel.r*p->wb[0]*exposure, pixel.g*p->wb[1]*exposure, pixel.b*p->wb[2]*exposure};
         if(shading){
             float xx=2.f*x/(w-1)-1,yy=2.f*y/(h-1)-1;
             float basis[6]={1,xx,yy,xx*xx,xx*yy,yy*yy};
@@ -183,7 +328,6 @@ static FilmStatus prepare(const char *source,const FilmRaw10View *raw,
         if(!scene)for(unsigned c=0;c<3;++c)a[c]=fmaxf(0,a[c]);
         rgb[(size_t)y*w+x]=(FilmRgb){a[0],a[1],a[2]};
     }
-    free(work);
     if(scene){*out=(FilmRawPrepared){w,h,rgb};return FILM_OK;}
     FilmStatus status=local_exposure(rgb,w,h,p);
     if(status!=FILM_OK){free(rgb);return status;}

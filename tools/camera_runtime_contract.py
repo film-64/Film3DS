@@ -14,8 +14,9 @@ CONTRACT_MATRIX = {
         entry="path_loader_after_successful_CUBE_parse",
         input="optional_exact_cube_path_plus_dot_f3a_F3LUT1_or_F3LUT2_fixed_fields",
         binding="exact_parsed_file_byte_count_and_CRC32_not_cryptographic_authentication",
-        precedence="matching_explicit_CUBE_tags_or_reject_conflict_never_silent_override",
-        missing="ENOENT_only_preserves_legacy_profile_other_errors_fail",
+        precedence="matching_explicit_FILM3DS_CUBE_tags_and_bound_F3A_or_reject_conflict_then_supported_Fujifilm_header_then_legacy_profile",
+        vendor_header="FUJIFILM_Corporation_FLog2C_film_simulation_gamma_and_FGamutC_to_BT709_together_before_LUT_samples_select_FLOG2C_REC709",
+        missing="ENOENT_uses_CUBE_metadata_or_legacy_profile_other_errors_fail",
         encoding="same_validated_input_output_adapter_for_host_and_device",
         shoulder="explicit_preserve_or_bypass_late_RAW_pre_LUT_knee_only_when_LUT_active",
         output="v1_legacy_v2_explicit_display_none_or_scene_peak_shoulder_requires_bypass",
@@ -107,7 +108,7 @@ CONTRACT_MATRIX = {
     "film-camera-shutter-shot-reference/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
         entry="explicit_SELECT_plus_A_in_VIEW",prerequisite="fresh_completed_native_REAR1_VGA_full_window_preview",
         downstream="film-camera-shutter-raw/v1",output="DNG_plus_optional_new_CRC_bound_F3E_after_verified_commit",
-        fit="explicit_darkroom_Shot_selection_in_memory",retries=0,queues=False),
+        fit="explicit_development_with_Shot_selected_in_memory",retries=0,queues=False),
     "film-online-evidence-send/v1": dict(compute=False,lane_admission=False,override=None,proof="local_trace",
         entry="existing_hardware_QA_stream_callback",max_send_bytes=4096,deadline_ms=8000,
         reference="run05_RAM_SEND_CHUNK",failure="return_error_preserve_host_partial_no_reconnect_or_replay"),
@@ -148,7 +149,7 @@ CONTRACT_MATRIX = {
     "film-exposure-matrix-fit/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         input="bounded_linear_RAW_scene_and_pre_shutter_native_YUV_three_quantiles",
         output="two_explicit_curves_neutral_identity_and_bounded_approx_shot",
-        fit="only_at_explicit_darkroom_Shot_selection_one_16x16_grid_in_memory_no_file_modification",
+        fit="only_at_explicit_development_with_Shot_selected_one_16x16_grid_in_memory_no_file_modification",
         limits="ev_plus_minus_2_and_residuals_plus_minus_1_5_unverified_hardware_EV",
         unavailable="keep_identity_without_invented_capture_look",retries=0),
     "film-exposure-matrix-write/v1": dict(compute=False,lane_admission=False,override=None,proof="local_trace",
@@ -156,9 +157,9 @@ CONTRACT_MATRIX = {
         output="atomic_88_byte_F3EM_v1_with_neutral_shot_native_level_preview_reference_ID_source_CRC",
         originals_immutable=True,existing_photo_preserved=True,retries=0),
     "film-exposure-matrix-read/v1": dict(compute=False,lane_admission=False,override=None,proof="none",
-        entry="explicit_darkroom_Shot_selection_for_selected_DNG_Neutral_never_reads_sidecar",
+        entry="explicit_development_with_Shot_selected_for_target_DNG_Neutral_never_reads_sidecar",
         verification="exact_version_length_ID_source_CRC_finite_bounded_fields_record_CRC",
-        invalid="neutral_and_explicit_warning_no_original_failure",retries=0),
+        invalid="stop_requested_Shot_development_with_explicit_status_no_substituted_curve",retries=0),
     "film-gray-pair-write/v1": dict(compute=False,lane_admission=False,override=None,proof="local_trace",
         entry="explicit_SELECT_plus_R_in_Native_AE_REAR1_VGA",
         input="one_last_completed_YUV_preview_slot_copied_before_shutter_worker",
@@ -176,13 +177,17 @@ CONTRACT_MATRIX = {
     "film-roll-pair-publish/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="explicit_Roll_decode_native_original_or_explicit_legacy_prepare",
         input="immutable_saved_source",outputs="ROLLnnnn.JPG_then_F3RI_v1_pair_index_commit_last",
+        replacement="same_named_derived_JPG_and_F3I_use_Roll_decode_replacement",
         association="photo_ID_format_dimensions_source_CRC_and_JPEG_CRC",capture_processing=False,
         preview_development="direct_sample_decode_and_sRGB_display_quantization_only_no_darkroom_grade_render_LUT_tone_resize_or_grain",
         failure="original_kept_pair_not_published_until_index_valid",retries=0),
     "film-roll-decode/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="explicit_Roll_SELECT_single_or_marked_selection",input="verified_immutable_original",
-        pipeline="RAW_unpack_same_CFA_bad_pixel_clean_demosaic_linear_RGB_cache_then_direct_sample_sRGB_quantized_thumbnail",cache_version=2,
-        writes="atomic_local_F3C_float32_linear_scene_then_JPG_and_F3I_index_last",
+        pipeline="RAW_unpack_same_CFA_cluster_and_zero_dropout_repair_preserve_cross_phase_detail_then_edge_aware_demosaic_linear_RGB_cache_then_direct_sample_sRGB_quantized_thumbnail",cache_version=6,
+        writes="direct_write_same_named_local_F3C_float32_linear_scene_then_JPG_and_F3I_index_last",
+        replacement="open_final_derived_path_for_binary_write_truncate_existing_or_create_missing",
+        replacement_failure="return_first_write_error_index_last_existing_readers_reject_incomplete_or_mismatched_outputs",
+        storage_diagnostics="first_failed_write_step_and_errno_in_local_log_and_status",
         camera_calls=False,workers=0,queues=False,retries=0,max_in_memory=1,
         batch="explicit_selection_snapshot_current_photo_last_one_photo_per_UI_iteration_B_cancels_remaining_stop_on_error",
         reuse="current_decoded_scene_and_recipe_transfer_ownership_to_darkroom_no_cache_reload_no_RAW_decode_on_entry",
@@ -200,11 +205,16 @@ CONTRACT_MATRIX = {
         renders=False,jpeg=False,camera_calls=False,queues=False,retries=0),
     "film-roll-preset-develop/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
         entry="explicit_Roll_SELECT_with_nondefault_slot",input="same_photo_decoded_scene_and_frozen_preset",
-        render="shared_full_quality_darkroom_export",output="existing_exports_R_or_V_id_revision_JPG_first_free_no_replace",
+        render="film-darkroom-output-render/v1",output="existing_exports_R_or_V_id_revision_JPG_first_free_no_replace",
         failure="report_develop_error_keep_original_and_successful_decode_stop_batch",queues=False,retries=0,camera_calls=False),
     "film-roll-export-preview/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
-        entry="explicit_Roll_JPG_tab_and_selection",input="versioned_JPG_in_exports_only",
-        decode="bounded_selected_JPEG_scaled_for_display",writes=False,queues=False,retries=0),
+        entry="explicit_Roll_JPG_tab_selection_and_visible_grid",input="versioned_JPG_in_exports_only",
+        decode="selected_JPEG_scaled_for_display_visible_JPEG_scaled_for_thumbnail",
+        grid_columns=10,grid_visible_rows=3,grid_decode_budget=1,thumbnail_long_side=64,
+        navigation="shared_Roll_grid_D_pad_touch_scroll_and_selection",
+        after_darkroom_save="next_successful_JPG_catalog_load_selects_exact_saved_filename_once",
+        thumbnail_reuse="shared_Roll_textures_invalidated_on_tab_or_export_catalog_change",
+        writes=False,queues=False,retries=0),
     "film-roll-export-delete/v1": dict(compute=False,lane_admission=False,override=None,proof="none",
         entry="Roll_JPG_B_toggles_marks_Y_opens_confirmation_A_deletes_X_cancels",
         target="marked_export_filenames_or_current_if_none_verified_R_or_V_id_revision_JPG_under_exports",
@@ -216,15 +226,21 @@ CONTRACT_MATRIX = {
         writes=False,original_reads=False,ISP=False,missing="reject_return_to_Roll_explicit_decode_no_auto_rebuild",
         ownership="one_selected_scene_release_on_selection_change_capture_and_shutdown",retries=0),
     "film-darkroom-scene-preview/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
-        entry="explicit_darkroom_A_or_Roll_preset_with_matching_photo_and_calibration",input="immutable_full_precision_cached_linear_scene",
+        entry="explicit_darkroom_A_including_WB_confirm_with_matching_photo_and_calibration",input="immutable_full_precision_cached_linear_scene",
         calibration="changed_sensor_calibration_decodes_once_on_explicit_A_then_reuses_result_repeated_A_never_redecodes",
         missing="RAW_cache_absent_returns_error_no_original_fallback",
         pipeline="scene_grade_then_single_render_pair",writes=False,camera_calls=False,
         original_reads=False,ISP=False,retries=0),
+    "film-darkroom-output-render/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
+        entry="explicit_Darkroom_SELECT_with_ready_photo_and_missing_or_fast_preview_or_explicit_Roll_preset_export",
+        input="full_resolution_linear_RAW_scene_or_verified_native_frame_and_current_recipe",
+        output="one_final_RGB24_crop_for_film-darkroom-save/v1",
+        composition_view=False,display_upload=False,writes=False,camera_calls=False,queues=False,retries=0),
     "film-roll-pair-index/v1": dict(compute=False,lane_admission=False,override=None,proof="none",
         input="F3RI_v1_exact_44_byte_index",original_reads=False,writes=False,invalid="reject"),
     "film-roll-jpeg-preview/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="ROLL_selected_photo_or_visible_grid_page",input="pair_index_and_preview_JPEG_only",
+        reuse="preserve_current_selection_texture_when_darkroom_preset_changes",
         original_reads=False,ISP=False,writes=False,missing="placeholder_no_auto_build",max_visible=30,retries=0),
     "film-roll-original-open/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="enter_darkroom_or_explicit_preset_render_for_bound_pair",binding="original_open_source_payload_CRC_format_dimensions_match_pair_index_cached_RAW_uses_decode_load_contract",
@@ -329,8 +345,14 @@ CONTRACT_MATRIX = {
         atlas_placement="overlapping_hashed_rotated_patches_smooth_warped_weights_no_hard_rectangles"),
     "film-raw-bad-pixel/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="RAW_decode_after_unpack_before_demosaic",input="owned_10bit_samples_original_wire_immutable",
-        algorithm="same_CFA_eight_neighbors_radius2_frozen_input_median",neighbor_max_range=64,minimum_center_difference=128,
-        borders="leave_outer_two_rows_and_columns_unchanged",clusters="not_certified_not_persistent_sensor_map",
+        algorithm="frozen_same_CFA_radius2_median_trim_up_to_two_same_direction_outliers_with_strong_separation",
+        neighbor_max_range=64,minimum_center_difference=128,minimum_neighbor_support=6,
+        dark_background_max=192,dark_neighbor_max_range=16,dark_minimum_center_difference=64,
+        zero_dropout="exact_zero_only_all_in_bounds_cardinal_neighbors_and_nonzero_same_CFA_neighbors_meet_raw_floor_bounded_small_cluster",
+        zero_dropout_raw_floor=32,zero_dropout_min_support=4,zero_dropout_max_zero_neighbors=2,
+        zero_dropout_replacement="smoothest_opposing_same_CFA_pair_within_neighbor_max_range_else_median_of_positive_support",
+        structure="keep_opposite_same_CFA_support_or_one_immediate_neighbor_per_perpendicular_axis_each_separated_from_at_least_one_of_its_same_phase_references_in_the_candidate_direction_at_half_threshold",
+        borders="exact_zero_dropout_only_where_in_bounds_support_suffices",clusters="bounded_single_frame_no_persistent_sensor_map",
         output="decoded_working_samples_only",camera_calls=False,retries=0),
     "film-raw10-unpack/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         format="high8_low2_two_bytes_per_sample",max_pixels=1024*768,minimum_dimension=4,
@@ -342,6 +364,7 @@ CONTRACT_MATRIX = {
         output="token_bound_canvas_scene_samples_preview_report_compare_to_same_host_core"),
     "film-raw-scene/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="explicit_RAW_develop_only",input="immutable_RAW10_and_explicit_calibration",
+        demosaic="shared_film-raw-isp/v1_after_normalization_before_WB_and_CCM",
         output="owned_signed_linear_float_RGB_preserve_superwhite_no_shoulder_no_local_no_transfer",
         bounds="existing_RAW_shape_and_calibration_verifier",camera_calls=False,retries=0),
     "film-raw-scene-grade/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
@@ -358,8 +381,11 @@ CONTRACT_MATRIX = {
         camera_calls=False,queues=False,retries=0),
     "film-raw-isp/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         input="immutable_uint16_10bit_Bayer",output="owned_float_RGB_sRGB_transfer_after_explicit_CCM",
-        stages=("phase_black_white_normalize","explicit_bad_pixel_median","WB_bilinear_demosaic","explicit_bounded_polynomial_lens_shading",
+        stages=("phase_black_white_normalize","explicit_bad_pixel_median","edge_aware_demosaic","WB","explicit_bounded_polynomial_lens_shading",
                 "linear_exposure_CCM_offset","optional_edge_aware_log_luma_local_exposure","optional_shared_RGB_shoulder","sRGB_transfer"),
+        demosaic="axis_gradient_green_with_curvature_and_neighbor_bounds_then_green_weighted_color_differences",
+        demosaic_green_weight_offset=1/64,
+        demosaic_preserves="measured_CFA_channel_all_four_patterns_phase_preserving_reflection_no_unit_white_clamp",
         max_pixels=1024*768,max_bad_pixels=4096,exposure_ev=(-8,8),wb_gain=(0.125,8),
         local_exposure="explicit_strength_0_to_1_bounded_0_to_4_EV_32px_edge_aware_grid_shared_RGB_gain_default_off",
         ccm_offset="explicit_linear_RGB_minus1_to1_default_zero",
@@ -498,24 +524,28 @@ CONTRACT_MATRIX = {
         composition="original_F3S_coordinates_never_nested", percent=(1,100), percent_step=1,
         pan_modifier="B_no_back", dpad_step=1, circle_step=10, acceleration=False,
         bounds="clamp_to_original_edge", aspect_change="reset_centered_maximum",
-        wb_editor="R_B_gradient_grid_no_camera", navigation="one_scrollable_list_X_pages",
+        wb_editor="R_B_grid_edits_pending_only_X_keeps_preview_A_commits_and_builds_once_idle_next_VBlank_without_redraw", navigation="one_scrollable_list_X_pages",
         recipe_version=6),
     "film-darkroom-wb-preview/v1": dict(compute=True, lane_admission=False, override=None,
         proof="none", input="original_or_cached_linear_scene_on_explicit_A_not_previous_preview",
-        output="explicit_A_commits_pending_WB_and_builds_cached_preview_adjustments_never_render_X_cancels_without_compute", writes=False, camera_calls=False),
+        output="explicit_A_commits_pending_WB_and_builds_cached_preview_adjustments_never_render_X_cancels_without_compute", writes=False, camera_calls=False,queues=False,retries=0),
     "film-darkroom-save/v1": dict(compute=True, lane_admission=False, override=None,
-        proof="none", prerequisite="explicit_SELECT_after_preview_or_registered_Roll_preset_full_quality_render",
+        proof="none", prerequisite="explicit_Darkroom_SELECT_with_ready_photo_or_registered_Roll_preset_full_quality_render",
         input="ready_RGB24_output_for_RAW_and_native", writes="new_jpeg_atomic_no_replace", recompute=False,
+        jpeg_quality=100,jpeg_sampling="4:4:4",jpeg_sample_bits=8,
+        upstream="SELECT_reuses_valid_full_preview_or_renders_current_recipe_once_through_film-darkroom-output-render/v1",
         compute_scope="JPEG_encoding_only_no_original_read_no_ISP_LUT_resize_sharpen_or_grain",
-        geometry="frozen_at_explicit_A_preview",
+        geometry="current_recipe_on_explicit_SELECT_or_valid_cached_preview_of_same_geometry",
         display="full_original_composition_view_with_always_visible_original_coordinate_frame",
-        geometry_edit="frame_only_no_render_invalidate_final_output_until_next_A_keep_full_view_and_canvas",
+        geometry_edit="frame_only_no_render_invalidate_final_output_keep_full_view_and_canvas_until_A_or_SELECT",
         cancel_writes=False, cancel="any_other_key_continues_normal_action",
         camera_calls=False, retries=0),
     "film-roll-preview/v1": dict(compute=True, lane_admission=False, override=None,
         proof="none", input="pair_index_and_preview_JPEG_only", writes=False, camera_calls=False,
         trigger="selection_change_or_delete_or_page_entry",
         resident_view="same_photo_texture_ID_reused_across_Roll_darkroom_page_change_no_forced_JPEG_reload", grid_decode_budget=1, grid_columns=10, grid_visible_rows=3,
+        grid_input="left_right_one_cell_per_key_down_up_down_row_repeat_touch_cell",
+        grid_selection="all_listed_originals_selectable_including_undecoded_placeholders",
         thumbnails=True,selected_thumbnail=True,raw_preview="film-roll-jpeg-preview/v1",
         original_reads=False,ISP=False,
         after_RAW_capture="original_listed_with_placeholder_no_automatic_decode",empty="zero_original_files_no_virtual_entries"),
@@ -553,6 +583,9 @@ RUNTIME_INTERNAL_FIELDS = (
     "preview_top", "preview_bottom", "preview_linear", "preview_valid",
     "shot_matrix", "shot_curve_mode", "matrix_status", "ae_region", "ae_window", "ae_window_applied", "meter_region", "gray_pair", "gray_status", "gray_requested", "last_native_frame_ms", "raw_qa_token", "raw_qa_phase", "raw_trace", "raw_recover_token", "raw_recover_only", "trace", "bytes_received",
     "ram_log",
+    "export_first",
+    "pending_export_name",
+    "vendor_transfer",
     "raw_received", "raw_valid", "camera_restored", "capture_status", "restore_status",
     "write_status", "verification_status", "written", "wait", "finished", "now_ms", "runtime_log", "dma_safe", "expected_step", "stop", "clear", "busy", "delay", "composition_view", "debug_mode", "debug_sequence", "capture_phase", "capture_status", "capture_zoom", "capture_requested", "frame_started", "raw_preparation", "raw_epoch", "native_controls", "attempted", "epoch", "prepared_manual", "prepared_exposure", "status", "native_ae_level", "native_ae_target", "metering", "custom_ae_region", "manual_applied", "shutter_phase", "shutter_intent", "reference_status", "camera_outcome", "geometry_attempted", "shutter_tick", "raw_arm_tick", "raw_valid_tick", "camera_done_tick", "write_finished_tick", "verify_finished_tick", "timed_exposure_mode", "timed_zoom", "output_timing", "cpu_prepare_ticks", "upload_ticks", "submit_ticks", "transfer_ticks", "queue_wait_ticks", "layout_ticks", "output_ticks", "partitioned", "model_code", "manual_drift", "native_ae_neutral_target", "preset_confirm", "preset_status", "preset_write_stage", "preset_fs_result", "batch_preset", "batch_develop", "export_delete_count", "marked_export_count",
 )
@@ -573,7 +606,11 @@ def header(matrix=None):
     # still be generated without admitting new sources into their source list.
     native_media = matrix.get("film-native-media-inspect/v1", CONTRACT_MATRIX["film-native-media-inspect/v1"])
     native_decode = matrix.get("film-native-jpeg-decode/v1", CONTRACT_MATRIX["film-native-jpeg-decode/v1"])
+    export_defaults = CONTRACT_MATRIX["film-roll-export-preview/v1"]
+    export_preview = matrix.get("film-roll-export-preview/v1", export_defaults)
     raw = matrix.get("film-raw-isp/v1", CONTRACT_MATRIX["film-raw-isp/v1"])
+    bad_pixel_defaults = CONTRACT_MATRIX["film-raw-bad-pixel/v1"]
+    bad_pixel = matrix.get("film-raw-bad-pixel/v1", bad_pixel_defaults)
     capture_defaults = CONTRACT_MATRIX["film-camera-raw-capture/v1"]
     capture = matrix.get("film-camera-raw-capture/v1", capture_defaults)
     names = "\n".join(f'    if (!strcmp(source, "{name}")) return true;' for name in matrix)
@@ -583,8 +620,15 @@ def header(matrix=None):
 #include <stdbool.h>
 #include <string.h>
 #define FILM_RAW_SCENE_CACHE_VERSION {matrix.get('film-roll-decode/v1', CONTRACT_MATRIX['film-roll-decode/v1'])['cache_version']}u
-#define FILM_RAW_BAD_PIXEL_RANGE {matrix.get('film-raw-bad-pixel/v1', CONTRACT_MATRIX['film-raw-bad-pixel/v1'])['neighbor_max_range']}u
-#define FILM_RAW_BAD_PIXEL_DIFFERENCE {matrix.get('film-raw-bad-pixel/v1', CONTRACT_MATRIX['film-raw-bad-pixel/v1'])['minimum_center_difference']}u
+#define FILM_RAW_BAD_PIXEL_RANGE {bad_pixel['neighbor_max_range']}u
+#define FILM_RAW_BAD_PIXEL_DIFFERENCE {bad_pixel['minimum_center_difference']}u
+#define FILM_RAW_BAD_PIXEL_MIN_SUPPORT {bad_pixel.get('minimum_neighbor_support', bad_pixel_defaults['minimum_neighbor_support'])}u
+#define FILM_RAW_BAD_PIXEL_DARK_MAX {bad_pixel.get('dark_background_max', bad_pixel_defaults['dark_background_max'])}u
+#define FILM_RAW_BAD_PIXEL_DARK_RANGE {bad_pixel.get('dark_neighbor_max_range', bad_pixel_defaults['dark_neighbor_max_range'])}u
+#define FILM_RAW_BAD_PIXEL_DARK_DIFFERENCE {bad_pixel.get('dark_minimum_center_difference', bad_pixel_defaults['dark_minimum_center_difference'])}u
+#define FILM_RAW_ZERO_DROPOUT_FLOOR {bad_pixel.get('zero_dropout_raw_floor', bad_pixel_defaults['zero_dropout_raw_floor'])}u
+#define FILM_RAW_ZERO_DROPOUT_MIN_SUPPORT {bad_pixel.get('zero_dropout_min_support', bad_pixel_defaults['zero_dropout_min_support'])}u
+#define FILM_RAW_ZERO_DROPOUT_MAX_ZERO_NEIGHBORS {bad_pixel.get('zero_dropout_max_zero_neighbors', bad_pixel_defaults['zero_dropout_max_zero_neighbors'])}u
 #define FILM_GPU_COMPOSE_SIDE {matrix.get('film-grain-gpu-compose/v1', CONTRACT_MATRIX['film-grain-gpu-compose/v1'])['side']}u
 #define FILM_GPU_COMPOSE_CORE {matrix.get('film-grain-gpu-compose/v1', CONTRACT_MATRIX['film-grain-gpu-compose/v1'])['core']}u
 #define FILM_GPU_GAIN_LIMIT {matrix.get('film-grain-gpu-compose/v1', CONTRACT_MATRIX['film-grain-gpu-compose/v1'])['gain_limit']}f
@@ -595,11 +639,14 @@ def header(matrix=None):
 #define FILM_CAPTURE_DMA_GUARD {capture.get('dma_guard_bytes', capture_defaults['dma_guard_bytes'])}u
 #define FILM_RAW_MAX_PIXELS {raw['max_pixels']}u
 #define FILM_RAW_MAX_BAD_PIXELS {raw['max_bad_pixels']}u
+#define FILM_RAW_DEMOSAIC_GREEN_WEIGHT_OFFSET {raw.get('demosaic_green_weight_offset', CONTRACT_MATRIX['film-raw-isp/v1']['demosaic_green_weight_offset'])}f
 #define FILM_NATIVE_MEDIA_MAX_BYTES {native_media['max_bytes']}u
 #define FILM_NATIVE_MEDIA_MAX_DIMENSION {native_media['max_dimension']}u
 #define FILM_NATIVE_MEDIA_MAX_MPF_IFDS {native_media['max_mpf_ifds']}u
 #define FILM_NATIVE_MEDIA_MAX_PADDING {native_media['max_member_padding']}u
 #define FILM_NATIVE_DECODE_MAX_PIXELS {native_decode['max_pixels']}u
+#define FILM_ROLL_EXPORT_THUMB_LONG_SIDE {export_preview.get('thumbnail_long_side', export_defaults['thumbnail_long_side'])}u
+#define FILM_DARKROOM_JPEG_QUALITY {matrix.get('film-darkroom-save/v1', {}).get('jpeg_quality', CONTRACT_MATRIX['film-darkroom-save/v1']['jpeg_quality'])}u
 #define FILM_NATIVE_DECODE_VIRTUAL_BUDGET_BYTES {native_decode['decoder_virtual_array_budget_bytes']}L
 #define FILM_CURVE_SHADOW_RANGE {darkroom['curve_shadow_range']}f
 #define FILM_CURVE_MID_RANGE {darkroom['curve_mid_range']}f

@@ -8,6 +8,7 @@
 #include "../source/storage/storage_internal.h"
 #include <assert.h>
 #include <dirent.h>
+#include <jpeglib.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -239,6 +240,9 @@ static void darkroom_preset_smoke(void)
     assert(film_darkroom_finish(&room, true, jpeg_file) == FILM_STATE);
     assert(film_roll_export_preview(jpeg_file, &preview) == FILM_OK);
     assert(preview.width == 640 && preview.height == 480);
+    film_image_free(&preview);
+    assert(film_roll_export_thumbnail(jpeg_file, &preview) == FILM_OK);
+    assert(preview.width == 160 && preview.height == 120); /* JPEG's largest supported reduction is 1/8. */
     film_raw_scene_free(&scene);
     film_frame_free(&frame);
     film_image_free(&preview);
@@ -246,4 +250,58 @@ static void darkroom_preset_smoke(void)
     puts("PASS first preset save, overwrite, recovery after CRC or SD write failure, then reopen and export");
 }
 
-int main(void){dng(); interrupted_dng();cubes();generic_cube();gesture();safe_stop();raw_only_shutter();receive_completion();darkroom_preset_smoke();return 0;}
+static void verify_darkroom_jpeg(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    assert(file);
+    struct jpeg_error_mgr error;
+    struct jpeg_decompress_struct jpeg = {.err = jpeg_std_error(&error)};
+    jpeg_create_decompress(&jpeg);
+    jpeg_stdio_src(&jpeg, file);
+    assert(jpeg_read_header(&jpeg, TRUE) == JPEG_HEADER_OK);
+    assert(jpeg.data_precision == 8 && jpeg.num_components == 3);
+    for (int c = 0; c < jpeg.num_components; ++c) {
+        jpeg_component_info component = jpeg.comp_info[c];
+        assert(component.h_samp_factor == 1 && component.v_samp_factor == 1);
+        const JQUANT_TBL *table = jpeg.quant_tbl_ptrs[component.quant_tbl_no];
+        assert(table);
+        for (unsigned i = 0; i < DCTSIZE2; ++i) assert(table->quantval[i] == 1);
+    }
+    jpeg_destroy_decompress(&jpeg);
+    assert(fclose(file) == 0);
+}
+
+static void export_current_color_without_preview(void)
+{
+    char directory[] = "build/export-color.XXXXXX";
+    assert(mkdtemp(directory));
+    char plus[96], neutral[96];
+    snprintf(plus, sizeof plus, "%s/R0001-0001.JPG", directory);
+    snprintf(neutral, sizeof neutral, "%s/R0001-0002.JPG", directory);
+    FilmRgb pixels[16*12];
+    for (unsigned i = 0; i < 16*12; ++i) pixels[i] = (FilmRgb){.62f,.21f,.09f};
+    FilmRawScene scene = {16,12,pixels};
+    FilmFrame frame = {.recipe=film_default_recipe()};
+    frame.recipe.jpeg_quality = 40; /* A saved legacy recipe cannot lower the darkroom export quality. */
+    FilmDarkroom room = {0};
+    assert(film_darkroom_adjust(&frame.recipe, DARKROOM_SATURATION, 1));
+    assert(film_darkroom_adjust(&frame.recipe, DARKROOM_SATURATION, 1));
+    assert(film_darkroom_render_output("film-darkroom-output-render/v1", &room, &frame, &scene, NULL, NULL) == FILM_OK);
+    assert(film_darkroom_finish(&room, true, plus) == FILM_OK);
+    assert(film_darkroom_adjust(&frame.recipe, DARKROOM_SATURATION, -1));
+    assert(film_darkroom_adjust(&frame.recipe, DARKROOM_SATURATION, -1));
+    assert(!room.preview.pixels && frame.recipe.tone.value[FILM_TONE_SATURATION] == 0);
+    assert(film_darkroom_render_output("film-darkroom-output-render/v1", &room, &frame, &scene, NULL, NULL) == FILM_OK);
+    assert(film_darkroom_finish(&room, true, neutral) == FILM_OK);
+    verify_darkroom_jpeg(plus);
+    verify_darkroom_jpeg(neutral);
+    FilmImage a = {0}, b = {0};
+    assert(film_roll_export_preview(plus, &a) == FILM_OK && film_roll_export_preview(neutral, &b) == FILM_OK);
+    assert(a.pixels[0] - a.pixels[2] > b.pixels[0] - b.pixels[2]);
+    film_image_free(&a);
+    film_image_free(&b);
+    assert(unlink(plus)==0 && unlink(neutral)==0 && rmdir(directory)==0);
+    puts("PASS explicit RAW export uses current Color, JPEG quality 100 and 4:4:4 even with a legacy recipe");
+}
+
+int main(void){dng(); interrupted_dng();cubes();generic_cube();gesture();safe_stop();raw_only_shutter();receive_completion();darkroom_preset_smoke();export_current_color_without_preview();return 0;}

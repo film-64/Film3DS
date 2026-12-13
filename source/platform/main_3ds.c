@@ -38,11 +38,10 @@
 #define MAX_PHOTOS FILM_ROLL_MAX_PHOTOS
 
 enum { PREVIEW_TEX_SIDE = 256, PREVIEW_TEX_ROWS = 192 };
-enum { ROLL_TEX_SIDE = 64, ROLL_TEX_ROWS = 48, ROLL_VISIBLE_TEXTURES=30 };
-enum { PRESET_COUNT = 3, JPEG_NAME_BYTES = FILM_ROLL_EXPORT_NAME_BYTES, JPEG_VISIBLE_ROWS = 5 };
+enum { ROLL_TEX_SIDE = 64, ROLL_TEX_ROWS = 48, ROLL_VISIBLE_TEXTURES = FILM_ROLL_COLUMNS * FILM_ROLL_ROWS };
+enum { PRESET_COUNT = 3, JPEG_NAME_BYTES = FILM_ROLL_EXPORT_NAME_BYTES };
 enum { HEADER_X = 10, HEADER_Y = 5, HEADER_HEIGHT = 25,
-       PRESET_TAB_WIDTH = 40, ROLL_TAB_WIDTH = 61, ROLL_ID_X = 252,
-       JPEG_ROW_Y = 87, JPEG_ROW_HEIGHT = 18 };
+       PRESET_TAB_WIDTH = 40, ROLL_TAB_WIDTH = 61, ROLL_ID_X = 252 };
 
 typedef FilmLook Look;
 
@@ -65,7 +64,7 @@ typedef struct {
 
 typedef struct {
     C3D_Tex texture;
-    unsigned id;
+    size_t id; /* RAW photo ID or one-based JPG catalog position. */
     bool allocated, ready;
 } RollThumbnail;
 
@@ -83,8 +82,9 @@ typedef struct {
     bool preset_confirm, batch_develop;
     bool roll_jpg;
     char roll_file_name[20];
+    char pending_export_name[JPEG_NAME_BYTES];
     RollExport *exports;
-    size_t export_count, export_selection;
+    size_t export_count, export_selection, export_first;
     size_t marked_export_count, export_delete_count;
     unsigned darkroom_id;
     bool darkroom_ready;
@@ -470,26 +470,57 @@ static void roll_path(char path[64], unsigned id)
 }
 
 /* ROLL_PREVIEW_BEGIN */
-static void roll_upload_thumbnail(RollThumbnail *thumb,unsigned id,const FilmImage *image)
+static void roll_invalidate_thumbnails(void)
+{
+    for (unsigned i = 0; i < ROLL_VISIBLE_TEXTURES; ++i) app.thumbnails[i].id = 0;
+}
+
+static void roll_upload_thumbnail(RollThumbnail *thumb, size_t id, const FilmImage *image)
 {
     thumb->id=id;thumb->ready=false;
     memset(thumb->texture.data,0,ROLL_TEX_SIDE*ROLL_TEX_SIDE*3);
-    for(unsigned y=0;y<ROLL_TEX_ROWS;++y)for(unsigned x=0;x<ROLL_TEX_SIDE;++x){
-        const uint8_t *src=image->pixels+((size_t)(y*image->height/ROLL_TEX_ROWS)*image->width+x*image->width/ROLL_TEX_SIDE)*3;
-        uint8_t *dst=(uint8_t *)thumb->texture.data+swizzle(x,y,ROLL_TEX_SIDE)*3;
+    unsigned w = ROLL_TEX_SIDE, h = ROLL_TEX_ROWS;
+    if (image->width*h > image->height*w) h = (image->height*w + image->width/2)/image->width;
+    else w = (image->width*h + image->height/2)/image->height;
+    if (!w) w = 1;
+    if (!h) h = 1;
+    unsigned left = (ROLL_TEX_SIDE-w)/2, top = (ROLL_TEX_ROWS-h)/2;
+    for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){
+        const uint8_t *src=image->pixels+((size_t)(y*image->height/h)*image->width+x*image->width/w)*3;
+        uint8_t *dst=(uint8_t *)thumb->texture.data+swizzle(left+x,top+y,ROLL_TEX_SIDE)*3;
         dst[0]=src[2];dst[1]=src[1];dst[2]=src[0];
     }
     C3D_TexFlush(&thumb->texture);thumb->ready=true;
 }
+
+static void roll_show_thumbnail(size_t index, size_t first, size_t id, const FilmImage *image)
+{
+    if (index < first || index - first >= ROLL_VISIBLE_TEXTURES) return;
+    RollThumbnail *thumb = &app.thumbnails[index-first];
+    if (thumb->allocated && thumb->id != id) roll_upload_thumbnail(thumb, id, image);
+}
+
+static FilmStatus roll_load_jpeg(size_t index, bool thumbnail, FilmImage *image)
+{
+    char path[96];
+    snprintf(path, sizeof path, EXPORTS "%s", app.exports[index].name);
+    return thumbnail ? film_roll_export_thumbnail(path, image) : film_roll_export_preview(path, image);
+}
+
 static bool roll_prepare_grid(void)
 {
-    if(app.ui.page!=FILM_ROLL || app.roll_jpg)return false;
+    if(app.ui.page!=FILM_ROLL)return false;
+    size_t first = app.roll_jpg ? app.export_first : app.roll.first;
+    size_t count = app.roll_jpg ? app.export_count : app.count;
     bool changed=false;
     for(unsigned slot=0;slot<ROLL_VISIBLE_TEXTURES;++slot){
-        unsigned index=app.roll.first+slot,id=index<app.count?app.photos[index]:0;
+        size_t index = first + slot;
+        size_t id = index < count ? (app.roll_jpg ? index + 1 : app.photos[index]) : 0;
         RollThumbnail *thumb=&app.thumbnails[slot];if(thumb->id==id)continue;
         changed=true;thumb->id=id;thumb->ready=false;if(!id||!thumb->allocated)continue;
-        FilmImage image={0};FilmStatus status=film_roll_jpeg_preview("film-roll-jpeg-preview/v1",PREVIEWS,id,NULL,&image);
+        FilmImage image={0};
+        FilmStatus status = app.roll_jpg ? roll_load_jpeg(index, true, &image) :
+            film_roll_jpeg_preview("film-roll-jpeg-preview/v1",PREVIEWS,(unsigned)id,NULL,&image);
         if(status==FILM_OK){
             C3D_FrameSync();
             roll_upload_thumbnail(thumb,id,&image);
@@ -517,12 +548,7 @@ static void roll_show_selection(void)
     app.roll_preview_format=status==FILM_OK?pair.format:0;
     if(status==FILM_OK){
         show_image(&image,FILM_601_FULL);
-        unsigned index=app.ui.selection;
-        if(index>=app.roll.first&&index-app.roll.first<ROLL_VISIBLE_TEXTURES){
-            RollThumbnail *thumb=&app.thumbnails[index-app.roll.first];
-            if(thumb->allocated&&thumb->id!=id)
-                roll_upload_thumbnail(thumb,id,&image);
-        }
+        roll_show_thumbnail(app.ui.selection, app.roll.first, id, &image);
     }
     else{app.image_width=app.image_height=0;update_status("Not decoded; SELECT in Roll",status,0);}
     app.roll_preview_id=id;film_image_free(&image);
@@ -567,28 +593,39 @@ static FilmStatus load_export_catalog(void)
     app.export_count = count;
     app.marked_export_count = 0;
     if (app.export_selection >= count) app.export_selection = count ? count - 1 : 0;
+    if (app.pending_export_name[0]) {
+        for (size_t i = 0; i < count; ++i) {
+            if (strcmp(files[i].name, app.pending_export_name)) continue;
+            app.export_selection = i;
+            break;
+        }
+        app.pending_export_name[0] = 0;
+    }
     return FILM_OK;
 }
 
 static void show_jpeg_selection(void)
 {
     app.image_width = app.image_height = app.roll_preview_id = 0;
+    app.export_first = film_roll_grid_first(app.export_first, app.export_selection, app.export_count);
     if (!app.export_count) return;
-    char path[96];
-    snprintf(path, sizeof path, EXPORTS "%s", app.exports[app.export_selection].name);
     FilmImage image = {0};
-    FilmStatus status = film_roll_export_preview(path, &image);
-    if (status == FILM_OK) show_image(&image, FILM_601_FULL);
-    else update_status("JPEG preview failed", status, 0);
+    FilmStatus status = roll_load_jpeg(app.export_selection, false, &image);
+    if (status == FILM_OK) {
+        show_image(&image, FILM_601_FULL);
+        roll_show_thumbnail(app.export_selection, app.export_first, app.export_selection + 1, &image);
+    } else update_status("JPEG preview failed", status, 0);
     film_image_free(&image);
 }
 
 static void refresh_jpeg_catalog(void)
 {
+    roll_invalidate_thumbnails();
     FilmStatus status = load_export_catalog();
     if (status == FILM_OK) show_jpeg_selection();
     else {
         app.image_width = app.image_height = app.export_count = 0;
+        app.export_selection = app.export_first = 0;
         app.marked_export_count = 0;
         update_status("JPEG catalog", status, 0);
     }
@@ -601,7 +638,10 @@ static void select_roll_tab(bool jpg)
     app.roll_preview_id = 0;
     app.status[0] = 0;
     if (jpg) refresh_jpeg_catalog();
-    else roll_show_selection();
+    else {
+        roll_invalidate_thumbnails();
+        roll_show_selection();
+    }
 }
 
 static void select_jpeg(size_t index)
@@ -653,6 +693,7 @@ static void jpeg_delete_input(u32 keys)
     }
     app.export_count = next;
     app.export_selection = next ? (next_selection < next ? next_selection : next - 1) : 0;
+    if (removed) roll_invalidate_thumbnails();
     show_jpeg_selection();
     if (removed == requested)
         snprintf(app.status, sizeof app.status, "Deleted %zu JPG", removed);
@@ -836,13 +877,6 @@ static FilmStatus read_shot_reference(unsigned id, const FilmRawScene *scene, Fi
     return status;
 }
 
-static FilmStatus load_shot_reference(void)
-{
-    if (app.shot_matrix.fitted) return FILM_OK;
-    if (!app.count || app.decoded_id != app.darkroom_id) return FILM_STATE;
-    return read_shot_reference(app.darkroom_id, &app.decoded_scene, &app.shot_matrix);
-}
-
 static void sync_darkroom(void)
 {
     if (app.ui.page != FILM_DARKROOM) return;
@@ -925,7 +959,6 @@ static void select_darkroom_preset(unsigned tab)
     app.settings = app.presets[tab];
     app.ui.look = find_look(app.settings.recipe.lut_id);
     film_darkroom_discard(&app.room);
-    app.roll_preview_id = 0;
     roll_show_selection();
     if (app.preset_status[tab] == FILM_OK)
         snprintf(app.status, sizeof app.status, "Preset %u", tab + 1);
@@ -992,12 +1025,10 @@ static void adjust_darkroom(int direction)
     else if(app.room.row==DARKROOM_RAW_CURVE){
         if(!app.darkroom_ready || app.roll_preview_format==FILM_RAW10_RGGB){
             unsigned target=app.settings.shot_curve_mode==2?(direction>0?1u:0u):1u-app.settings.shot_curve_mode;
-            if (target && !app.darkroom_ready) app.settings.shot_curve_mode = target;
-            else {
-                FilmStatus reference = target ? load_shot_reference() : FILM_OK;
-                if (reference == FILM_OK) apply_raw_curve_preset(target);
-                else update_status("Shot reference unavailable", reference, 0);
-            }
+            if (target) {
+                app.settings.shot_curve_mode = target;
+                snprintf(app.status, sizeof app.status, "Shot selected; A: build preview");
+            } else apply_raw_curve_preset(0);
         }
     }
     else if(app.room.row==DARKROOM_RAW_SHADOWS)app.settings.raw_shadows=fminf(2.5f,fmaxf(-2.5f,app.settings.raw_shadows+.5f*direction));
@@ -1284,7 +1315,7 @@ static void serve_selected_evidence(C3D_RenderTarget *top,C3D_RenderTarget *bott
 
 static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelFormat format,
                                   FilmRawScene *scene, unsigned *calibration,
-                                  FilmDarkroomPreset settings, bool full_quality)
+                                  FilmDarkroomPreset settings, bool output_only)
 {
     bool interactive = room == &app.room;
     bool timed = app.debug.debug_mode && app.log;
@@ -1306,12 +1337,13 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
         .grain_renderer=settings.grain_gpu?film_3ds_grain_layered:film_grain_layered_texture,
         .grain_texture=settings.grain==FILM_GRAIN_MEDIUM&&app.grain_texture.pixels?&app.grain_texture:NULL};
     bool raw = format == FILM_RAW10_RGGB;
-    bool use_half = raw && !full_quality;
+    bool use_half = raw && !output_only;
     FilmStatus status = FILM_OK;
     if (raw) {
         if (!scene || !scene->pixels || !calibration) return FILM_STATE;
         unsigned isp_key = settings.raw_calibration ? 1u : 0u;
         if (*calibration != isp_key) {
+            if (interactive) app.shot_matrix = film_exposure_matrix_default();
             status = open_darkroom_original(id, &frame);
             if (status == FILM_OK && isp_key) {
                 FILE *file = fopen("romfs:/calibration/display-gray.f3isp", "rb");
@@ -1336,6 +1368,7 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
         if (!reference.fitted) status = read_shot_reference(id, scene, &reference);
         if (status == FILM_OK) status = film_exposure_curve_apply(&reference.shot, &frame.recipe, &options);
         if (status == FILM_OK && interactive) app.shot_matrix = reference;
+        if (status != FILM_OK) room->failure_phase = "Shot reference";
     }
     if (status == FILM_OK && raw && settings.raw_calibration == 2) {
         static FilmExposureCurve curve;
@@ -1395,9 +1428,14 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
             frame.recipe.crop_y /= 2;
         }
     }
-    if (status == FILM_OK)
-        status = raw ? film_darkroom_scene_preview(room, use_half?&half:scene, &frame.recipe, lut, &options) :
-                       film_darkroom_preview(room, &frame, lut, &options);
+    if (status == FILM_OK) {
+        if (output_only)
+            status = film_darkroom_render_output("film-darkroom-output-render/v1", room, &frame,
+                                                raw ? scene : NULL, lut, &options);
+        else if (raw)
+            status = film_darkroom_scene_preview(room, &half, &frame.recipe, lut, &options);
+        else status = film_darkroom_preview(room, &frame, lut, &options);
+    }
     if (timed)
         fprintf(app.log, "DARKROOM_TIMING id=%04u backend=%s half=%u status=%s preview_us=%" PRId64
             " output_us=%" PRId64 " cpu_prepare_us=%" PRId64 " upload_flush_us=%" PRId64
@@ -1409,8 +1447,9 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
             shutter_elapsed_us(0, gpu.submit_ticks), shutter_elapsed_us(0, gpu.transfer_ticks),
             shutter_elapsed_us(0, gpu.queue_wait_ticks), shutter_elapsed_us(0, gpu.layout_ticks),
             gpu.tiles, gpu.partitioned);
-    if (status == FILM_OK && interactive) {
-        app.darkroom_preview_fast = use_half;
+    if (status == FILM_OK && interactive) app.darkroom_preview_fast = use_half;
+    if (status == FILM_OK && interactive && !output_only) {
+        if (raw && settings.shot_curve_mode == 1) apply_raw_curve_preset(1);
         show_image(&room->composition_view, FILM_601_FULL);
         snprintf(app.status, sizeof app.status, "%s %ux%u - not saved%s",
                  use_half?"Fast preview":"Preview",room->preview.width,room->preview.height,
@@ -1421,17 +1460,15 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
     return status;
 }
 
-static void preview_darkroom(bool full_quality, const FilmRecipe *temporary_recipe)
+static void preview_darkroom(bool output_only)
 {
     if (!app.darkroom_ready) { update_status("Develop recipe", FILM_STATE, 0); return; }
-    FilmDarkroomPreset settings = app.settings;
-    if (temporary_recipe) settings.recipe = *temporary_recipe;
     FilmRawScene *scene = app.decoded_id == app.darkroom_id ? &app.decoded_scene : NULL;
     FilmStatus status = render_darkroom(&app.room, app.darkroom_id, app.roll_preview_format, scene,
-                                       &app.decoded_calibration, settings, full_quality);
+                                       &app.decoded_calibration, app.settings, output_only);
     if (status != FILM_OK) {
         snprintf(app.status,sizeof app.status,"Preview %s %s (%s)",app.room.failure_phase?app.room.failure_phase:"load",
-                 film_status_name(status),settings.grain_gpu?"GPU":"CPU");
+                 film_status_name(status),app.settings.grain_gpu?"GPU":"CPU");
         film_log(app.log,app.status,status,0);
         film_darkroom_discard(&app.room);
     }
@@ -1440,7 +1477,6 @@ static void preview_darkroom(bool full_quality, const FilmRecipe *temporary_reci
 static void white_balance_input(u32 keys, u32 repeated)
 {
     int red=app.room.pending_wb.red,blue=app.room.pending_wb.blue;
-    const int before_red=red,before_blue=blue;
     if (repeated&KEY_LEFT) --red;
     if (repeated&KEY_RIGHT) ++red;
     if (repeated&KEY_UP) ++blue;
@@ -1459,18 +1495,11 @@ static void white_balance_input(u32 keys, u32 repeated)
     app.room.pending_wb.red=red;app.room.pending_wb.blue=blue;
     if (keys&KEY_X) {
         app.room.wb_editor=false;
-        /* The previous top image may contain a trial WB shift. Revert it. */
-        if (app.darkroom_ready) preview_darkroom(false,NULL);
     } else if (keys&KEY_A) {
         app.settings.recipe.white_balance=app.room.pending_wb;
         app.room.wb_editor=false;
-        if (app.darkroom_ready) preview_darkroom(false,NULL);
-    } else if(app.darkroom_ready && (red!=before_red||blue!=before_blue)){
-        /* Edit a temporary recipe, not the saved one. The top screen shows
-         * the actual RAW grade, while the bottom grid remains a guide. */
-        FilmRecipe trial=app.settings.recipe;
-        trial.white_balance=app.room.pending_wb;
-        preview_darkroom(false,&trial);
+        if (app.darkroom_ready && film_runtime_source_valid("film-darkroom-wb-preview/v1"))
+            preview_darkroom(false);
     }
 }
 
@@ -1486,6 +1515,7 @@ static FilmStatus save_versioned_jpeg(FilmDarkroom *room, unsigned id, char seri
         if (errno != ENOENT) return FILM_IO;
         FilmStatus status = film_darkroom_finish(room, true, path);
         if (status == FILM_OK) {
+            if (room == &app.room) memcpy(app.pending_export_name, filename, sizeof filename);
             snprintf(app.status, sizeof app.status, "JPEG saved %s", filename);
             film_log(app.log, app.status, status, 0);
         }
@@ -1509,11 +1539,12 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
 
 static void save_darkroom_preview(void)
 {
-    if (!app.room.preview.pixels) return;
-    if(app.darkroom_preview_fast){
-        /* Only SELECT pays for a full-resolution export. Never save the
-         * half-resolution working view as a final JPEG. */
-        preview_darkroom(true,NULL);
+    if (!app.darkroom_ready) {
+        update_status("Roll SELECT: decode first", FILM_STATE, 0);
+        return;
+    }
+    if (!app.room.preview.pixels || app.darkroom_preview_fast) {
+        preview_darkroom(true);
         if(!app.room.preview.pixels||app.darkroom_preview_fast)return;
     }
     FilmStatus status = save_versioned_jpeg(&app.room, app.count ? app.darkroom_id : app.ui.selection + 1,
@@ -2025,9 +2056,7 @@ static void draw_darkroom(u32 bg, u32 fg, u32 gold, u32 dim)
         }
         text_at(133, y - 1, 0.62f, selected ? bg : fg, line);
     }
-    snprintf(line, sizeof line, "^v Row <> Edit B+Pad Pan A View %u/%u",
-             (unsigned)app.room.row + 1, DARKROOM_ROW_COUNT);
-    text_at(12, 184, 0.48f, fg, line);
+    text_at(12, 184, 0.45f, fg, "^v Row  <> Edit  B+Pad Pan  A View  SELECT JPG");
     if (app.preset_confirm) {
         C2D_DrawRectSolid(18, 79, .6f, 284, 78, bg);
         snprintf(line, sizeof line, "Save preset %u?", app.darkroom_preset + 1);
@@ -2064,8 +2093,8 @@ static void draw_white_balance(u32 bg,u32 fg,u32 gold)
     C2D_DrawRectSolid(x+2,y+2,.3f,4,4,bg);
     text_at(20,110,.53f,fg,"R-");text_at(254,110,.53f,fg,"R+");
     text_at(241,48,.53f,fg,"B+");text_at(241,179,.53f,fg,"B-");
-    text_at(12,197,.42f,fg,"Top: photo preview  Arrows: shift");
-    text_at(12,213,.53f,gold,"A: preview               X: cancel");
+    text_at(12,197,.42f,fg,"Arrows: shift  Y: reset");
+    text_at(12,213,.53f,gold,"A: apply & preview     X: cancel");
 }
 
 static void draw_composition(float x,float y,float w,float h,u32 gold)
@@ -2116,47 +2145,41 @@ static void draw_roll(u32 bg,u32 fg,u32 gold,u32 dim)
     }
     draw_header_tab(HEADER_X, ROLL_TAB_WIDTH, "RAW", !app.roll_jpg, bg, fg, gold, dim);
     draw_header_tab(HEADER_X + ROLL_TAB_WIDTH, ROLL_TAB_WIDTH, "JPG", app.roll_jpg, bg, fg, gold, dim);
-    snprintf(line, sizeof line, "%u", app.roll_preset + 1);
-    draw_header_tab(ROLL_ID_X, ROLL_TAB_WIDTH, line, true, bg, fg, gold, dim);
-    if (app.roll_jpg) {
-        if (!app.export_count) { text_at(12, 184, .48f, fg, "No darkroom JPEGs"); return; }
-        text_at(20, 62, .62f, fg, app.exports[app.export_selection].name);
-        size_t first = (app.export_selection / JPEG_VISIBLE_ROWS) * JPEG_VISIBLE_ROWS;
-        for (unsigned row = 0; row < JPEG_VISIBLE_ROWS && first + row < app.export_count; ++row) {
-            bool selected = first + row == app.export_selection;
-            unsigned y = JPEG_ROW_Y + row * JPEG_ROW_HEIGHT;
-            C2D_DrawRectSolid(10, y, .1f, 300, JPEG_ROW_HEIGHT - 1, selected ? gold : dim);
-            const RollExport *item = &app.exports[first + row];
-            text_at(17, y, .54f, selected ? bg : fg, item->name);
-            if (item->marked) C2D_DrawRectSolid(286, y + 5, .3f, 8, 8, C2D_Color32(88,194,99,255));
-        }
-        snprintf(line, sizeof line, "B: mark   Y: delete   %zu marked", app.marked_export_count);
-        text_at(12, 184, .48f, fg, line);
-        return;
+    if (!app.roll_jpg) {
+        snprintf(line, sizeof line, "%u", app.roll_preset + 1);
+        draw_header_tab(ROLL_ID_X, ROLL_TAB_WIDTH, line, true, bg, fg, gold, dim);
+        film_roll_sync(&app.roll,&app.ui);
     }
-    text_at(20,62,.62f,fg,app.roll_file_name);
-    film_roll_sync(&app.roll,&app.ui);
-    unsigned rows=app.count?(app.count+FILM_ROLL_COLUMNS-1)/FILM_ROLL_COLUMNS:1;
-    unsigned first_row=app.roll.first/FILM_ROLL_COLUMNS;
-    if (rows>first_row+FILM_ROLL_ROWS) rows=first_row+FILM_ROLL_ROWS;
-    for (unsigned row=first_row;row<rows;++row) for (unsigned col=0;col<FILM_ROLL_COLUMNS;++col) {
-        unsigned index=row*FILM_ROLL_COLUMNS+col;
-        float x=FILM_ROLL_GRID_X+col*FILM_ROLL_CELL,y=FILM_ROLL_GRID_Y+(row-first_row)*FILM_ROLL_CELL;
-        bool valid=index<app.count,selected=valid && index==app.ui.selection;
+    size_t count = app.roll_jpg ? app.export_count : app.count;
+    size_t first = app.roll_jpg ? app.export_first : app.roll.first;
+    size_t selection = app.roll_jpg ? app.export_selection : app.ui.selection;
+    if (count) text_at(20,62,.62f,fg,app.roll_jpg ? app.exports[selection].name : app.roll_file_name);
+    size_t visible = count > first ? count - first : 0;
+    if (visible > ROLL_VISIBLE_TEXTURES) visible = ROLL_VISIBLE_TEXTURES;
+    unsigned rows = visible ? (unsigned)(visible+FILM_ROLL_COLUMNS-1)/FILM_ROLL_COLUMNS : 1;
+    for (unsigned slot = 0; slot < rows*FILM_ROLL_COLUMNS; ++slot) {
+        size_t index = first + slot;
+        float x = FILM_ROLL_GRID_X+(slot%FILM_ROLL_COLUMNS)*FILM_ROLL_CELL;
+        float y = FILM_ROLL_GRID_Y+(slot/FILM_ROLL_COLUMNS)*FILM_ROLL_CELL;
+        bool valid = slot < visible, selected = valid && index == selection;
         if (selected) C2D_DrawRectSolid(x-3,y-3,.1f,FILM_ROLL_SQUARE+6,FILM_ROLL_SQUARE+6,C2D_Color32(88,194,99,255));
         C2D_DrawRectSolid(x,y,.2f,FILM_ROLL_SQUARE,FILM_ROLL_SQUARE,valid?gold:dim);
-        unsigned slot=index-app.roll.first;RollThumbnail *thumb=&app.thumbnails[slot];
-        if(valid&&thumb->ready&&thumb->id==app.photos[index]){
+        if (!valid) continue;
+        size_t id = app.roll_jpg ? index + 1 : app.photos[index];
+        RollThumbnail *thumb = &app.thumbnails[slot];
+        if(thumb->ready&&thumb->id==id){
             const Tex3DS_SubTexture sub={24,18,0,1,1,1.0f-ROLL_TEX_ROWS/(float)ROLL_TEX_SIDE};
             C2D_DrawImageAt((C2D_Image){&thumb->texture,&sub},x,y+3,.3f,NULL,1,1);
-        }else if(valid)text_at(x+7,y+5,.45f,bg,"?");
-        if(valid&&app.roll_decode.decode_selection[app.photos[index]])
+        }else text_at(x+7,y+5,.45f,bg,"?");
+        if(app.roll_jpg ? app.exports[index].marked : app.roll_decode.decode_selection[id])
             C2D_DrawRectSolid(x+17,y,.4f,7,7,C2D_Color32(88,194,99,255));
-
     }
-    snprintf(line,sizeof line,"B: mark  SELECT: decode  Y: delete");
-    text_at(12,184,.48f,fg,app.count?line:"No original photos");
-
+    const char *hint = count ? "B: mark  SELECT: decode  Y: delete" : "No original photos";
+    if (app.roll_jpg) {
+        snprintf(line, sizeof line, "B: mark   Y: delete   %zu marked", app.marked_export_count);
+        hint = count ? line : "No darkroom JPEGs";
+    }
+    text_at(12,184,.48f,fg,hint);
 }
 /* ROLL_DRAW_END */
 
@@ -2570,7 +2593,7 @@ int main(int argc, char **argv)
         /* ROLL_MODAL_INPUT_END */
         /* DARKROOM_PREVIEW_INPUT_BEGIN */
         u32 held=hidKeysHeld(),repeated=hidKeysDownRepeat();
-        bool roll_preset_cycled = app.ui.page == FILM_ROLL && (keys & KEY_ZR);
+        bool roll_preset_cycled = app.ui.page == FILM_ROLL && !app.roll_jpg && (keys & KEY_ZR);
         if (roll_preset_cycled) {
             app.roll_preset = (app.roll_preset + 1) % PRESET_COUNT;
             keys &= ~KEY_ZR;
@@ -2580,9 +2603,13 @@ int main(int argc, char **argv)
             keys &= ~KEY_Y;
         }
         if (app.ui.page==FILM_DARKROOM && app.room.wb_editor) {
-            white_balance_input(keys,repeated);draw(top,bottom);continue;
+            if (keys || repeated) {
+                white_balance_input(keys,repeated);
+                draw(top,bottom);
+            } else gspWaitForVBlank();
+            continue;
         }
-        if (app.ui.page==FILM_DARKROOM && app.room.preview.pixels && keys==KEY_SELECT) {
+        if (app.ui.page==FILM_DARKROOM && keys==KEY_SELECT && !app.probe_title) {
             save_darkroom_preview();draw(top,bottom);continue;
         }
         if (app.room.preview.pixels && (keys&(KEY_X|KEY_L|KEY_R|KEY_START|KEY_ZL|KEY_ZR)))
@@ -2742,13 +2769,10 @@ int main(int argc, char **argv)
         } else {
             /* ROLL_CONTROLS_BEGIN */
             if (app.ui.page == FILM_ROLL) {
-                int dx=((repeated&KEY_RIGHT)!=0)-((repeated&KEY_LEFT)!=0);
-                int dy=((repeated&KEY_DOWN)!=0)-((repeated&KEY_UP)!=0);
+                int dx=((keys&KEY_RIGHT)!=0)-((keys&KEY_LEFT)!=0);
+                int dy=dx ? 0 : ((repeated&KEY_DOWN)!=0)-((repeated&KEY_UP)!=0);
                 if (app.roll_jpg) {
-                    int direction = dy ? dy : dx;
-                    if (direction > 0 && app.export_selection + 1 < app.export_count)
-                        select_jpeg(app.export_selection + 1);
-                    else if (direction < 0 && app.export_selection) select_jpeg(app.export_selection - 1);
+                    select_jpeg(film_roll_grid_move(app.export_selection, app.export_count, dx, dy));
                 } else film_roll_move(&app.roll,&app.ui,dx,dy);
                 if ((keys & KEY_Y) && app.roll_jpg && !(held & KEY_SELECT)) {
                     if (app.export_count) {
@@ -2764,6 +2788,7 @@ int main(int argc, char **argv)
             }
             /* ROLL_CONTROLS_END */
         }
+        FilmPage page_before_action = app.ui.page;
         FilmAction action = UI_NONE;
         if ((keys & KEY_A) && !(app.ui.page == FILM_ROLL && app.roll_jpg))
             action = film_ui_key(&app.ui, UI_ACCEPT);
@@ -2775,14 +2800,12 @@ int main(int argc, char **argv)
                 if (touch.py >= HEADER_Y && touch.py < HEADER_Y + HEADER_HEIGHT) {
                     if (touch.px >= HEADER_X && touch.px < HEADER_X + 2 * ROLL_TAB_WIDTH)
                         select_roll_tab(touch.px >= HEADER_X + ROLL_TAB_WIDTH);
-                    else if (touch.px >= ROLL_ID_X && touch.px < ROLL_ID_X + ROLL_TAB_WIDTH && !roll_preset_cycled)
+                    else if (!app.roll_jpg && touch.px >= ROLL_ID_X && touch.px < ROLL_ID_X + ROLL_TAB_WIDTH && !roll_preset_cycled)
                         app.roll_preset = (app.roll_preset + 1) % PRESET_COUNT;
                 } else if (app.roll_jpg) {
-                    if (touch.px >= 10 && touch.px < 310 && touch.py >= JPEG_ROW_Y &&
-                        touch.py < JPEG_ROW_Y + JPEG_VISIBLE_ROWS * JPEG_ROW_HEIGHT) {
-                        size_t first = (app.export_selection / JPEG_VISIBLE_ROWS) * JPEG_VISIBLE_ROWS;
-                        select_jpeg(first + (touch.py - JPEG_ROW_Y) / JPEG_ROW_HEIGHT);
-                    }
+                    size_t selection;
+                    if (film_roll_grid_touch(app.export_first, app.export_count, touch.px, touch.py, &selection))
+                        select_jpeg(selection);
                 } else film_roll_touch(&app.roll,&app.ui,touch.px,touch.py);
             } else
             /* ROLL_TOUCH_END */
@@ -2805,7 +2828,7 @@ int main(int argc, char **argv)
             } else if (!app.camera_controls || app.ui.page != FILM_VIEW || touch.py >= 154)
                 action = film_ui_touch(&app.ui, touch.px, touch.py);
         }
-        sync_darkroom();
+        if (app.ui.page != page_before_action) sync_darkroom();
         bool capture_requested = app.ui.page == FILM_VIEW && (action == UI_CAPTURE || (keys & KEY_R));
         bool capture_started = capture_requested &&
             capture_photo(film_camera_shutter_intent((held & KEY_SELECT) != 0,
@@ -2838,7 +2861,7 @@ int main(int argc, char **argv)
             snprintf(app.status, sizeof app.status, "%s",
                      app.settings.recipe.lut_id[0] && app.settings.recipe.profile.strength > 0 ? "Applying LUT..." : "Developing...");
             draw(top, bottom);
-            preview_darkroom(false,NULL);
+            preview_darkroom(false);
         }
         /* ROLL_REFRESH_BEGIN */
         if (app.ui.page == FILM_ROLL && app.roll_jpg && previous_page != FILM_ROLL) {
@@ -2850,7 +2873,6 @@ int main(int argc, char **argv)
             show_camera_closed();
         }
         /* ROLL_REFRESH_END */
-        sync_darkroom();
         bool grid_changed=roll_prepare_grid();
         if(app.ui.page!=FILM_VIEW&&!keys&&!repeated&&!saved&&!app.save.thread&&
            !grid_changed&&app.ui.page==previous_page&&app.ui.selection==previous_photo)

@@ -36,9 +36,9 @@ typedef struct {
     FilmRgb *samples;
     bool trilinear;
     bool shadow_shaper;
-    /* Optional explicit color encodings from paired FILM3DS .cube comments.
-     * Unannotated LUTs retain the selected recipe's legacy color space. */
-    bool has_transfer;
+    /* CUBE color metadata or a bound adapter. A supported vendor header can
+     * supply the encodings when the caller has not provided explicit metadata. */
+    bool has_transfer, vendor_transfer;
     FilmTransfer input,output;
     /* Exact parsed file identity (CRC is corruption detection, not security).
      * Optional .cube.f3a metadata is bound to these bytes. Not recipe state. */
@@ -214,6 +214,7 @@ FilmStatus film_frame_write(const char *path, const FilmFrame *frame);
 FilmStatus film_frame_read(const char *path, FilmFrame *frame);
 FilmStatus film_jpeg_write(const char *path, const FilmImage *image, unsigned quality);
 FilmStatus film_jpeg_write_new(const char *path, const FilmImage *image, unsigned quality);
+FilmStatus film_jpeg_write_darkroom(const char *path, const FilmImage *image);
 void film_frame_free(FilmFrame *frame);
 
 FilmStatus film_mock_capture(FilmFrame *frame);

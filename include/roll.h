@@ -52,12 +52,16 @@ FilmStatus film_roll_pair_index(const char *,const char *,unsigned,FilmRollPair 
 uint32_t film_roll_source_crc(const FilmImage *);
 FilmStatus film_roll_jpeg_preview(const char *,const char *,unsigned,FilmRollPair *,FilmImage *);
 FilmStatus film_roll_export_preview(const char *,FilmImage *);
+FilmStatus film_roll_export_thumbnail(const char *,FilmImage *);
 enum { FILM_ROLL_EXPORT_NAME_BYTES = 15 };
 bool film_roll_export_name_valid(const char *);
 FilmStatus film_roll_delete_export(const char *directory, const char *name);
 FilmStatus film_roll_pair_verify(const char *,const FilmFrame *,const FilmRollPair *);
 FilmStatus film_roll_prepare_catalog(const char *,const char *,const char *,const uint16_t *,unsigned,
     bool (*)(unsigned,unsigned,unsigned));
+size_t film_roll_grid_first(size_t first, size_t selection, size_t count);
+size_t film_roll_grid_move(size_t selection, size_t count, int dx, int dy);
+bool film_roll_grid_touch(size_t first, size_t count, unsigned x, unsigned y, size_t *selection);
 void film_roll_sync(FilmRoll *roll, const FilmUi *ui);
 void film_roll_move(FilmRoll *roll, FilmUi *ui, int dx, int dy);
 bool film_roll_touch(FilmRoll *roll, FilmUi *ui, unsigned x, unsigned y);

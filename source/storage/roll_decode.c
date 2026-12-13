@@ -12,6 +12,7 @@
  * grading, clipping or display transfer is baked into the cached pixels. */
 enum {CACHE_HEADER=64, CACHE_BLOCK=4092};
 static const char *last_stage="not started";
+static char last_stage_detail[64];
 static int last_errno;
 const char *film_roll_decode_last_stage(void){return last_stage;}
 int film_roll_decode_last_errno(void){return last_errno;}
@@ -44,15 +45,16 @@ static bool same_original(const struct stat *a,const struct stat *b)
 {return a->st_size==b->st_size&&a->st_mtime==b->st_mtime;}
 
 static FilmStatus write_cache(const FilmRawScene *scene,
-    const struct stat *original,const char *directory,unsigned id,uint32_t source_crc)
+    const struct stat *original,const char *directory,unsigned id,uint32_t source_crc,FilmRollWriteDetail *detail)
 {
     char name[512];FilmStatus s=cache_path(name,sizeof name,directory,id);
     if(s!=FILM_OK)return s;
-    FilmWrite write;s=film_write_begin(&write,name);if(s!=FILM_OK)return s;
+    FilmWrite write;s=film_write_begin_roll(&write,name,detail);if(s!=FILM_OK)return s;
     uint8_t header[CACHE_HEADER]={'F','3','S','C'},block[CACHE_BLOCK];
     put(header+4,FILM_RAW_SCENE_CACHE_VERSION);put(header+8,id);put(header+12,scene->width);put(header+16,scene->height);
     put(header+20,source_crc);
     put64(header+24,(uint64_t)original->st_size);put64(header+32,(uint64_t)original->st_mtime);
+    errno=0;
     if(fwrite(header,1,sizeof header,write.file)!=sizeof header)s=FILM_IO;
     uint32_t sum=UINT32_MAX;size_t count=(size_t)scene->width*scene->height;
     for(size_t first=0;s==FILM_OK&&first<count;){
@@ -67,7 +69,7 @@ static FilmStatus write_cache(const FilmRawScene *scene,
     }
     put(header+40,~sum);put(header+60,~crc(UINT32_MAX,header,60));
     if(s==FILM_OK&&(fseek(write.file,0,SEEK_SET)||fwrite(header,1,sizeof header,write.file)!=sizeof header))s=FILM_IO;
-    return film_write_end(&write,s);
+    return film_write_end_roll(&write,s,detail);
 }
 
 FilmStatus film_roll_decode(const char *source,const char *originals,const char *previews,unsigned id,FilmRawScene *out,FilmRecipe *recipe)
@@ -78,6 +80,7 @@ FilmStatus film_roll_decode(const char *source,const char *originals,const char 
     char name[512];struct stat before,after;
     FilmStatus s=original_stat(originals,id,&before,name);
     FilmFrame frame={0};FilmRawScene scene={0};
+    FilmRollWriteDetail detail={0};
     if(s==FILM_OK){last_stage="DNG read / digest";s=film_frame_read(name,&frame);}
     if(s==FILM_OK&&frame.source.format==FILM_RAW10_RGGB){
         const uint32_t source_crc=film_roll_source_crc(&frame.source);
@@ -85,20 +88,26 @@ FilmStatus film_roll_decode(const char *source,const char *originals,const char 
         s=film_raw_frame_scene(&frame,NULL,&scene);
         if(s==FILM_OK){last_stage="DNG recheck";s=original_stat(originals,id,&after,name);}
         if(s==FILM_OK&&!same_original(&before,&after))s=FILM_CORRUPT;
-        if(s==FILM_OK){last_stage="F3C scene cache write";s=write_cache(&scene,&before,previews,id,source_crc);}
+        if(s==FILM_OK){last_stage="F3C scene cache";s=write_cache(&scene,&before,previews,id,source_crc,&detail);}
         if(s==FILM_OK){
             last_stage="JPG/F3I preview publish";
-            s=film_roll_pair_publish_with_crc(source,&frame,&scene,previews,id,source_crc);
+            s=film_roll_pair_publish_with_crc(source,&frame,&scene,previews,id,source_crc,&detail);
             if(s!=FILM_OK)last_stage=film_roll_pair_publish_last_stage();
         }
     }else if(s==FILM_OK){
         /* Legacy native originals retain their established decode path. */
         last_stage="JPG/F3I legacy publish";
-        s=film_roll_pair_publish("film-roll-decode/v1",&frame,NULL,previews,id);
+        s=film_roll_pair_publish_with_crc(source,&frame,NULL,previews,id,film_roll_source_crc(&frame.source),&detail);
         if(s!=FILM_OK)last_stage=film_roll_pair_publish_last_stage();
     }
     if(s==FILM_OK&&out){*out=scene;scene=(FilmRawScene){0};if(recipe)*recipe=frame.recipe;}
-    if(s!=FILM_OK)last_errno=errno; /* Capture before cleanup can replace errno. */
+    if(s!=FILM_OK){
+        last_errno=detail.step?detail.system_error:errno;
+        if(detail.step){
+            snprintf(last_stage_detail,sizeof last_stage_detail,"%s %s",last_stage,detail.step);
+            last_stage=last_stage_detail;
+        }
+    }
     else{last_stage="complete";last_errno=0;}
     film_raw_scene_free(&scene);film_frame_free(&frame);return s;
 }

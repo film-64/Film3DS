@@ -86,6 +86,59 @@ static void isp(void)
     raw[0]=1024;assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_CORRUPT);
 }
 static float linear(float x){return x<=.04045f?x/12.92f:powf((x+.055f)/1.055f,2.4f);}
+
+static void demosaic_edges(void)
+{
+    enum { W = 64, H = 48 };
+    uint16_t raw[W*H];
+    FilmRaw10View view = {W,H,raw};
+    const uint16_t colors[8][3] = {
+        {940,91,127}, {24,810,66}, {50,105,930}, {40,775,820},
+        {800,48,760}, {910,842,28}, {760,412,250}, {250,460,760}
+    };
+    for (unsigned cfa = 0; cfa < 4; ++cfa) {
+        FilmRawIsp isp = film_raw_isp_default();
+        isp.cfa = (FilmCfa)cfa;
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            for (unsigned y = 0; y < H; ++y) for (unsigned x = 0; x < W; ++x) {
+                unsigned position = axis == 0 ? x : axis == 1 ? y : x+y;
+                raw[y*W+x] = ((position+1)/8)%2 ? 1023 : 810;
+            }
+            FilmRawScene scene = {0};
+            assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&isp,&scene)==FILM_OK);
+            double spread = 0;
+            for (unsigned i = 0; i < W*H; ++i) {
+                FilmRgb q = scene.pixels[i];
+                spread += fmaxf(q.r,fmaxf(q.g,q.b)) - fminf(q.r,fminf(q.g,q.b));
+                if (axis < 2) {
+                    float expected = raw[i]/1023.f;
+                    assert(fabsf(q.r-expected)<1e-6f && fabsf(q.g-expected)<1e-6f && fabsf(q.b-expected)<1e-6f);
+                }
+            }
+            assert(spread/(W*H) < .025);
+            film_raw_scene_free(&scene);
+        }
+
+        for (unsigned y = 0; y < H; ++y) for (unsigned x = 0; x < W; ++x) {
+            unsigned measured = cfa_color(cfa,(y%2)*2+x%2);
+            raw[y*W+x] = colors[x/8][measured];
+        }
+        FilmRawScene scene = {0};
+        assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&isp,&scene)==FILM_OK);
+        double error = 0;
+        for (unsigned y = 0; y < H; ++y) for (unsigned x = 0; x < W; ++x) {
+            FilmRgb q = scene.pixels[y*W+x];
+            float r = fabsf(q.r-colors[x/8][0]/1023.f), g = fabsf(q.g-colors[x/8][1]/1023.f);
+            float b = fabsf(q.b-colors[x/8][2]/1023.f);
+            if (x%8 >= 2 && x%8 < 6) assert(r+g+b < 1e-6f);
+            error += r+g+b;
+        }
+        assert(error/(3*W*H) < .045);
+        film_raw_scene_free(&scene);
+    }
+    puts("PASS four CFA patterns, neutral highlight edges and saturated color patches");
+}
+
 static void local_and_offset(void)
 {
     uint16_t raw[128*64];
@@ -221,4 +274,4 @@ static void grain(void)
     printf("PASS layered grain deterministic density response: mean delta %.3f RMS %.3f\n",mean,square);
     film_image_free(&a);film_image_free(&b);
 }
-int main(void){half_scene_preview();unpack();isp();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+int main(void){half_scene_preview();unpack();isp();demosaic_edges();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}

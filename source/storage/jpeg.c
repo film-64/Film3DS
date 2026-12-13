@@ -1,7 +1,9 @@
 #include "storage_internal.h"
+#include "film_runtime_contract.h"
 
 #include <jpeglib.h>
 #include <jerror.h>
+#include <errno.h>
 #include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +14,8 @@ typedef struct {
     jmp_buf escape;
     FilmStatus status;
 } Encoder;
+
+typedef enum { JPEG_REPLACE, JPEG_NEW, JPEG_DARKROOM_NEW, JPEG_ROLL_DIRECT } JpegWriteMode;
 
 static void jpeg_failed(j_common_ptr common)
 {
@@ -46,14 +50,16 @@ static void write_exif(j_compress_ptr jpeg, unsigned w, unsigned h)
     jpeg_write_marker(jpeg, JPEG_APP0 + 1, exif, sizeof exif);
 }
 
-static FilmStatus write_jpeg(const char *path, const FilmImage *image, unsigned quality, bool new_only)
+static FilmStatus write_jpeg(const char *path, const FilmImage *image, unsigned quality, JpegWriteMode mode,
+                             FilmRollWriteDetail *roll_detail)
 {
     if (!image || !image->pixels || image->format != FILM_RGB24 || quality < 1 || quality > 100 ||
         !film_image_bytes(image->width, image->height, image->format)) return FILM_INVALID;
     Encoder *encoder = calloc(1, sizeof *encoder);
     if (!encoder) return FILM_NOMEM;
     FilmWrite write;
-    FilmStatus status = film_write_begin(&write, path);
+    FilmStatus status = mode == JPEG_ROLL_DIRECT ? film_write_begin_roll(&write, path, roll_detail) :
+                                                   film_write_begin(&write, path);
     if (status != FILM_OK) { free(encoder); return status; }
     j_compress_ptr jpeg = &encoder->compressor;
     jpeg->err = jpeg_std_error(&encoder->error);
@@ -69,6 +75,13 @@ static FilmStatus write_jpeg(const char *path, const FilmImage *image, unsigned 
         jpeg_set_defaults(jpeg);
         jpeg->write_JFIF_header = FALSE;
         jpeg_set_quality(jpeg, quality, TRUE);
+        if (mode == JPEG_DARKROOM_NEW) {
+            for (int c = 0; c < jpeg->num_components; ++c) {
+                jpeg->comp_info[c].h_samp_factor = 1;
+                jpeg->comp_info[c].v_samp_factor = 1;
+            }
+            jpeg->dct_method = JDCT_ISLOW;
+        }
         jpeg_start_compress(jpeg, TRUE);
         write_exif(jpeg, image->width, image->height);
         while (jpeg->next_scanline < jpeg->image_height) {
@@ -77,18 +90,34 @@ static FilmStatus write_jpeg(const char *path, const FilmImage *image, unsigned 
         }
         jpeg_finish_compress(jpeg);
     }
+    int write_error = errno;
     jpeg_destroy_compress(jpeg);
     status = encoder->status;
     free(encoder);
-    return new_only ? film_write_end_new(&write, status) : film_write_end(&write, status);
+    if (mode == JPEG_ROLL_DIRECT) {
+        errno = write_error;
+        return film_write_end_roll(&write, status, roll_detail);
+    }
+    return mode == JPEG_REPLACE ? film_write_end(&write, status) : film_write_end_new(&write, status);
 }
 
 FilmStatus film_jpeg_write(const char *path, const FilmImage *image, unsigned quality)
 {
-    return write_jpeg(path, image, quality, false);
+    return write_jpeg(path, image, quality, JPEG_REPLACE, NULL);
 }
 
 FilmStatus film_jpeg_write_new(const char *path, const FilmImage *image, unsigned quality)
 {
-    return write_jpeg(path, image, quality, true);
+    return write_jpeg(path, image, quality, JPEG_NEW, NULL);
+}
+
+FilmStatus film_jpeg_write_darkroom(const char *path, const FilmImage *image)
+{
+    if (!film_runtime_source_valid("film-darkroom-save/v1")) return FILM_STATE;
+    return write_jpeg(path, image, FILM_DARKROOM_JPEG_QUALITY, JPEG_DARKROOM_NEW, NULL);
+}
+
+FilmStatus film_jpeg_write_roll(const char *path, const FilmImage *image, unsigned quality, FilmRollWriteDetail *detail)
+{
+    return write_jpeg(path, image, quality, JPEG_ROLL_DIRECT, detail);
 }
