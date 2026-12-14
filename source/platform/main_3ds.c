@@ -1050,6 +1050,19 @@ static void adjust_darkroom(int direction)
         app.room.wb_editor=true;
         return;
     }
+    bool curve_edit = (!app.darkroom_ready || app.roll_preview_format==FILM_RAW10_RGGB) &&
+       (app.room.row==DARKROOM_EXPOSURE||app.room.row==DARKROOM_RAW_SHADOWS||
+        app.room.row==DARKROOM_RAW_MIDTONES||app.room.row==DARKROOM_RAW_HIGHLIGHTS||
+        app.room.row==DARKROOM_RAW_SHOULDER||app.room.row==DARKROOM_RAW_LOCAL);
+    if (curve_edit && app.darkroom_ready && app.settings.shot_curve_mode == 1) {
+        if (app.decoded_id != app.darkroom_id ||
+            !app.shot_matrix.fitted ||
+            app.decoded_calibration != app.settings.raw_calibration) {
+            snprintf(app.status, sizeof app.status, "Press A to load Shot before editing");
+            return;
+        }
+        apply_raw_curve_preset(1);
+    }
     bool geometry=film_darkroom_geometry_row(app.room.row);
     if (!geometry) film_darkroom_discard(&app.room);
     if (app.room.row==DARKROOM_COMPOSITION) {
@@ -1065,7 +1078,7 @@ static void adjust_darkroom(int direction)
     else if(app.room.row==DARKROOM_GRAIN_SHADOW)app.settings.grain_shadow=fminf(2,fmaxf(0,app.settings.grain_shadow+direction*.1f));
     else if(app.room.row==DARKROOM_GRAIN_MID)app.settings.grain_mid=fminf(2,fmaxf(0,app.settings.grain_mid+direction*.1f));
     else if(app.room.row==DARKROOM_GRAIN_HIGH)app.settings.grain_highlight=fminf(2,fmaxf(0,app.settings.grain_highlight+direction*.1f));
-    else if(app.room.row==DARKROOM_RAW_CALIBRATION)app.settings.raw_calibration=(app.settings.raw_calibration+3+direction)%3;
+    else if(app.room.row==DARKROOM_RAW_CALIBRATION)app.settings.raw_calibration=app.settings.raw_calibration==0 ? FILM_CCM_TRIAL : 0;
     else if(app.room.row==DARKROOM_RAW_CURVE){
         if(!app.darkroom_ready || app.roll_preview_format==FILM_RAW10_RGGB){
             unsigned target=app.settings.shot_curve_mode==2?(direction>0?1u:0u):1u-app.settings.shot_curve_mode;
@@ -1083,10 +1096,7 @@ static void adjust_darkroom(int direction)
     else if(app.room.row==DARKROOM_DENOISE)app.settings.chroma_denoise=fminf(1,fmaxf(0,app.settings.chroma_denoise+direction*.1f));
     else if (app.room.row == DARKROOM_HALATION) app.settings.halation = !app.settings.halation;
     else film_darkroom_adjust(&app.settings.recipe, app.room.row, direction);
-    if((!app.darkroom_ready || app.roll_preview_format==FILM_RAW10_RGGB) &&
-       (app.room.row==DARKROOM_EXPOSURE||app.room.row==DARKROOM_RAW_SHADOWS||
-        app.room.row==DARKROOM_RAW_MIDTONES||app.room.row==DARKROOM_RAW_HIGHLIGHTS||
-        app.room.row==DARKROOM_RAW_SHOULDER||app.room.row==DARKROOM_RAW_LOCAL))
+    if (curve_edit)
         app.settings.shot_curve_mode=2; /* Edits are independent of saved presets. */
     if (geometry) film_darkroom_update_geometry(&app.room,&app.settings.recipe);
 }
@@ -1366,12 +1376,34 @@ static void serve_selected_evidence(C3D_RenderTarget *top,C3D_RenderTarget *bott
     app.probe_title=NULL;update_status(served?"Recovery ended; L: reopen camera":"Recovery snapshot failed",served?FILM_OK:FILM_IO,0);
 }
 
+static FilmStatus cost_cpu_output(const char *source,const FilmDevelopCanvas *canvas,
+    const FilmRecipe *recipe,const FilmDevelopOptions *options,FilmImage *out)
+{
+    if(!source || strcmp(source,"film-darkroom-gpu-output/v1") || !film_runtime_source_valid(source) ||
+       !film_runtime_source_valid("film-darkroom-gpu-cost/v1") || !options || !options->output_timing)return FILM_STATE;
+    FilmDevelopOptions cpu=*options;
+    cpu.output_renderer=NULL;
+    cpu.output_timing=NULL;
+    uint64_t start=shutter_ticks();
+    FilmStatus s=film_develop_canvas_render(canvas,recipe,&cpu,false,out);
+#ifdef FILM_AE_PROBE
+    unsigned method=options->output_timing->lab_method;
+    if(s==FILM_OK && (method==FILM_LAB_TEV || method==FILM_LAB_OVERLAY)){
+        const unsigned coeff[]={192,224,160};
+        for(size_t i=0;i<(size_t)out->width*out->height*3;i++)
+            out->pixels[i]=(out->pixels[i]*coeff[i%3]+127)/255;
+    }
+#endif
+    options->output_timing->output_ticks=shutter_ticks()-start;
+    return s;
+}
+
 static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelFormat format,
                                   FilmRawScene *scene, unsigned *calibration,
-                                  FilmDarkroomPreset settings, bool output_only)
+                                  FilmDarkroomPreset settings, bool output_only, FilmGpuOutputTiming *bench_timing)
 {
     bool interactive = room == &app.room;
-    bool timed = app.debug.debug_mode && app.log;
+    bool timed = !bench_timing && app.debug.debug_mode && app.log;
     uint64_t started = timed ? shutter_ticks() : 0;
     FilmGpuOutputTiming gpu = {0};
     FilmFrame frame = {0};
@@ -1389,19 +1421,25 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
         .output_timing=timed && settings.grain_gpu?&gpu:NULL,
         .grain_renderer=settings.grain_gpu?film_3ds_grain_layered:film_grain_layered_texture,
         .grain_texture=settings.grain==FILM_GRAIN_MEDIUM&&app.grain_texture.pixels?&app.grain_texture:NULL};
+    if (bench_timing) {
+        options.output_timing=bench_timing;
+        if (!settings.grain_gpu) options.output_renderer=cost_cpu_output;
+#ifdef FILM_AE_PROBE
+        else if(bench_timing->lab_method) options.output_renderer=film_3ds_lab_output;
+#endif
+    }
     bool raw = format == FILM_RAW10_RGGB;
     bool use_half = raw && !output_only;
     FilmStatus status = FILM_OK;
     if (raw) {
         if (!scene || !scene->pixels || !calibration) return FILM_STATE;
-        unsigned isp_key = settings.raw_calibration ? 1u : 0u;
+        if (!film_darkroom_isp_valid(settings.raw_calibration)) return FILM_INVALID;
+        unsigned isp_key = settings.raw_calibration;
         if (*calibration != isp_key) {
             if (interactive) app.shot_matrix = film_exposure_matrix_default();
             status = open_darkroom_original(id, &frame);
-            if (status == FILM_OK && isp_key) {
-                FILE *file = fopen("romfs:/calibration/display-gray.f3isp", "rb");
-                status = file ? film_raw_profile_load("film-raw-profile-load/v1",file,&raw_isp) : FILM_IO;
-                if (file && fclose(file)) status = FILM_IO;
+            if (status == FILM_OK && isp_key == FILM_CCM_TRIAL) {
+                status = film_raw_ccm_trial("film-raw-ccm-trial/v1", &raw_isp);
                 if (status == FILM_OK) options.raw_isp = &raw_isp;
             }
             if (status == FILM_OK) {
@@ -1422,24 +1460,6 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
         if (status == FILM_OK) status = film_exposure_curve_apply(&reference.shot, &frame.recipe, &options);
         if (status == FILM_OK && interactive) app.shot_matrix = reference;
         if (status != FILM_OK) room->failure_phase = "Shot reference";
-    }
-    if (status == FILM_OK && raw && settings.raw_calibration == 2) {
-        static FilmExposureCurve curve;
-        static bool curve_loaded;
-        if (!curve_loaded) {
-            FILE *file = fopen("romfs:/calibration/display-gray-v2.f3curve", "rb");
-            status = file ? film_gray_curve_read(file, &curve) : FILM_IO;
-            if (file && fclose(file)) status = FILM_IO;
-            curve_loaded = status == FILM_OK;
-        }
-        if (status == FILM_OK) {
-            frame.recipe.input_tone.value[FILM_TONE_EV] =
-                film_tone_limit(FILM_TONE_EV,frame.recipe.input_tone.value[FILM_TONE_EV]+curve.ev);
-            options.raw_shadows=fmaxf(-2.5f,fminf(2.5f,options.raw_shadows+curve.shadows));
-            options.raw_midtones=fmaxf(-2.5f,fminf(2.5f,options.raw_midtones+curve.midtones));
-            options.raw_highlights=fmaxf(-2.5f,fminf(2.5f,options.raw_highlights+curve.highlights));
-            options.raw_shoulder=fmaxf(options.raw_shoulder,curve.shoulder);
-        }
     }
     if (status == FILM_OK && frame.recipe.lut_id[0] && frame.recipe.profile.strength > 0) {
         unsigned look_index = find_look(frame.recipe.lut_id);
@@ -1501,8 +1521,9 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
             shutter_elapsed_us(0, gpu.queue_wait_ticks), shutter_elapsed_us(0, gpu.layout_ticks),
             gpu.tiles, gpu.partitioned);
     if (status == FILM_OK && interactive) app.darkroom_preview_fast = use_half;
+    if (status == FILM_OK && interactive && raw && settings.shot_curve_mode == 1)
+        apply_raw_curve_preset(1);
     if (status == FILM_OK && interactive && !output_only) {
-        if (raw && settings.shot_curve_mode == 1) apply_raw_curve_preset(1);
         show_image(&room->composition_view, FILM_601_FULL);
         snprintf(app.status, sizeof app.status, "%s %ux%u - not saved%s",
                  use_half?"Fast preview":"Preview",room->preview.width,room->preview.height,
@@ -1513,12 +1534,17 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
     return status;
 }
 
+#ifdef FILM_AE_PROBE
+static C3D_RenderTarget *lab_top,*lab_bottom;
+#include "pica_entry.inc"
+#endif
+
 static void preview_darkroom(bool output_only)
 {
     if (!app.darkroom_ready) { update_status("Develop recipe", FILM_STATE, 0); return; }
     FilmRawScene *scene = app.decoded_id == app.darkroom_id ? &app.decoded_scene : NULL;
     FilmStatus status = render_darkroom(&app.room, app.darkroom_id, app.roll_preview_format, scene,
-                                       &app.decoded_calibration, app.settings, output_only);
+                                       &app.decoded_calibration, app.settings, output_only,NULL);
     if (status != FILM_OK) {
         snprintf(app.status,sizeof app.status,"Preview %s %s (%s)",app.room.failure_phase?app.room.failure_phase:"load",
                  film_status_name(status),app.settings.grain_gpu?"GPU":"CPU");
@@ -1582,7 +1608,7 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
     if (!film_runtime_source_valid("film-roll-preset-develop/v1")) return FILM_STATE;
     FilmDarkroom output = {0};
     FilmPixelFormat format = scene->pixels ? FILM_RAW10_RGGB : FILM_YUYV;
-    FilmStatus status = render_darkroom(&output, id, format, scene, calibration, app.batch_preset, true);
+    FilmStatus status = render_darkroom(&output, id, format, scene, calibration, app.batch_preset, true,NULL);
     if (status == FILM_OK) status = save_versioned_jpeg(&output, id, 'R');
     film_darkroom_discard(&output);
     if (app.log) fprintf(app.log, "source=film-roll-preset-develop/v1 id=%04u preset=%u status=%s\n",
@@ -2060,7 +2086,7 @@ static void darkroom_value(FilmDarkroomRow row, char *value, size_t size)
     case DARKROOM_GRAIN_AMOUNT: snprintf(value, size, "%.0f%%", r->grain_amount * 100); break;
     case DARKROOM_GRAIN_BACKEND:snprintf(value,size,"%s",app.settings.grain_gpu?"GPU mix":"CPU");break;
     case DARKROOM_RAW_CALIBRATION:snprintf(value,size,"%s",
-        app.settings.raw_calibration==1?"Gray original":app.settings.raw_calibration==2?"Gray v2 (trial)":"Off");break;
+        app.settings.raw_calibration==FILM_CCM_TRIAL?"CCM trial":"Off");break;
     case DARKROOM_RAW_CURVE:snprintf(value,size,"%s",
         app.darkroom_ready && app.roll_preview_format!=FILM_RAW10_RGGB?"RAW only":
         app.settings.shot_curve_mode==2?"Custom":app.settings.shot_curve_mode?"Shot (approx)":"Neutral");break;
@@ -2109,6 +2135,11 @@ static void draw_darkroom(u32 bg, u32 fg, u32 gold, u32 dim)
         }
         text_at(133, y - 1, 0.62f, selected ? bg : fg, line);
     }
+#ifdef FILM_AE_PROBE
+    if(app.room.row==DARKROOM_GRAIN_BACKEND)
+        text_at(12,184,.45f,gold,"Y: PICA Lab (180)   B: stop");
+    else
+#endif
     text_at(12, 184, 0.45f, fg, "^v Row  <> Edit  B+Pad Pan  A View  SELECT JPG");
     if (app.preset_confirm) {
         C2D_DrawRectSolid(18, 79, .6f, 284, 78, bg);
@@ -2591,15 +2622,14 @@ static bool ae_menu(C3D_RenderTarget *top,C3D_RenderTarget *bottom)
 
 int main(int argc, char **argv)
 {
-    const char *scene_qa_token=NULL;bool scene_qa_gray=false;
     const char *qa_token = NULL;
     const char *raw_qa_token = NULL;
     const char *raw_recover_token = NULL;
     bool raw_recover_only=false;
     bool qa_frames = false;
     for (int i = 1; i < argc; ++i) {
-        if(!strcmp(argv[i],"f3scene-gray"))scene_qa_gray=true;
-        if(!strncmp(argv[i],"f3sceneqa=",10)&&film_raw_qa_token_valid(argv[i]+10))scene_qa_token=argv[i]+10;
+        /* Retired chart-probe launches must not open the camera. */
+        if (!strcmp(argv[i],"f3scene-gray") || !strncmp(argv[i],"f3sceneqa=",10)) return 1;
         if (!strncmp(argv[i], "f3qa=", 5) && strlen(argv[i] + 5) == 32 &&
             strspn(argv[i] + 5, "0123456789abcdef") == 32) qa_token = argv[i] + 5;
         if (!strcmp(argv[i], "f3qa-frames")) qa_frames = true;
@@ -2646,22 +2676,6 @@ int main(int argc, char **argv)
     app.camera.runtime_log=app.log;
     if(app.log){setvbuf(app.log,NULL,_IOLBF,0);fprintf(app.log,"APP startup ms=%llu\n",(unsigned long long)osGetTime());fflush(app.log);}
     bool romfs_mounted = R_SUCCEEDED(romfsInit());
-    if(scene_qa_token){
-        if(!romfs_mounted){update_status("Scene probe ROMFS failed",FILM_IO,0);goto cleanup;}
-        char dir[256];snprintf(dir,sizeof dir,ROOT "scene-%s",scene_qa_token);
-        FilmRecipe recipe=film_default_recipe();recipe.grain_amount=0;
-        FilmDevelopOptions options={.raw_local=.35f,.raw_local_limit=1.5f};
-        FilmStatus result=film_raw_scene_probe("film-raw-scene-probe/v1",scene_qa_gray?"romfs:/rawqa/gray.F3S":"romfs:/rawqa/color.F3S",scene_qa_gray?"romfs:/calibration/display-gray.f3isp":"romfs:/calibration/display-color.f3isp",dir,&recipe,&options);
-        app.probe_title="RAW scene consistency probe";
-        snprintf(app.probe_rows[0],sizeof app.probe_rows[0],"%s; camera untouched",film_status_name(result));
-        snprintf(app.probe_rows[1],sizeof app.probe_rows[1],"FILMRAM HTTP 5000; START returns");draw(top,bottom);
-        if(result==FILM_OK){
-            char files[4][300];const char *paths[4];const char *names[]={"canvas.rgb16","samples.f32","preview.jpg","report.json"};
-            for(unsigned i=0;i<4;++i){snprintf(files[i],sizeof files[i],"%s/%s",dir,names[i]);paths[i]=files[i];}
-            film_app_evidence_serve(scene_qa_token,paths);
-        }
-        goto cleanup;
-    }
     if (romfs_mounted) {
         unsigned installed=0;FilmStatus installed_status=film_lut_install_missing("film-lut-install/v1",PACKED_LUTS,LUTS,&installed);
         film_log(app.log,"film-lut-install/v1",installed_status,installed);
@@ -2772,6 +2786,13 @@ int main(int argc, char **argv)
             } else gspWaitForVBlank();
             continue;
         }
+#ifdef FILM_AE_PROBE
+        if(app.ui.page==FILM_DARKROOM && keys==KEY_Y && !(held&KEY_SELECT) &&
+           app.room.row==DARKROOM_GRAIN_BACKEND && !app.probe_title && !app.save.thread) {
+            pica_probe("film-pica-suite/v1",top,bottom);
+            draw(top,bottom);continue;
+        }
+#endif
         if (app.ui.page==FILM_DARKROOM && keys==KEY_SELECT && !app.probe_title) {
             save_darkroom_preview();draw(top,bottom);continue;
         }

@@ -1,0 +1,19 @@
+; Pixel-aligned clip coordinates, independent texture addressing and blend weight
+.in pos v0
+.in a v1
+.in b v2
+.in c v3
+.in rgba v4
+.out p position
+.out u texcoord0
+.out v texcoord1
+.out w texcoord2
+.out color color
+.proc main
+    mov p, pos
+    mov u, a
+    mov v, b
+    mov w, c
+    mov color, rgba
+    end
+.end

@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class NeutralTests(unittest.TestCase):
     def test_raw_patch_and_invalid_coordinates(self):
-        source = ROOT / 'romfs/rawqa/gray.F3S'
-        profile = ROOT / 'romfs/calibration/display-gray.f3isp'
+        source = ROOT / 'tests/fixtures/rawqa/gray.F3S'
+        profile = ROOT / 'tests/fixtures/calibration/display-gray.f3isp'
         before = [hashlib.sha256(p.read_bytes()).digest() for p in (source, profile)]
         cmd = [str(ROOT / 'build/filmctl'), 'neutral-wb', str(source), str(profile)]
         result = subprocess.run(cmd + ['300', '240', '9', '9'], capture_output=True, text=True)

@@ -1,3 +1,5 @@
+#include "gpu_cost.h"
+#include "film_runtime_contract.h"
 #include "film.h"
 #include "darkroom.h"
 #include "raw_darkroom.h"
@@ -91,8 +93,17 @@ static void layout(void)
             assert(!seen[offset/4]);seen[offset/4]=1;
         }
         for(unsigned i=0;i<w*h;++i)assert(seen[i]);free(seen);
-        assert(film_gpu_texel_offset(0,h-1,w,h)==0&&film_gpu_texel_offset(1,h-1,w,h)==4);
-        assert(film_gpu_texel_offset(0,h-2,w,h)==8);
+        assert(film_gpu_texel_offset(0,0,w,h)==0&&film_gpu_texel_offset(1,0,w,h)==4);
+        assert(film_gpu_texel_offset(0,1,w,h)==8);
+    }
+    /* Independent decoder of PICA tile row and Morton Y for the exact
+     * 480-in-512 source and the 254-in-256 tile from device run 4321709043998. */
+    for(unsigned h=256;h<=512;h*=2){
+        unsigned w=h==256?256:1024;
+        for(unsigned y=0;y<(h==256?254:480);y++){
+            unsigned t=film_gpu_texel_offset(253,y,w,h)/4;
+            assert((t/64/(w/8))*8+((t>>1)&1)+((t>>2)&2)+((t>>3)&4)==y);
+        }
     }
     puts("PASS rectangular texture layout bijection, corners and 8px tile boundaries");
 }
@@ -125,6 +136,15 @@ static void grain_and_pair(void)
     for(unsigned kind=0;kind<3;++kind){p.coarse=kind==0?.2f:kind==1?.5f:.8f;
         assert(film_grain_response_prepare("film-grain-gpu-compose/v1",&frame.source,&p,&profile,NULL,planes,sigma,tone)==FILM_OK);
         assert(film_grain_response_prepare("film-grain-gpu-compose/v1",&frame.source,&p,&profile,NULL,again,second,tone2)==FILM_OK);
+        uint8_t row[254][5];
+        assert(film_grain_gpu_mask_row("fake",planes,sigma,tone,254,row)==FILM_STATE);
+        assert(film_grain_gpu_mask_row("film-grain-gpu-compose/v1",planes,sigma,tone,255,row)==FILM_INVALID);
+        assert(film_grain_gpu_mask_row("film-grain-gpu-compose/v1",planes,sigma,tone,254,row)==FILM_OK);
+        for(unsigned x=0;x<254;x++){
+            uint8_t single[5];
+            assert(film_grain_gpu_masks("film-grain-gpu-compose/v1",planes+3*x,sigma[x],tone[x],single)==FILM_OK);
+            assert(!memcmp(row[x],single,5));
+        }
         assert(!memcmp(planes,again,count*3*sizeof(float))&&!memcmp(sigma,second,count*sizeof(float)));
         FilmImage reference={0};assert(film_image_alloc(&reference,510,258,FILM_RGB24)==FILM_OK);memcpy(reference.pixels,frame.source.pixels,count*3);
         assert(film_grain_layered_texture("film-grain-layered/v1",&reference,&p,&profile,NULL)==FILM_OK);
@@ -179,4 +199,16 @@ static void grain_and_pair(void)
     film_image_free(&inset);film_frame_free(&frame);
     printf("PASS deterministic 3-scale masks, 254px boundaries, seed/size changes, single grain pass, composition/output and JPEG identity; software affine max error=%u/255\n",maximum);
 }
-int main(void){bad_pixels();layout();grain_and_pair();return 0;}
+int main(void)
+{
+    assert(film_runtime_source_valid("film-darkroom-gpu-cost/v1"));
+    assert(!film_runtime_source_valid("film-darkroom-gpu-cost/fake"));
+    uint64_t us[3][2]={{3000,1000},{90000,1000},{4000,2000}};
+    double ratio,saved;
+    assert(film_cost_summary(us,&ratio,&saved)&&ratio==3&&saved==2);
+    us[0][1]=5000;us[1][1]=100000;
+    assert(film_cost_summary(us,&ratio,&saved)&&ratio<1&&saved==-2);
+    us[1][1]=0;
+    assert(!film_cost_summary(us,&ratio,&saved));
+    bad_pixels();layout();grain_and_pair();return 0;
+}

@@ -11,10 +11,10 @@ class SceneTests(unittest.TestCase):
     def test_actual_C_calibrated_charts_and_immutable_sources(self):
         target=json.loads((ROOT/'tests/fixtures/raw-scene-targets.json').read_text())
         for case in ('color','gray'):
-            source=ROOT/f'romfs/rawqa/{case}.F3S';before=hashlib.sha256(source.read_bytes()).digest()
+            source=ROOT/f'tests/fixtures/rawqa/{case}.F3S';before=hashlib.sha256(source.read_bytes()).digest()
             with tempfile.TemporaryDirectory() as d:
                 out=Path(d)/case
-                cmd=[str(ROOT/'build/filmscene'),str(source),str(ROOT/f'romfs/calibration/display-{case}.f3isp'),str(out),'0','0','0','0','0','0','1.5']
+                cmd=[str(ROOT/'build/filmscene'),str(source),str(ROOT/f'tests/fixtures/calibration/display-{case}.f3isp'),str(out),'0','0','0','0','0','0','1.5']
                 r=subprocess.run(cmd,capture_output=True,text=True);self.assertEqual(r.returncode,0,r.stderr)
                 report=json.loads((out/'report.json').read_text());self.assertEqual(report['source'],'film-raw-scene-probe/v1')
                 samples=np.fromfile(out/'samples.f32',dtype='<f4');self.assertTrue(np.isfinite(samples).all());self.assertTrue((samples>1).any());self.assertTrue((samples<0).any())

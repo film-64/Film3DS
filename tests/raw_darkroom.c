@@ -1,4 +1,5 @@
 #include "raw_darkroom.h"
+#include "darkroom.h"
 #include "layered_grain.h"
 #include "film_runtime_contract.h"
 #include <assert.h>
@@ -182,7 +183,7 @@ static void local_and_offset(void)
 }
 static void calibration_contract(void)
 {
-    FILE *f=fopen("romfs/calibration/display-color.f3isp","rb");assert(f);
+    FILE *f=fopen("tests/fixtures/calibration/display-color.f3isp","rb");assert(f);
     FilmRawIsp p=film_raw_isp_default();
     assert(film_raw_profile_load("scheduler_decision:admitted",f,&p)==FILM_STATE);
     assert(film_raw_profile_load("film-raw-profile-load/v1",f,&p)==FILM_OK);fclose(f);
@@ -274,4 +275,32 @@ static void grain(void)
     printf("PASS layered grain deterministic density response: mean delta %.3f RMS %.3f\n",mean,square);
     film_image_free(&a);film_image_free(&b);
 }
-int main(void){half_scene_preview();unpack();isp();demosaic_edges();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+static void ccm_trial(void)
+{
+    FilmRawIsp isp=film_raw_isp_default();
+    assert(film_darkroom_isp_valid(0) && film_darkroom_isp_valid(FILM_CCM_TRIAL));
+    assert(!film_darkroom_isp_valid(1) && !film_darkroom_isp_valid(2) && !film_darkroom_isp_valid(4));
+    assert(film_raw_ccm_trial("film-raw-scene/v1",&isp)==FILM_STATE);
+    assert(film_raw_ccm_trial("unknown",&isp)==FILM_STATE && isp.ccm[0]==1);
+    assert(film_raw_ccm_trial("film-raw-ccm-trial/v1",NULL)==FILM_INVALID);
+    assert(film_raw_ccm_trial("film-raw-ccm-trial/v1",&isp)==FILM_OK);
+    uint16_t values[64];
+    FilmRaw10View raw={8,8,values};
+    for (int i=0;i<64;i++) values[i]=512;
+    FilmRawScene scene={0};
+    assert(film_raw_scene_prepare("film-raw-scene/v1",&raw,&isp,&scene)==FILM_OK);
+    for (int i=0;i<64;i++) {
+        FilmRgb pixel=scene.pixels[i];
+        assert(fabsf(pixel.r-512.f/1023)<1e-6f && fabsf(pixel.r-pixel.g)<1e-6f &&
+               fabsf(pixel.g-pixel.b)<1e-6f);
+    }
+    film_raw_scene_free(&scene);
+    for (int i=0;i<64;i++) values[i]=(i%2==0 && (i/8)%2==0)?1023:0;
+    assert(film_raw_scene_prepare("film-raw-scene/v1",&raw,&isp,&scene)==FILM_OK);
+    FilmRgb red=scene.pixels[36];
+    assert(fabsf(red.r-412.f/256)<1e-6f && fabsf(red.g+79.f/255)<1e-6f &&
+           fabsf(red.b+7.f/256)<1e-6f);
+    film_raw_scene_free(&scene);
+}
+
+int main(void){ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}

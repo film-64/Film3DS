@@ -183,6 +183,37 @@ static void gesture(void)
     assert(!film_debug_mode_key(&state,0));assert(!film_debug_mode_key(NULL,1));
     puts("PASS AABB up-up down-down debug ON/OFF and malformed gesture rejection");
 }
+static void retired_isp_presets(const char *path)
+{
+    FilmDarkroomPreset preset=film_darkroom_preset_default(), readback={0};
+    FilmPresetWriteDetail detail;
+    preset.recipe.white_balance.kelvin=4200;
+    assert(film_darkroom_preset_write(path,&preset,&detail)==FILM_OK);
+    unsigned char record[1024];
+    FILE *file=fopen(path,"rb");assert(file);
+    size_t n=fread(record,1,sizeof record,file);
+    assert(n>48 && n<sizeof record && feof(file) && !fclose(file));
+    for (unsigned id=1;id<=4;id++) {
+        if (id==FILM_CCM_TRIAL) continue;
+        preset.raw_calibration=id;
+        assert(film_darkroom_preset_write(path,&preset,&detail)==FILM_INVALID);
+        /* F3DP has a 48-byte options trailer including its CRC. */
+        record[n-48+2]=id;
+        uint32_t crc=UINT32_MAX;
+        for (size_t i=0;i<n-4;i++) {
+            crc^=record[i];
+            for (unsigned j=0;j<8;j++) crc=(crc>>1)^((crc&1)?0xedb88320u:0);
+        }
+        for (unsigned i=0;i<4;i++) record[n-4+i]=(unsigned char)(~crc>>(8*i));
+        file=fopen(path,"wb");assert(file && fwrite(record,1,n,file)==n && !fclose(file));
+        FilmStatus status=film_darkroom_preset_read(path,&readback);
+        if (id==4) assert(status==FILM_CORRUPT);
+        else assert(status==FILM_OK && readback.raw_calibration==0 &&
+                    readback.recipe.white_balance.kelvin==4200);
+    }
+    assert(!unlink(path));
+}
+
 static void darkroom_preset_smoke(void)
 {
     char directory[] = "build/preset-smoke.XXXXXX";
@@ -191,6 +222,7 @@ static void darkroom_preset_smoke(void)
     snprintf(preset_file, sizeof preset_file, "%s/preset-2.f3dp", directory);
     snprintf(alternate, sizeof alternate, "%s/preset-2.f3dp.bak", directory);
     snprintf(jpeg_file, sizeof jpeg_file, "%s/R0101-0001.JPG", directory);
+    retired_isp_presets(preset_file);
     FilmDarkroomPreset preset = film_darkroom_preset_default(), readback = {0};
     FilmPresetWriteDetail detail;
     assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK);
@@ -198,13 +230,17 @@ static void darkroom_preset_smoke(void)
     assert(film_darkroom_preset_write(preset_file, &preset, &detail) == FILM_OK);
     assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK);
     assert(film_darkroom_preset_is_default(&readback) && access(jpeg_file, F_OK) != 0);
+    preset.raw_calibration=4;
+    assert(film_darkroom_preset_write(preset_file,&preset,&detail)==FILM_INVALID);
+    preset.raw_calibration=FILM_CCM_TRIAL;
+    assert(!film_darkroom_preset_is_default(&preset));
     preset.recipe.white_balance = (FilmWhiteBalance){4200, 2, -1};
     preset.grain_size = 1.5f;
     assert(film_darkroom_preset_write(preset_file, &preset, &detail) == FILM_OK);
     assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK);
     assert(!film_darkroom_preset_is_default(&readback) && readback.recipe.white_balance.kelvin == 4200 &&
            readback.recipe.white_balance.red == 2 && readback.recipe.white_balance.blue == -1 &&
-           readback.grain_size == 1.5f && access(jpeg_file, F_OK) != 0);
+           readback.raw_calibration == FILM_CCM_TRIAL && readback.grain_size == 1.5f && access(jpeg_file, F_OK) != 0);
     write_text(alternate, "interrupted record");
     assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK && film_darkroom_preset_is_default(&readback));
     assert(film_darkroom_preset_write(preset_file, &preset, &detail) == FILM_OK);

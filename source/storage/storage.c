@@ -321,7 +321,7 @@ void film_darkroom_preset_normalize(FilmDarkroomPreset *preset)
 static FilmStatus preset_record(uint8_t data[PRESET_BYTES], const FilmDarkroomPreset *preset)
 {
     if (!preset || film_recipe_validate(&preset->recipe) != FILM_OK ||
-        (unsigned)preset->grain >= FILM_GRAIN_COUNT || preset->raw_calibration > 2 ||
+        (unsigned)preset->grain >= FILM_GRAIN_COUNT || !film_darkroom_isp_valid(preset->raw_calibration) ||
         preset->shot_curve_mode > 2) return FILM_INVALID;
     const float values[] = {preset->grain_size, preset->grain_shadow, preset->grain_mid,
         preset->grain_highlight, preset->chroma_denoise, preset->raw_shadows,
@@ -377,7 +377,8 @@ static FilmStatus decode_preset_record(uint8_t data[PRESET_BYTES], PresetSlot *s
     if (options[1] > 3) return FILM_CORRUPT;
     preset.halation = options[1] & 1;
     preset.grain_gpu = options[1] & 2;
-    preset.raw_calibration = options[2];
+    /* Only verified legacy records may carry retired manual profiles. */
+    preset.raw_calibration = (options[2]==1 || options[2]==2) ? 0 : options[2];
     preset.shot_curve_mode = options[3];
     float *values[] = {&preset.grain_size, &preset.grain_shadow, &preset.grain_mid,
         &preset.grain_highlight, &preset.chroma_denoise, &preset.raw_shadows,

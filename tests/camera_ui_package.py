@@ -14,6 +14,20 @@ from camera_runtime_contract import CONTRACT_MATRIX, RUNTIME_INTERNAL_FIELDS, he
 from camera_ui15_package import checked_manifest, deploy, stage, prepare_deployment
 
 class UiPackageTests(unittest.TestCase):
+    def test_ccm_trial_contract(self):
+        key = "film-raw-ccm-trial/v1"
+        rule = CONTRACT_MATRIX[key]
+        self.assertEqual((rule["compute"],rule["proof"],rule["lane_admission"],rule["override"]),
+                         (False,"none",False,None))
+        self.assertEqual(rule["preset_value"],3)
+        with self.assertRaises(ValueError):
+            header({**CONTRACT_MATRIX,key:dict(rule,words=(0,)*9)})
+        main = (ROOT/"source/platform/main_3ds.c").read_text()
+        self.assertIn("app.decoded_calibration != app.settings.raw_calibration",main)
+        self.assertIn('film_raw_ccm_trial("film-raw-ccm-trial/v1", &raw_isp)',main)
+        self.assertNotIn("isp_key == 1",main)
+        self.assertIn('?"CCM trial"',main)
+
     def test_raw_only_shutter_and_existing_recovery(self):
         shutter=CONTRACT_MATRIX["film-camera-shutter-raw/v1"]
         self.assertTrue(shutter["compute"])
@@ -259,7 +273,7 @@ class UiPackageTests(unittest.TestCase):
         preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
         self.assertIn("film_darkroom_scene_preview",preview)
         self.assertIn("*calibration != isp_key",preview)
-        self.assertIn("unsigned isp_key = settings.raw_calibration ? 1u : 0u;",preview)
+        self.assertIn("unsigned isp_key = settings.raw_calibration;",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
         self.assertIn("if (lut->has_transfer)",preview)
         self.assertNotIn("film_lut_free(&lut);",preview)
@@ -320,21 +334,21 @@ class UiPackageTests(unittest.TestCase):
         self.assertLess(shutdown.index("finish_capture(true)"),shutdown.index("film_camera_close"))
         self.assertLess(shutdown.index("film_camera_close"),shutdown.index("\ncleanup:"))
 
-    def test_gray_v2_trial_and_both_grain_backend_display_fixes(self):
+    def test_retired_profiles_excluded_and_both_grain_backend_display_fixes(self):
         main=(ROOT/"source/platform/main_3ds.c").read_text()
         gpu=(ROOT/"source/platform/grain_gpu_3ds.c").read_text()
         geometry=(ROOT/"include/preview_texture.h").read_text()
         layout=(ROOT/"include/gpu_layout.h").read_text()
-        profile=(ROOT/"romfs/calibration/display-gray-v2.f3curve").read_text()
-        original=(ROOT/"romfs/calibration/display-gray.f3isp").read_text()
-        self.assertTrue(profile.startswith("F3GRAYCURVE1\n"))
-        self.assertTrue(original.startswith("F3ISP1\n"))
-        self.assertIn('fopen("romfs:/calibration/display-gray.f3isp", "rb")',main)
-        self.assertNotIn('"Display color":app.settings.raw_calibration',main)
-        self.assertIn('raw && settings.raw_calibration == 2',main)
-        self.assertIn('film_gray_curve_read(file, &curve)',main)
-        self.assertIn('"Gray original"',main)
-        self.assertIn('"Gray v2 (trial)"',main)
+        self.assertNotIn("film-raw-scene-deploy/v1",CONTRACT_MATRIX)
+        self.assertIn("!film_darkroom_isp_valid(settings.raw_calibration)",main)
+        self.assertIn("app.settings.raw_calibration==0 ? FILM_CCM_TRIAL : 0",main)
+        for token in ("Gray original","Gray v2","display-gray","display-color",
+                      "film_gray_curve_read","film_raw_profile_load","film_raw_scene_probe"):
+            self.assertNotIn(token,main)
+        self.assertEqual(set(CONTRACT_MATRIX["film-camera-ui-package/v1"]["romfs_exclude"]),
+                         {"calibration","rawqa"})
+        for name in ("calibration","rawqa"):
+            self.assertFalse((ROOT/"romfs"/name).exists())
         self.assertIn('film_preview_texture_dims(image->width,image->height,&tex_w,&tex_h)',main)
         self.assertIn('film_preview_texture_dims(app.image_width,app.image_height,&tw,&th)',main)
         self.assertIn('sub.right=tw/(float)PREVIEW_TEX_SIDE',main)
@@ -344,6 +358,39 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("FilmGpuReadbackAxes",layout)
         self.assertIn("film_preview_texture_dims",geometry)
         self.assertNotIn("bool flip=top[2]",gpu)
+
+    def test_gpu_cost_is_explicit_and_local(self):
+        rule=CONTRACT_MATRIX["film-darkroom-gpu-cost/v1"]
+        self.assertEqual((rule["compute"],rule["lane_admission"],rule["override"],rule["proof"],rule["retries"]),
+                         (True,False,None,"local_trace",0))
+        probe=(ROOT/"source/platform/gpu_cost_3ds.inc").read_text()
+        self.assertLess(probe.index('strcmp(source,"film-darkroom-gpu-cost/v1")'),probe.index('mkdir('))
+        self.assertLess(probe.index('!film_runtime_source_valid(source)'),probe.index('render_darkroom('))
+        self.assertLess(probe.index('elapsed=cost_us'),probe.index('sample=cost_sample'))
+        self.assertIn("app.decoded_id!=app.darkroom_id",probe)
+        self.assertNotIn("open_darkroom_original(",probe)
+        self.assertIn("bench_timing",RUNTIME_INTERNAL_FIELDS)
+
+    def test_render_lab_boundaries(self):
+        for name in ("film-render-lab-report/v1","film-darkroom-comparison/v1","film-gpu-combiner-lab/v1"):
+            rule=CONTRACT_MATRIX[name]
+            self.assertEqual((rule["compute"],rule["lane_admission"],rule["override"],rule["proof"],rule["retries"]),
+                             (True,False,None,"local_trace",0))
+        probe=(ROOT/"source/platform/gpu_cost_3ds.inc").read_text()
+        self.assertLess(probe.index("lab_colors(&lab,&neutral)"),probe.index("for(unsigned pass="))
+        self.assertNotIn("lab_colors(",probe.split("for(unsigned pass=",1)[1])
+        lab=(ROOT/"source/platform/color_lab_3ds.inc").read_text()
+        self.assertIn("open_darkroom_original(app.darkroom_id",lab)
+        self.assertIn('film_render_lab("film-darkroom-comparison/v1"',lab)
+        self.assertIn("lab_method",RUNTIME_INTERNAL_FIELDS)
+        compute=(ROOT/"source/debug/render_lab.c").read_text()
+        for token in ("film_raw_profile_load","film_gray_curve_read","display-gray","display-color"):
+            self.assertNotIn(token,compute)
+        self.assertIn("app.decoded_calibration?&neutral:&app.decoded_scene",probe)
+        self.assertIn("FilmDarkroomPreset settings=film_darkroom_preset_default()",probe)
+        self.assertIn("film_raw_frame_scene(&frame,NULL,uncalibrated)",lab)
+        self.assertIn("unsigned calibration=0;",probe)
+        self.assertIn("C2D_SetTintMode(C2D_TintSolid)",(ROOT/"source/platform/grain_gpu_3ds.c").read_text())
 
     def test_gpu_final_composition_reuses_resources_and_cache(self):
         gpu=(ROOT/"source/platform/grain_gpu_3ds.c").read_text()
@@ -410,7 +457,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual(loop.count("sync_darkroom();"),1)
         preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
         self.assertIn("*calibration != isp_key",preview)
-        self.assertIn("unsigned isp_key = settings.raw_calibration ? 1u : 0u;",preview)
+        self.assertIn("unsigned isp_key = settings.raw_calibration;",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
         self.assertIn("if (lut->has_transfer)",preview)
         self.assertNotIn("film_lut_free(&lut);",preview)
@@ -476,6 +523,13 @@ class UiPackageTests(unittest.TestCase):
         edit = main.split("static void adjust_darkroom",1)[1].split("static FilmStatus update_preview",1)[0]
         self.assertIn("app.settings.shot_curve_mode = target;", edit)
         self.assertNotIn("shot_reference(",edit)
+        guard = edit.split("if (curve_edit && app.darkroom_ready && app.settings.shot_curve_mode == 1)",1)[1].split("bool geometry",1)[0]
+        for check in ("!app.shot_matrix.fitted", "app.decoded_id != app.darkroom_id",
+                      "app.decoded_calibration !=", "return;"):
+            self.assertLess(guard.index(check), guard.index("apply_raw_curve_preset(1)"))
+        self.assertLess(edit.index("apply_raw_curve_preset(1)"),edit.index("film_darkroom_adjust("))
+        self.assertLess(edit.index("film_darkroom_adjust("),edit.index("if (curve_edit)"))
+        self.assertIn("interactive && raw && settings.shot_curve_mode == 1)\n        apply_raw_curve_preset(1);", main)
         render=main.split("static FilmStatus render_darkroom",1)[1].split("static void preview_darkroom",1)[0]
         self.assertIn("if (!reference.fitted) status = read_shot_reference(id, scene, &reference);",render)
         self.assertIn('film_exposure_matrix_read("film-exposure-matrix-read/v1"',main)

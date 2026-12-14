@@ -10,7 +10,14 @@ void film_3ds_develop_release(void);
 FilmStatus film_3ds_canvas_output(const char *,const FilmDevelopCanvas *,const FilmRecipe *,
     const FilmDevelopOptions *,FilmImage *);
 
+enum { FILM_LAB_NORMAL, FILM_LAB_TEV, FILM_LAB_OVERLAY, FILM_LAB_HYBRID };
+#ifdef FILM_AE_PROBE
+FilmStatus film_3ds_lab_output(const char *,const FilmDevelopCanvas *,const FilmRecipe *,
+    const FilmDevelopOptions *,FilmImage *);
+#endif
 typedef struct FilmGpuOutputTiming {
+    unsigned lab_method;
+    uint64_t hybrid_cpu_ticks;
     uint64_t cpu_prepare_ticks, upload_ticks, submit_ticks, transfer_ticks;
     uint64_t queue_wait_ticks, layout_ticks, output_ticks;
     unsigned tiles;

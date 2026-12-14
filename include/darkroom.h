@@ -11,6 +11,13 @@ typedef enum {
     DARKROOM_GRAIN_SIZE,DARKROOM_GRAIN_SHADOW,DARKROOM_GRAIN_MID,DARKROOM_GRAIN_HIGH,DARKROOM_GRAIN_BACKEND,DARKROOM_DENOISE,DARKROOM_RAW_CALIBRATION,DARKROOM_RAW_CURVE,DARKROOM_RAW_SHADOWS,DARKROOM_RAW_MIDTONES,DARKROOM_RAW_HIGHLIGHTS,DARKROOM_RAW_SHOULDER,DARKROOM_RAW_LOCAL,DARKROOM_SAVE_PRESET,DARKROOM_ROW_COUNT
 } FilmDarkroomRow;
 
+/* Persisted F3DP IDs 1 and 2 are retired. Never reuse them. */
+enum { FILM_CCM_TRIAL=3 };
+static inline bool film_darkroom_isp_valid(unsigned profile)
+{
+    return profile==0 || profile==FILM_CCM_TRIAL;
+}
+
 typedef struct {
     FilmRecipe recipe;
     FilmGrain grain;

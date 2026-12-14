@@ -10,7 +10,7 @@
 static void gray_candidate(void)
 {
     FilmExposureCurve curve={.ev=1.f};
-    FILE *f=fopen("romfs/calibration/display-gray-v2.f3curve","rb");
+    FILE *f=fopen("tests/fixtures/calibration/display-gray-v2.f3curve","rb");
     assert(f);
     assert(film_gray_curve_read(f,&curve)==FILM_OK);
     assert(fclose(f)==0);

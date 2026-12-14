@@ -2,7 +2,7 @@
 
 Usage:
  python3 tools/gray_pair_report.py --dng ROLL0001.DNG --yuv ROLL0001.F3Y \
-   --calibration romfs/calibration/display-gray.f3isp --output pair.json
+   --calibration tests/fixtures/calibration/display-gray.f3isp --output pair.json
  Optional matched 21-cell rectangles (left,top,right,bottom) from one fixed chart:
    --preview-roi 0 210 640 280 --raw-roi 0 210 640 280
 

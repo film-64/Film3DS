@@ -28,6 +28,10 @@ build/filmctl: $(CORE) $(HEADERS) tools/host.c
 build/filmraw: $(CORE) $(HEADERS) tools/raw_darkroom_host.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tools/raw_darkroom_host.c $(LDFLAGS) $(LDLIBS) -o $@
+build/offline-scene: $(CORE) $(HEADERS) tools/offline_scene.c
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tools/offline_scene.c $(LDFLAGS) $(LDLIBS) -o $@
+
 build/filmscene: $(CORE) $(HEADERS) tools/raw_scene_host.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tools/raw_scene_host.c $(LDFLAGS) $(LDLIBS) -o $@

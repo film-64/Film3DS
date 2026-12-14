@@ -25,6 +25,9 @@ def stage(out, luts, grain_texture=None):
         raise ValueError("require standalone .cube LUT files")
     if any(Path(str(cube)+".f3a").exists() for cube in cubes):
         raise ValueError("Sidecar adapters are SD-only: copy matching .cube + .cube.f3a to SD luts; bundling would omit the adapter")
+    for retired in CONTRACT_MATRIX["film-camera-ui-package/v1"]["romfs_exclude"]:
+        if (ROOT/"romfs"/retired).exists():
+            raise ValueError(f"Retired manual calibration resource: {retired}")
     if out.exists():
         raise FileExistsError(out)
     out.mkdir(parents=True)

@@ -232,9 +232,8 @@ FilmStatus film_grain_response_prepare(const char *source,const FilmImage *im,co
     return FILM_OK;
 }
 
-FilmStatus film_grain_gpu_masks(const char *source,const float planes[3],float sigma,uint8_t tone,uint8_t masks[5])
+static FilmStatus grain_masks(const float planes[3],float sigma,uint8_t tone,uint8_t masks[5])
 {
-    if(!source||strcmp(source,"film-grain-gpu-compose/v1")||!film_runtime_source_valid(source))return FILM_STATE;
     if(!planes||!masks||!valid(sigma,0,.7f))return FILM_INVALID;
     uint8_t result[5];float gain=1;unsigned accumulator=128;
     for(unsigned i=0;i<3;++i){
@@ -260,4 +259,21 @@ FilmStatus film_grain_gpu_masks(const char *source,const float planes[3],float s
     result[3]=(uint8_t)lroundf(clamp(bias,0,1)*255);
     result[4]=(uint8_t)lroundf(clamp(-bias,0,1)*255);
     memcpy(masks,result,sizeof result);return FILM_OK;
+}
+
+FilmStatus film_grain_gpu_mask_row(const char *source,const float *planes,const float *sigma,
+    const uint8_t *tone,unsigned width,uint8_t (*out)[5])
+{
+    if(!source||strcmp(source,"film-grain-gpu-compose/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!planes||!sigma||!tone||!out||!width||width>FILM_GPU_COMPOSE_CORE)return FILM_INVALID;
+    for(unsigned x=0;x<width;x++){
+        FilmStatus s=grain_masks(planes+3*x,sigma[x],tone[x],out[x]);
+        if(s!=FILM_OK)return s;
+    }
+    return FILM_OK;
+}
+
+FilmStatus film_grain_gpu_masks(const char *source,const float planes[3],float sigma,uint8_t tone,uint8_t masks[5])
+{
+    return film_grain_gpu_mask_row(source,planes,&sigma,&tone,1,(uint8_t (*)[5])masks);
 }

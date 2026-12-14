@@ -21,6 +21,7 @@
 #define FILM_CAPTURE_RAW_BYTES 614400u
 #define FILM_CAPTURE_TRANSFER_UNIT 5120u
 #define FILM_CAPTURE_DMA_GUARD 256u
+#define FILM_BATCH20_ARM1 {412,-78,-78,-79,363,-29,-7,-104,367}
 #define FILM_RAW_MAX_PIXELS 786432u
 #define FILM_RAW_MAX_BAD_PIXELS 4096u
 #define FILM_RAW_DEMOSAIC_GREEN_WEIGHT_OFFSET 0.015625f
@@ -132,6 +133,15 @@ static inline bool film_runtime_source_valid(const char *source)
     if (!strcmp(source, "film-app-raw-export-pair/v1")) return true;
     if (!strcmp(source, "film-grain-gpu-mix/v1")) return true;
     if (!strcmp(source, "film-grain-gpu-compose/v1")) return true;
+    if (!strcmp(source, "film-pica-suite/v1")) return true;
+    if (!strcmp(source, "film-offline-isp/v1")) return true;
+    if (!strcmp(source, "film-offline-looks/v1")) return true;
+    if (!strcmp(source, "film-offline-replay/v1")) return true;
+    if (!strcmp(source, "film-pica-report/v1")) return true;
+    if (!strcmp(source, "film-render-lab-report/v1")) return true;
+    if (!strcmp(source, "film-darkroom-comparison/v1")) return true;
+    if (!strcmp(source, "film-gpu-combiner-lab/v1")) return true;
+    if (!strcmp(source, "film-darkroom-gpu-cost/v1")) return true;
     if (!strcmp(source, "film-darkroom-gpu-output/v1")) return true;
     if (!strcmp(source, "film-darkroom-render-pair/v1")) return true;
     if (!strcmp(source, "film-grain-texture-build/v1")) return true;
@@ -139,7 +149,7 @@ static inline bool film_runtime_source_valid(const char *source)
     if (!strcmp(source, "film-grain-layered/v1")) return true;
     if (!strcmp(source, "film-raw-bad-pixel/v1")) return true;
     if (!strcmp(source, "film-raw10-unpack/v1")) return true;
-    if (!strcmp(source, "film-raw-scene-deploy/v1")) return true;
+    if (!strcmp(source, "film-raw-ccm-trial/v1")) return true;
     if (!strcmp(source, "film-raw-scene/v1")) return true;
     if (!strcmp(source, "film-raw-scene-grade/v1")) return true;
     if (!strcmp(source, "film-raw-profile-load/v1")) return true;

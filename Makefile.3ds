@@ -7,6 +7,9 @@ DEVKITARM ?= $(DEVKITPRO)/devkitARM
 include $(DEVKITARM)/3ds_rules
 export PATH := $(DEVKITPRO)/tools/bin:$(PATH)
 
+ifneq ($(strip $(wildcard $(CURDIR)/romfs/calibration $(CURDIR)/romfs/rawqa)),)
+$(error Retired chart assets must not be bundled)
+endif
 APP_TITLE := $(if $(AE_PROBE),FilmAEProbe,Film3DS)
 APP_DESCRIPTION := Film camera and darkroom
 APP_AUTHOR := Film3DS

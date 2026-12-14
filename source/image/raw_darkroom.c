@@ -22,6 +22,22 @@ static unsigned reflect(int x,unsigned n)
 FilmRawIsp film_raw_isp_default(void)
 { return (FilmRawIsp){.cfa=FILM_RGGB,.white=1023,.local_limit_ev=2,.wb={1,1,1},.ccm={1,0,0,0,1,0,0,0,1}}; }
 
+FilmStatus film_raw_ccm_trial(const char *source,FilmRawIsp *out)
+{
+    if (!admitted(source,"film-raw-ccm-trial/v1")) return FILM_STATE;
+    if (!out) return FILM_INVALID;
+    /* Preserve neutral RGB. No per-shot AWB or additional tone encoding. */
+    static const int words[9]=FILM_BATCH20_ARM1;
+    FilmRawIsp isp=film_raw_isp_default();
+    for (unsigned i=0;i<9;i+=3) {
+        int sum=words[i]+words[i+1]+words[i+2];
+        if (sum<=0) return FILM_INVALID;
+        for (unsigned j=i;j<i+3;j++) isp.ccm[j]=(float)words[j]/sum;
+    }
+    *out=isp;
+    return FILM_OK;
+}
+
 FilmStatus film_raw10_unpack(const char *source,const uint8_t *wire,size_t bytes,
     unsigned w,unsigned h,uint16_t *samples,size_t capacity)
 {

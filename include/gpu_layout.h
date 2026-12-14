@@ -45,7 +45,10 @@ static inline bool film_gpu_readback_axes(const uint8_t *data,unsigned side,
  * Callers supply valid coordinates and power-of-two dimensions >= 8. */
 static inline unsigned film_gpu_texel_offset(unsigned x,unsigned y,unsigned w,unsigned h)
 {
-    unsigned row=h-1-y,tile=(x>>3)+(row>>3)*(w/8);
+    /* C2D top V=1 already selects memory row zero. Inverting here
+     * exposed the padded bottom 32 rows of a 640x480 photo. */
+    (void)h;
+    unsigned row=y,tile=(x>>3)+(row>>3)*(w/8);
     unsigned morton=(x&1)|((row&1)<<1)|((x&2)<<1)|((row&2)<<2)|((x&4)<<2)|((row&4)<<3);
     return (tile*64+morton)*4;
 }

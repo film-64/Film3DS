@@ -86,23 +86,31 @@ static FilmStatus upload(const FilmImage *im,unsigned x0,unsigned y0,unsigned tw
                          FilmGpuOutputTiming *timing)
 {
     uint64_t ticks = stage_tick(timing);
-    for(unsigned y=0;y<SIDE;++y)for(unsigned x=0;x<SIDE;++x){
-        bool valid=x<tw&&y<th;size_t i=(size_t)(y0+y)*im->width+x0+x;
-        const float zero[3]={0};uint8_t masks[5];
-        FilmStatus status=film_grain_gpu_masks("film-grain-gpu-compose/v1",valid?gpu_workspace.planes+3*i:zero,
-            valid?gpu_workspace.sigma[i]:0,valid?gpu_workspace.response_code[i]:0,masks);
-        if(status!=FILM_OK)return status;
-        for(unsigned layer=0;layer<3;++layer)rgba(layer,x,y,masks[layer],masks[layer],masks[layer]);
-        const uint8_t *pixel=valid?im->pixels+3*i:NULL;
-        if(!resident_photo)rgba(3,x,y,pixel?pixel[0]:0,pixel?pixel[1]:0,pixel?pixel[2]:0);
-        /* sRGB power segment: (C + .055) * gain - .055.
-         * PICA handles final RGB multiply/add/subtract. The exact CPU density
-         * backend remains available; the toe and RGBA8 rounding are approximate. */
-        uint8_t positive=masks[3],negative=masks[4];
-        unsigned mask=valid?(resident_photo?gpu_workspace.zero_mask[i]:
-            (unsigned)(!pixel[0])|((unsigned)(!pixel[1])<<1)|((unsigned)(!pixel[2])<<2)):7;
-        rgba(4,x,y,mask&1?0:positive,mask&2?0:positive,mask&4?0:positive);
-        rgba(5,x,y,negative,negative,negative);
+    const uint8_t neutral[5]={128,128,128,0,0};
+    uint8_t row[CORE][5];
+    for(unsigned y=0;y<SIDE;++y){
+        size_t base=(size_t)(y0+y)*im->width+x0;
+        if(y<th){
+            FilmStatus status=film_grain_gpu_mask_row("film-grain-gpu-compose/v1",
+                gpu_workspace.planes+3*base,gpu_workspace.sigma+base,gpu_workspace.response_code+base,tw,row);
+            if(status!=FILM_OK)return status;
+        }
+        for(unsigned x=0;x<SIDE;++x){
+        bool valid=x<tw&&y<th;
+        size_t i=base+x;
+        const uint8_t *masks=valid?row[x]:neutral;
+            for(unsigned layer=0;layer<3;++layer)rgba(layer,x,y,masks[layer],masks[layer],masks[layer]);
+            const uint8_t *pixel=valid?im->pixels+3*i:NULL;
+            if(!resident_photo)rgba(3,x,y,pixel?pixel[0]:0,pixel?pixel[1]:0,pixel?pixel[2]:0);
+            /* sRGB power segment: (C + .055) * gain - .055.
+             * PICA handles final RGB multiply/add/subtract. The exact CPU density
+             * backend remains available; the toe and RGBA8 rounding are approximate. */
+            uint8_t positive=masks[3],negative=masks[4];
+            unsigned mask=valid?(resident_photo?gpu_workspace.zero_mask[i]:
+                (unsigned)(!pixel[0])|((unsigned)(!pixel[1])<<1)|((unsigned)(!pixel[2])<<2)):7;
+            rgba(4,x,y,mask&1?0:positive,mask&2?0:positive,mask&4?0:positive);
+            rgba(5,x,y,negative,negative,negative);
+        }
     }
     if (timing) {
         timing->cpu_prepare_ticks += svcGetSystemTick() - ticks;
@@ -122,7 +130,7 @@ static bool draw_texture(C3D_Tex *texture)
 static void blend(GPU_BLENDEQUATION equation,GPU_BLENDFACTOR src,GPU_BLENDFACTOR dst)
 {C3D_AlphaBlend(equation,GPU_BLEND_ADD,src,dst,GPU_ONE,GPU_ZERO);}
 static FilmStatus render_tile(FilmImage *out,unsigned x0,unsigned y0,unsigned tw,unsigned th,const FilmRect *source,bool grain,
-                              FilmGpuOutputTiming *timing)
+                              FilmGpuOutputTiming *timing,unsigned method)
 {
     uint64_t ticks = stage_tick(timing);
     if(R_FAILED(GSPGPU_FlushDataCache(gpu_workspace.readback,SIDE*SIDE*4))||!C3D_FrameBegin(0))return FILM_DEVICE;
@@ -148,8 +156,30 @@ static FilmStatus render_tile(FilmImage *out,unsigned x0,unsigned y0,unsigned tw
         Tex3DS_SubTexture sub={source->width,source->height,0,1,
             source->width/(float)gpu_workspace.photo.width,1-source->height/(float)gpu_workspace.photo.height};
         C3D_TexBind(0,&gpu_workspace.photo);
-        ok=C2D_DrawImageAt((C2D_Image){&gpu_workspace.photo,&sub},-(float)x0,-(float)y0,0,NULL,
+        C2D_ImageTint *multiply=NULL;
+#ifdef FILM_AE_PROBE
+        /* Same RGB8 operation in one texture draw or a separate blend.
+         * Display-code modulation only. Never substitute it for linear EV. */
+        C2D_ImageTint tint;
+        const u32 coeff=C2D_Color32(192,224,160,255);
+        if(method==FILM_LAB_TEV){
+            C2D_PlainImageTint(&tint,coeff,1.f);
+            multiply=&tint;
+            C2D_SetTintMode(C2D_TintMult);
+        }
+#else
+        (void)method;
+#endif
+        ok=C2D_DrawImageAt((C2D_Image){&gpu_workspace.photo,&sub},-(float)x0,-(float)y0,0,multiply,
             out->width/(float)source->width,out->height/(float)source->height)&&ok;C2D_Flush();
+#ifdef FILM_AE_PROBE
+        if(method==FILM_LAB_TEV)C2D_SetTintMode(C2D_TintSolid);
+        if(method==FILM_LAB_OVERLAY){
+            blend(GPU_BLEND_ADD,GPU_ZERO,GPU_SRC_COLOR);
+            ok=C2D_DrawRectSolid(0,0,0,SIDE,SIDE,coeff)&&ok;
+            C2D_Flush();
+        }
+#endif
     }else ok=draw_texture(gpu_workspace.maps+3)&&ok;
     if(grain){
     blend(GPU_BLEND_ADD,GPU_DST_COLOR,GPU_SRC_COLOR);ok=draw_texture(&gpu_workspace.gain)&&ok;
@@ -207,7 +237,7 @@ FilmStatus film_3ds_grain_layered(const char *source,FilmImage *im,const FilmLay
     FilmImage result={0};s=film_image_alloc(&result,im->width,im->height,FILM_RGB24);
     for(unsigned y=0;s==FILM_OK&&y<im->height;y+=CORE)for(unsigned x=0;s==FILM_OK&&x<im->width;x+=CORE){
         unsigned w=im->width-x<CORE?im->width-x:CORE,h=im->height-y<CORE?im->height-y:CORE;
-        s=upload(im,x,y,w,h,false,NULL);if(s==FILM_OK)s=render_tile(&result,x,y,w,h,NULL,true,NULL);
+        s=upload(im,x,y,w,h,false,NULL);if(s==FILM_OK)s=render_tile(&result,x,y,w,h,NULL,true,NULL,0);
     }
     C3D_TexBind(0,NULL);
     if(s==FILM_OK){FilmImage previous=*im;*im=result;result=previous;}
@@ -279,8 +309,8 @@ static FilmStatus prepare_photo(const FilmDevelopCanvas *canvas,FilmRect crop,Fi
     if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - ticks;
     return FILM_OK;
 }
-FilmStatus film_3ds_canvas_output(const char *source,const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
-    const FilmDevelopOptions *options,FilmImage *out)
+static FilmStatus canvas_output(const char *source,const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
+    const FilmDevelopOptions *options,FilmImage *out,unsigned method)
 {
     if(!source||strcmp(source,"film-darkroom-gpu-output/v1")||!film_runtime_source_valid(source))return FILM_STATE;
     if(!canvas||!canvas->pixels||!recipe||!options||!out||out->pixels||film_recipe_validate(recipe)!=FILM_OK)return FILM_INVALID;
@@ -320,10 +350,49 @@ FilmStatus film_3ds_canvas_output(const char *source,const FilmDevelopCanvas *ca
     for(unsigned y=0;s==FILM_OK&&y<result.height;y+=CORE)for(unsigned x=0;s==FILM_OK&&x<result.width;x+=CORE){
         unsigned tw=result.width-x<CORE?result.width-x:CORE,th=result.height-y<CORE?result.height-y:CORE;
         if(grain)s=upload(&result,x,y,tw,th,true,timing);
-        if(s==FILM_OK)s=render_tile(&result,x,y,tw,th,&crop,grain,timing);
+        if(s==FILM_OK)s=render_tile(&result,x,y,tw,th,&crop,grain,timing,method);
     }
     C3D_TexBind(0,NULL);
     if(s==FILM_OK)*out=result;else film_image_free(&result);
     if (timing) timing->output_ticks = svcGetSystemTick() - start;
     return s;
 }
+
+FilmStatus film_3ds_canvas_output(const char *source,const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
+    const FilmDevelopOptions *options,FilmImage *out)
+{
+    return canvas_output(source,canvas,recipe,options,out,FILM_LAB_NORMAL);
+}
+
+#ifdef FILM_AE_PROBE
+FilmStatus film_3ds_lab_output(const char *source,const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
+    const FilmDevelopOptions *options,FilmImage *out)
+{
+    if(!film_runtime_source_valid("film-gpu-combiner-lab/v1") || !options || !options->output_timing ||
+       !recipe || recipe->filter!=FILM_BILINEAR || recipe->sharpness || !options->layered_grain)return FILM_STATE;
+    unsigned method=options->output_timing->lab_method;
+    if(method==FILM_LAB_TEV || method==FILM_LAB_OVERLAY){
+        if(recipe->grain_amount)return FILM_STATE;
+        return canvas_output(source,canvas,recipe,options,out,method);
+    }
+    if(method!=FILM_LAB_HYBRID || !options->grain_profile || !out || out->pixels)return FILM_STATE;
+    FilmRecipe resize=*recipe;
+    resize.grain_amount=0;
+    FilmImage tmp={0};
+    FilmRect crop;
+    FilmStatus s=canvas_output(source,canvas,&resize,options,&tmp,0);
+    uint64_t start=svcGetSystemTick();
+    if(s==FILM_OK)s=film_composition_rect(canvas->width,canvas->height,recipe,&crop);
+    if(s==FILM_OK){
+        FilmLayeredGrain p={.amount=recipe->grain_amount,.size=options->grain_size,
+            .coarse=options->grain==FILM_GRAIN_FINE?.2f:options->grain==FILM_GRAIN_COARSE?.8f:.5f,
+            .shadow=options->grain_shadow,.mid=options->grain_mid,.highlight=options->grain_highlight,
+            .reference_width=crop.width,.seed=recipe->grain_seed};
+        s=film_grain_layered_texture("film-grain-layered/v1",&tmp,&p,options->grain_profile,options->grain_texture);
+    }
+    options->output_timing->hybrid_cpu_ticks=svcGetSystemTick()-start;
+    options->output_timing->output_ticks+=options->output_timing->hybrid_cpu_ticks;
+    if(s==FILM_OK)*out=tmp;else film_image_free(&tmp);
+    return s;
+}
+#endif

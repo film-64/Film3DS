@@ -37,7 +37,7 @@ class GrayPairReportTest(unittest.TestCase):
             struct.pack_into("<I",hdr,56,zlib.crc32(yuv))
             struct.pack_into("<I",hdr,60,zlib.crc32(hdr[:60]))
             f3y=d/"ROLL0001.F3Y";f3y.write_bytes(hdr+yuv)
-            result=m.analyze(dng,f3y,ROOT/"romfs/calibration/display-gray.f3isp",
+            result=m.analyze(dng,f3y,ROOT/"tests/fixtures/calibration/display-gray.f3isp",
                              (0,210,640,290),(0,210,640,290))
             self.assertEqual(result["record"]["source_crc"],crc)
             self.assertEqual(len(result["patches"]),21)
