@@ -55,7 +55,7 @@
 - [ ] **38 CCM、WB、曝光矩阵合并计算** · P1 · 待处理 · 基线「未完成」 · 合法线性阶段等价及偏移
 - [ ] **39 固定调色参数与 LUT 联合烘焙** · P1 · 待处理 · 基线「未完成」 · 现有 LUT 域内外等价
 - [ ] **40 烘焙结果持久化与版本管理** · P1 · 待处理 · 基线「未完成」 · 版本、损坏和重建
-- [ ] **41 参数依赖及缓存失效管理** · P1 · 待处理 · 基线「部分完成」 · 逐参数变更与失效
+- [ ] **41 参数依赖及缓存失效管理** · P1 · 进行中 · 基线「部分完成」 · 逐参数变更与失效
 - [ ] **42 多照片共享预计算资源** · P1 · 待处理 · 基线「部分完成」 · 跨片复用且无状态串扰
 - [ ] **43 显影中间缓冲区复用** · P1 · 待处理 · 基线「部分完成」 · 生命周期、失败释放
 - [ ] **44 RAW 解码及显影内存峰值优化** · P1 · 待处理 · 基线「验证不完整」 · 峰值与设备余量
@@ -76,7 +76,7 @@
 
 - [ ] **54 全分辨率预览与最终输出统一** · P1 · 待验收 · 基线「已接入」 · 编码前逐像素对照
 - [ ] **55 连续显影及误差累积验证** · P1 · 待处理 · 基线「部分组合」 · 多轮与重新解码对照
-- [ ] **56 缓存与重新解码结果一致性** · P1 · 待处理 · 基线「部分组合」 · 冷热缓存与参数变化
+- [ ] **56 缓存与重新解码结果一致性** · P1 · 进行中 · 基线「部分组合」 · 冷热缓存与参数变化
 - [ ] **57 全部 LUT 输入域与相似性归因** · P1 · 待验收 · 基线「已分析 11 款」 · 复核既有报告覆盖，不扩展研究
 - [ ] **58 全参数联合及边界条件验证** · P1 · 待处理 · 基线「部分完成」 · 联合极值与非法输入
 - [ ] **59 JPEG 编码前后色彩误差量化** · P1 · 待处理 · 基线「未完成」 · 编码前 RGB 与解码 RGB 逐通道误差
@@ -89,14 +89,22 @@
 | 编号 | 实现 | 测试及证据 | 余项 | 提交 |
 |---|---|---|---|---|
 | 01 | source/storage/raw_export.c 调用 film_raw10_unpack 和 film_raw_bad_pixel_clean | build/raw-darkroom-test 和 build/gpu-pipeline-test 均通过，覆盖损坏输入、热坏点、零值簇、暗部细节 | 本项主机功能通过，设备成片另见 50 | 72deefa |
-| 03 | source/image/raw_darkroom.c 的 film_raw_isp_prepare，source/storage/raw_profile.c | tests/raw_darkroom.c 的 phase_levels 通过四种 CFA、四相位不同偏置、低于黑位及非法黑位 | 核对设备偏置来源及正式路径 | b327273 |
-| 04 | film_raw_isp_prepare | phase_levels 半幅与白位端点通过 | 仍需核实传感器饱和响应 | b327273 |
+| 03 | source/image/raw_darkroom.c 的 film_raw_isp_prepare，source/storage/raw_profile.c | tests/raw_darkroom.c 的 phase_levels 通过四种 CFA、四相位不同偏置、低于黑位及非法黑位 | DNG 50713/50714 已接入。I 组 15 张均未写黑位，仍缺设备偏置来源 | b327273、54d303f |
+| 04 | film_raw_isp_prepare | phase_levels 半幅与白位端点通过 | 50717 已接入。I 组均为编码上限 1023，仍需核实物理饱和 | b327273、54d303f |
+| 41 | source/storage/roll_preview.c 的 film_roll_frame_crc | roll-preview-test 拒绝仅黑位或白位变化的旧绑定，兼容旧默认值 | 其余参数依赖待验，缓存加载仍按原件尺寸与时间检查 | 54d303f |
+| 56 | source/storage/roll_decode.c、raw_export.c | roll-preview-test 非默认黑位缓存与直接解码逐像素一致 | 扩展至配方组合和真实尺寸 | 54d303f |
 
 ## 本地复验
 
 ```sh
 python3 tests/darkroom_delivery.py
-make -B build/raw-darkroom-test build/gpu-pipeline-test CPPFLAGS='-Iinclude -D_DARWIN_C_SOURCE -D_POSIX_C_SOURCE=200809L -I/usr/local/opt/jpeg-turbo/include' LDFLAGS=-L/usr/local/opt/jpeg-turbo/lib
+make -B build/raw-darkroom-test build/gpu-pipeline-test build/raw-app-test build/standard-media-test build/roll-preview-test CPPFLAGS='-Iinclude -D_DARWIN_C_SOURCE -D_POSIX_C_SOURCE=200809L -I/usr/local/opt/jpeg-turbo/include' LDFLAGS=-L/usr/local/opt/jpeg-turbo/lib
 ./build/raw-darkroom-test
 ./build/gpu-pipeline-test
+./build/raw-app-test
+./build/standard-media-test
+./build/roll-preview-test
+python3 tools/camera_runtime_contract.py --check
+python3 tests/camera_ui_package.py
+build/offline-env/bin/python tests/dng_interop.py
 ```
