@@ -10,7 +10,7 @@
 - [ ] **02 去马赛克算法质量优化** · P0 · 待处理 · 基线「部分完成」 · 彩边、纹理、边界及四种 CFA
 - [ ] **03 四通道黑电平重建** · P0 · 进行中 · 基线「未完成」 · 四相位偏置来源、通道顺序和归一化
 - [ ] **04 白电平与传感器饱和响应** · P0 · 进行中 · 基线「部分完成」 · 区分编码上限与传感器实测饱和
-- [ ] **05 模拟增益、数字增益映射** · P0 · 待处理 · 基线「部分完成」 · 区分核心增益、数字增益与 RAW 已施加增益
+- [ ] **05 模拟增益、数字增益映射** · P0 · 进行中 · 基线「部分完成」 · 区分核心增益、数字增益与 RAW 已施加增益
 - [ ] **06 拍摄时 AWB 自动读取与保存** · P0 · 待真机 · 基线「未完成」 · 正式快门逐张绑定、持久化及失败状态
 - [ ] **07 AWB 寄存器映射** · P0 · 进行中 · 基线「候选方案」 · 核对通道、倍率、RAW 生效阶段
 - [ ] **08 CCM 动态色彩矩阵重建** · P0 · 进行中 · 基线「固定实验矩阵」 · 逐张矩阵、符号和缩放依据
@@ -21,7 +21,7 @@
 
 ## 曝光与色彩
 
-- [ ] **13 拍摄曝光参数重建** · P0 · 待处理 · 基线「部分完成」 · 积分时钟、增益与可追溯单位
+- [ ] **13 拍摄曝光参数重建** · P0 · 进行中 · 基线「部分完成」 · 积分时钟、增益与可追溯单位
 - [ ] **14 曝光归一化** · P0 · 待处理 · 基线「中位数测光」 · 输入成比例变化及黑场
 - [ ] **15 跨场景曝光归一化优化** · P0 · 待处理 · 基线「未完成」 · 暗场、亮窗与混合场景
 - [ ] **16 拍摄曝光与创作曝光分离** · P0 · 待处理 · 基线「基础逻辑」 · 原始曝光不随配方覆盖
@@ -35,10 +35,10 @@
 
 ## 噪声与胶片
 
-- [ ] **24 增益相关噪声模型** · P0 · 待处理 · 基线「初步离线拟合」 · 拟合来源、单位、覆盖范围
-- [ ] **25 噪声模型接入正式显影** · P0 · 待处理 · 基线「未完成」 · 正式预览与导出共用
-- [ ] **26 RAW 域亮度降噪** · P0 · 待处理 · 基线「未完成」 · 细节保持与零强度恒等
-- [ ] **27 RAW 域色度降噪** · P0 · 待处理 · 基线「仅后期处理」 · RAW 色噪与颜色边缘保护
+- [x] **24 增益相关噪声模型** · P0 · 已验证 · 基线「初步离线拟合」 · 拟合来源、单位、覆盖范围
+- [x] **25 噪声模型接入正式显影** · P0 · 已验证 · 基线「未完成」 · 正式预览与导出共用
+- [ ] **26 RAW 域亮度降噪** · P0 · 进行中 · 基线「未完成」 · 细节保持与零强度恒等
+- [ ] **27 RAW 域色度降噪** · P0 · 进行中 · 基线「仅后期处理」 · RAW 色噪与颜色边缘保护
 - [ ] **28 传感器噪声与胶片颗粒联合控制** · P0 · 待处理 · 基线「未完成」 · 不同增益下颗粒叠加
 - [ ] **29 独立随机颗粒种子** · P1 · 待处理 · 基线「部分完成」 · 逐张独立、同种子复现
 - [ ] **30 每张照片独立种子持久化** · P1 · 待处理 · 基线「仅预设种子」 · 重载、批量和旧记录兼容
@@ -91,9 +91,15 @@
 | 01 | source/storage/raw_export.c 调用 film_raw10_unpack 和 film_raw_bad_pixel_clean | build/raw-darkroom-test 和 build/gpu-pipeline-test 均通过，覆盖损坏输入、热坏点、零值簇、暗部细节 | 本项主机功能通过，设备成片另见 50 | 72deefa |
 | 03 | source/image/raw_darkroom.c 的 film_raw_isp_prepare，source/storage/raw_profile.c | tests/raw_darkroom.c 的 phase_levels 通过四种 CFA、四相位不同偏置、低于黑位及非法黑位 | DNG 50713/50714 已接入。I 组 15 张均未写黑位，仍缺设备偏置来源 | b327273、54d303f |
 | 04 | film_raw_isp_prepare | phase_levels 半幅与白位端点通过 | 50717 已接入。I 组均为编码上限 1023，仍需核实物理饱和 | b327273、54d303f |
+| 05 | 快门锁定的四个核心增益字写入 DNG | camera-exposure-boundary-test、standard-media-test | 未独立分解模拟与数字增益 | af7de34 |
 | 06 | source/platform/raw_camera_3ds.c 及 source/storage/dng.c | camera-exposure-boundary-test 验证原生快门前后稳定读值、漂移、读失败、清理旧值、存取与恢复失败保片 | 待真机验证锁定前和 RAW 停止后的读值稳定性。手动模式不记录自动白平衡 | 99af8ad |
 | 07 | source/image/scene_balance.c 的 film_shot_isp 和 main_3ds.c 的 FILM_REGISTER_WB | 主机验证 133/128/105 的绿色归一化，寄存器模式要求内嵌 WB 和 CCM，已删除外部文件路径 | 映射为候选，尚需验证 RAW 已施加增益及与 CCM 的组合 | 99af8ad、3b4c0d8 |
 | 08 | raw_camera_3ds.c、dng.c、scene_balance.c 中逐张 CCM 采集和显影 | camera-exposure-boundary-test 与 standard-media-test 覆盖漂移、首字冲突、读失败、校验和及有符号系数。I 组 13/15 对前后一致，仅一种矩阵 | 行归一化尚未验证原厂等价性。15 张旧 DNG 均无内嵌矩阵。Shot WB+CCM 缺任一数据即明确拒绝 | 2752922、3b4c0d8 |
+| 13 | 3012、3014 及四路增益按原始单位保存 | 锁定值及 ISP1 往返 | 行时钟到秒及实际 ISO 未证实 | af7de34 |
+| 24 | 四相位空间噪声方差模型 | sensor_noise.py 五组留一验证共 798 个分箱，四相误差均下降 | 仅增益码 32–54，未分离读出噪声 | af7de34 |
+| 25 | frame_isp 与 prepare 共用 RAW 去噪，缓存键含强度 | 75% 强度下 11×11 组全尺寸预览、缓存与重开一致 | 新版未上机 | af7de34 |
+| 26 | 共享亮度残差半强度收缩 | raw-app-test 合成阶跃边缘与两档增益亮度残差 | 待自然纹理保留量化 | af7de34 |
+| 27 | Bayer 同相位联合权重，收缩色差残差 | raw-app-test 色差能量下降 | 待高饱和色边量化 | af7de34 |
 | 38 | raw_darkroom.c 的 prepare 与 film_raw_scene_grade 在场景缓存前后各合并一次 | raw-darkroom-test 的 fused_matrices 对照未合并计算，含偏移与空间阴影，测试场景误差小于 2e-6，创作转换 RGB16 每通道差不超过 1 | ARM 差异另见 60 | bb8fd85 |
 | 41 | source/storage/roll_preview.c 的 film_roll_frame_crc | roll-preview-test 拒绝仅黑位或白位变化的旧绑定，兼容旧默认值 | 其余参数依赖待验，缓存加载仍按原件尺寸与时间检查 | 54d303f |
 | 48 | raw_darkroom.c 跳过单位变换并预乘曝光 | raw-darkroom-test、raw-app-test、roll-preview-test 通过 | 其他 CPU 热点仍需处理 | bb8fd85 |
@@ -111,6 +117,17 @@
 本地 build/delivery/Film3DS-ccm.3dsx 对应 bb8fd85，ARM11 VFPv2 和 3DSX/SMDH 通过，未传设备。SHA256 为 `cd7d636c2b4235830bea8da58a893b2ca309a56b2e695792bc833c38ed9fc36f`。
 
 本地 build/delivery/Film3DS-wb.3dsx 对应 99af8ad，正式版，ARM11 VFPv2 和 3DSX/SMDH 检查通过。SHA256 为 `20fcfa2895e7b50d30c6bdd22ad6655d079e0d4796a43dc5fc7ec05431075317`。未传设备。原生模式把稳定读值以未约分的 G/R、G/G、G/B 写入 AsShotNeutral，旧片三个 1/1 表示未记录。当前读取器仅支持本项目的分数布局，外部软件约分后不保证恢复原始寄存器字节。
+
+## RAW 降噪复验 af7de34
+
+正式包 build/delivery/Film3DS-nr.3dsx 通过 ARM11 VFPv2、3DSX/SMDH 检查，SHA256 为 f4ba515dcc60aa6ce4962ef3d604b6f18585bf8a5182d28676e992645badad12。未传设备。Denoise 默认零，RAW 非零时要求两路绿色核心字相等且在 544–566 内。缺少增益时在清除场景缓存前拒绝。非 RAW 继续使用显示域色度降噪。
+
+F/I 自然场景空间标准差预测 MAE（DN），按 R、Gr、Gb、B 顺序，从忽略增益的 0.8146、0.8347、0.8848、0.8707 降至 0.6807、0.7412、0.7754、0.7667。衡量模型预测，不能据此推断成片降噪幅度。
+
+```sh
+build/offline-env/bin/python tests/sensor_noise.py build/archive5/4321695791903_F build/collect-72deefa/4321799401405_I
+FILM_TEST_NR=1 build/offline-env/bin/python tests/isp_batch.py build/collect-72deefa/4321799401405_I build/ev-native.Gkzjql/pkg/romfs/luts/*.cube
+```
 
 ## 本地复验
 
