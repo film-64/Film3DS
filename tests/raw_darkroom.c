@@ -49,8 +49,39 @@ static void unpack(void)
     assert(film_raw10_unpack("film-raw10-unpack/v1",wire,sizeof wire,31,32,samples,1024)==FILM_INVALID);
     assert(film_raw10_unpack("film-raw10-unpack/v1",wire,sizeof wire,32,32,(uint16_t *)wire,1024)==FILM_INVALID);
 }
+static void phase_levels(void)
+{
+    uint16_t raw[192];
+    FilmRaw10View view={16,12,raw};
+    FilmRawIsp p=film_raw_isp_default();
+    p.white=1000;
+    for(unsigned k=0;k<4;k++)p.black[k]=20*(k+1);
+    for(unsigned cfa=0;cfa<4;cfa++){
+        p.cfa=(FilmCfa)cfa;
+        for(int step=-1;step<=2;step++){
+            for(unsigned i=0;i<192;i++){
+                unsigned phase=2*((i/16)&1)+(i&1);
+                int black=(int)p.black[phase];
+                raw[i]=step<0?black-1:black+step*(1000-black)/2;
+            }
+            FilmRawPrepared image={0};
+            assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_OK);
+            float expected=encoded(step<0?0.f:step*.5f);
+            for(unsigned i=0;i<192;i++){
+                FilmRgb q=image.pixels[i];
+                assert(fabsf(q.r-expected)<1e-6f && fabsf(q.g-expected)<1e-6f &&
+                       fabsf(q.b-expected)<1e-6f);
+            }
+            film_raw_prepared_free(&image);
+        }
+    }
+    FilmRawPrepared image={0};
+    p.black[3]=p.white;
+    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_INVALID);
+}
 static void isp(void)
 {
+    phase_levels();
     uint16_t raw[192],before[192];FilmRaw10View view={16,12,raw};
     for(unsigned cfa=0;cfa<4;++cfa){
         FilmRawIsp p=film_raw_isp_default();p.cfa=(FilmCfa)cfa;p.white=1000;
