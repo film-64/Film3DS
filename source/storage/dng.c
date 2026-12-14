@@ -79,7 +79,14 @@ static FilmStatus dng_write(const char *path, const FilmFrame *frame, bool new_o
     uint8_t origin[8]={0},crop[8];p32(crop,w);p32(crop+4,h);tag(&t,50719,4,2,origin);tag(&t,50720,4,2,crop);
     const int32_t xyz_to_rgb[]={3240454,-1537139,-498531,-969266,1876011,41556,55643,-204026,1057225};uint8_t matrix[72],neutral[24];
     for(unsigned i=0;i<9;++i){p32(matrix+8*i,(uint32_t)xyz_to_rgb[i]);p32(matrix+8*i+4,1000000);}
-    for(unsigned i=0;i<3;++i){p32(neutral+8*i,1);p32(neutral+8*i+4,1);}
+    /* AsShotNeutral is the reciprocal of gains normalized to green.
+     * Keep unreduced fractions so the three original bytes round-trip. */
+    bool measured=frame->shot_wb[0]||frame->shot_wb[1]||frame->shot_wb[2];
+    if(measured&&!film_shot_wb_valid(frame->shot_wb))return FILM_INVALID;
+    for(unsigned i=0;i<3;++i){
+        p32(neutral+8*i,measured?frame->shot_wb[1]:1);
+        p32(neutral+8*i+4,measured?frame->shot_wb[i]:1);
+    }
     tag(&t,50721,10,9,matrix);tag(&t,50728,5,3,neutral);scalar(&t,50778,3,21);
     uint8_t digest[16] = {0};
     unsigned digest_offset = t.end;
@@ -168,6 +175,21 @@ static FilmStatus dng_read(FILE *file, FilmFrame *out, const FilmFrame *original
         case 50717:
             if((type!=3&&type!=4)||n!=1||!v||v>1023)return FILM_UNSUPPORTED;
             frame.raw_white=v==1023?0:v;break;
+        case 50728:{
+            if(type!=5||n!=3)return FILM_UNSUPPORTED;
+            uint32_t green=u32(p);
+            if(!green||green>255||u32(p+12)!=green)return FILM_UNSUPPORTED;
+            for(unsigned k=0;k<3;k++){
+                uint32_t gain=u32(p+8*k+4);
+                if(!gain)return FILM_CORRUPT;
+                if(u32(p+8*k)!=green||gain>255)return FILM_UNSUPPORTED;
+                frame.shot_wb[k]=(uint8_t)gain;
+            }
+            if(green==1&&frame.shot_wb[0]==1&&frame.shot_wb[2]==1)
+                memset(frame.shot_wb,0,sizeof frame.shot_wb);
+            else if(!film_shot_wb_valid(frame.shot_wb))return FILM_CORRUPT;
+            break;
+        }
         case 50972:if(type==1&&n==16)digest=p;break;
         default:break;
         }
@@ -177,7 +199,8 @@ static FilmStatus dng_read(FILE *file, FilmFrame *out, const FilmFrame *original
     if(has_repeat&&!has_black)return FILM_CORRUPT;
     unsigned white=frame.raw_white?frame.raw_white:1023;
     for(unsigned k=0;k<4;k++)if(frame.raw_black[k]>=white)return FILM_CORRUPT;
-    if(original && (white!=(original->raw_white?original->raw_white:1023)||
+    if(original && (memcmp(frame.shot_wb,original->shot_wb,sizeof frame.shot_wb)||
+        white!=(original->raw_white?original->raw_white:1023)||
         memcmp(frame.raw_black,original->raw_black,sizeof frame.raw_black)))return FILM_CORRUPT;
     if (expected && (expected->format != FILM_RAW10_RGGB || !expected->pixels ||
         expected->width != w || expected->height != h)) return FILM_CORRUPT;

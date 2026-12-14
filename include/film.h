@@ -160,7 +160,16 @@ typedef struct {
     uint32_t camera;
     /* RAW10 sensor codes in RGGB raster order. Zero white means legacy 1023. */
     uint16_t raw_black[4], raw_white;
+    uint8_t shot_wb[3]; /* Stable native RGB gains. All zero when unavailable. */
 } FilmFrame;
+
+static inline bool film_shot_wb_valid(const uint8_t rgb[3])
+{
+    unsigned g=rgb[1];
+    /* The all-one neutral is reserved for legacy, unmeasured DNGs. */
+    return g && !(rgb[0]==1 && g==1 && rgb[2]==1) &&
+        4u*rgb[0]>=g && rgb[0]<=4u*g && 4u*rgb[2]>=g && rgb[2]<=4u*g;
+}
 
 const char *film_status_name(FilmStatus status);
 FilmStatus film_lut_load(FILE *file, FilmLut *out, unsigned *error_line);

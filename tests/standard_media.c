@@ -37,6 +37,12 @@ static void dng(void)
     assert(film_frame_read(name,&copy)==FILM_CORRUPT&&!copy.source.pixels);
     assert(film_dng_verify_original(name, &raw) == FILM_CORRUPT);
     assert(film_dng_write("film-dng-write/v1",name,&raw)==FILM_OK);
+    assert(!memcmp(raw.shot_wb,(uint8_t[3]){0},3));
+    memset(raw.shot_wb,128,3);
+    assert(film_dng_verify_original(name,&raw)==FILM_CORRUPT);
+    raw.shot_wb[1]=0;
+    assert(film_dng_write("film-dng-write/v1",name,&raw)==FILM_INVALID);
+    memset(raw.shot_wb,0,3);
     raw.raw_white=980;
     assert(film_dng_verify_original(name,&raw)==FILM_CORRUPT);
     raw.raw_white=0;

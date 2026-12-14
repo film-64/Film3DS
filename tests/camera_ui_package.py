@@ -14,6 +14,16 @@ from camera_runtime_contract import CONTRACT_MATRIX, RUNTIME_INTERNAL_FIELDS, he
 from camera_ui15_package import checked_manifest, deploy, stage, prepare_deployment
 
 class UiPackageTests(unittest.TestCase):
+    def test_shot_wb_contract(self):
+        for source, field in (("film-camera-raw-capture/v1","shot_wb_registers"),
+                              ("film-camera-raw-capture/v1","shot_wb_failure"),
+                              ("film-dng-write/v1","shot_wb"),("film-dng-read/v1","shot_wb")):
+            changed = dict(CONTRACT_MATRIX)
+            changed[source] = dict(changed[source])
+            del changed[source][field]
+            with self.assertRaises(ValueError):
+                header(changed)
+
     def test_scene_policy_cannot_drop_bindings(self):
         for key,field in (("film-darkroom-preset/v1","raw_isp"),
                           ("film-darkroom-scene-preview/v1","sensor_cache"),

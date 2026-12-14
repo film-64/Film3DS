@@ -35,6 +35,7 @@ typedef struct {
  * stop and fitted channel residual <=.08 stop. Inputs remain immutable. */
 FilmStatus film_raw_scene_neutral(const FilmRawScene *,const FilmNeutralPatch *,FilmNeutralBalance *);
 FilmRawIsp film_raw_isp_default(void);
+FilmStatus film_shot_isp(const uint8_t gains[3],FilmRawIsp *);
 FilmStatus film_bound_isp(FILE *,uint32_t,FilmRawIsp *);
 FilmStatus film_scene_auto_balance(FilmRawScene *);
 FilmStatus film_scene_meter(const FilmRawScene *,float *);

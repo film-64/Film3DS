@@ -8,7 +8,7 @@
 #define FILM_CAMERA_VERBOSE 0
 #endif
 
-typedef struct {FilmCamera *sensor_owner;FilmRegisterTransport *reg;uint8_t *dma;FILE *log;bool unsafe,saved_ae,saved_awb;FilmFrame *out;uint64_t raw_arm_tick,raw_valid_tick;} RawCamera;
+typedef struct {uint8_t wb_before[3];FilmCamera *sensor_owner;FilmRegisterTransport *reg;uint8_t *dma;FILE *log;bool unsafe,saved_ae,saved_awb;FilmFrame *out;uint64_t raw_arm_tick,raw_valid_tick;} RawCamera;
 
 static FilmStatus use_register_session(RawCamera *raw, FilmRegisterTransport *owned)
 {
@@ -58,7 +58,25 @@ static FilmStatus auto_state(RawCamera *c,bool ae_target,bool awb_target)
     if(c->log&&(R_FAILED(rc)||ae!=ae_target||awb!=awb_target||atomic_load(&c->sensor_owner->debug_mode)))fprintf(c->log,"RAW auto target_ae=%u target_awb=%u ae=%u awb=%u result=%08lx\n",ae_target,awb_target,ae,awb,(unsigned long)rc);
     return R_SUCCEEDED(rc)&&ae==ae_target&&awb==awb_target?FILM_OK:FILM_DEVICE;
 }
-static FilmStatus lock(void *ctx){return auto_state(ctx,false,false);}
+static bool read_shot_wb(RawCamera *c,uint8_t gains[3])
+{
+    static const uint16_t addresses[3]=FILM_CAPTURE_WB_REGISTERS;
+    if(!c->saved_awb||c->sensor_owner->exposure_mode!=FILM_EXPOSURE_NATIVE_AE||
+       c->sensor_owner->streaming||!c->sensor_owner->dma_safe)return false;
+    for(unsigned i=0;i<3;i++){
+        uint16_t value;
+        if(read_reg(c,true,addresses[i],&value)!=FILM_OK||value>255)return false;
+        gains[i]=(uint8_t)value;
+    }
+    return film_shot_wb_valid(gains);
+}
+static FilmStatus lock(void *ctx)
+{
+    RawCamera *c=ctx;
+    uint8_t gains[3];
+    if(read_shot_wb(c,gains))memcpy(c->wb_before,gains,sizeof gains);
+    return auto_state(c,false,false);
+}
 static FilmStatus restore_auto(void *ctx)
 {
     RawCamera *c = ctx;
@@ -107,6 +125,9 @@ static FilmStatus frame(void *ctx,bool retain,bool raw)
     if(retain){FilmFrame *out=c->out;
         if(!raw)return FILM_STATE;
         if(!out)return FILM_INVALID;
+        uint8_t after[3];
+        if(c->wb_before[1]&&read_shot_wb(c,after)&&!memcmp(after,c->wb_before,sizeof after))
+            memcpy(out->shot_wb,after,sizeof after);
         s=film_image_alloc(&out->source,FILM_CAPTURE_RAW_WIDTH,FILM_CAPTURE_RAW_HEIGHT,FILM_RAW10_RGGB);
         if(s==FILM_OK){memcpy(out->source.pixels,c->dma,FILM_CAPTURE_RAW_BYTES);out->captured_at=frame_started;}}
     return s;
@@ -172,6 +193,7 @@ FilmRawCaptureResult film_camera_capture_raw(FilmCamera *camera, FilmFrame *out,
 {
     FilmRawCaptureResult result = {.capture_status=FILM_INVALID};
     if (!camera || !out || out->source.pixels) return result;
+    memset(out->shot_wb,0,sizeof out->shot_wb);
     result.capture_status = film_camera_raw_shutter_check("film-camera-shutter-raw/v1", camera);
     if (result.capture_status != FILM_OK) return result;
 
@@ -265,7 +287,10 @@ finish:
     result.raw_valid_tick = raw.raw_valid_tick;
     result.camera_done_tick = svcGetSystemTick();
     if (raw.dma && !raw.unsafe) linearFree(raw.dma);
-    if (!result.raw_valid) film_image_free(&out->source);
+    if (!result.raw_valid) {
+        memset(out->shot_wb,0,sizeof out->shot_wb);
+        film_image_free(&out->source);
+    }
     else {
         out->camera = FILM_CAMERA_REAR1;
         out->iso = out->exposure_us = 0;

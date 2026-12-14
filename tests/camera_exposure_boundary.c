@@ -1,6 +1,7 @@
 #include <3ds.h>
 #include "platform_camera.h"
 #include "roll.h"
+#include "raw_darkroom.h"
 
 #include <assert.h>
 #include <dirent.h>
@@ -16,6 +17,7 @@ static Result wait_result;
 static FilmAeRegion observed_window;
 static FilmCamera *raw_owner;
 static unsigned receives, raw_receives, raw_stops;
+static bool wb_drift, wb_read_error;
 static bool fail_restore, bad_low2, fail_raw_wait;
 static uint64_t hardware_tick;
 static unsigned fail_register_address, fail_stop_at, rejected_window;
@@ -232,6 +234,7 @@ Result CAMU_SetReceiving(Handle *event, void *dst, u32 port, u32 size, s16 trans
     if (raw) {
         if (fail_stop_at == 2) quarantined_dma = dst;
         ++raw_receives;
+        if(wb_drift)registers[0xa350]++;
         assert(receives == 2 && registers[0x3006] == 479);
         if (manual) {
             unsigned index = raw_owner->exposure.step - FILM_HW_MIN;
@@ -276,10 +279,16 @@ static void shutter(bool fail_recovery, bool corrupt_raw, bool timeout, unsigned
     fail_restore = fail_recovery;
     bad_low2 = corrupt_raw;
     fail_raw_wait = timeout;
-    FilmFrame frame = {0};
+    registers[0xa34e]=133;registers[0xa34f]=128;registers[0xa350]=105;
+    if(wb_read_error)fail_register_address=0xa34f;
+    FilmFrame frame = {.shot_wb={191,128,115}};
     unsigned opens_before_shutter = register_opens;
     FilmRawCaptureResult result = film_camera_capture_raw(&cam, &frame, trace);
     FilmStatus status = film_raw_capture_status(result);
+    const uint8_t expected_wb[]={133,128,105};
+    if(!result.raw_valid||wb_drift||wb_read_error)
+        assert(!memcmp(frame.shot_wb,(uint8_t[3]){0},3));
+    else assert(!memcmp(frame.shot_wb,expected_wb,3));
     assert(!nested_register_attempts && !register_session_open && register_opens == register_closes &&
            register_opens == opens_before_shutter + 1);
     assert(stops == 1 && raw_receives == 1 && raw_stops == receives);
@@ -313,6 +322,13 @@ static void shutter(bool fail_recovery, bool corrupt_raw, bool timeout, unsigned
         FilmFrame saved = {0};
         assert(film_frame_read(path, &saved) == FILM_OK);
         assert(!memcmp(frame.source.pixels, saved.source.pixels, 614400));
+        assert(!memcmp(frame.shot_wb,saved.shot_wb,3));
+        FilmRawIsp isp;
+        if(wb_drift||wb_read_error)assert(film_shot_isp(saved.shot_wb,&isp)==FILM_CORRUPT);
+        else {
+            assert(film_shot_isp(saved.shot_wb,&isp)==FILM_OK);
+            assert(isp.wb[0]==133.f/128 && isp.wb[1]==1 && isp.wb[2]==105.f/128);
+        }
         assert(saved.source.pixels[0] == 0 && saved.source.pixels[1] == 3 && saved.source.pixels[2] == 1);
         film_frame_free(&saved);
         DIR *files = opendir(dir);
@@ -583,6 +599,7 @@ static void manual_raw_session(void)
     FilmRawCaptureResult result = film_camera_capture_raw(&cam, &frame, NULL);
     assert(result.raw_valid && result.camera_outcome == FILM_RAW_CAMERA_RESTORED);
     assert(receives == 3 && raw_receives == 1 && !closes);
+    assert(!memcmp(frame.shot_wb,(uint8_t[3]){0},3));
     assert(register_session_open && register_opens == 1 && !register_closes && !nested_register_attempts);
     assert(film_camera_verify_manual_capture(&cam) == FILM_OK);
     film_frame_free(&frame);
@@ -640,6 +657,12 @@ int main(void)
     assert(ferror(bad_log));
     fclose(bad_log);
     shutter(false, false, false, 2, NULL);
+    wb_drift=true;
+    shutter(false, false, false, 1, NULL);
+    wb_drift=false;
+    wb_read_error=true;
+    shutter(false, false, false, 1, NULL);
+    wb_read_error=false;
     shutter(true, false, false, 2, NULL);
     shutter(false, true, false, 1, NULL);
     shutter(false, false, true, 2, NULL);

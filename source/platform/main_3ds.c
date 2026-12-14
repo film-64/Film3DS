@@ -1461,12 +1461,16 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
             }
             if (status == FILM_OK) {
                 if(isp_key==FILM_REGISTER_WB){
-                    uint32_t crc=film_roll_source_crc(&frame.source);
-                    char path[96];
-                    snprintf(path,sizeof path,ROOT "isp/%08" PRIx32 ".f3wb",crc);
-                    FILE *in=fopen(path,"rb");
-                    status=in?film_bound_isp(in,crc,&raw_isp):FILM_IO;
-                    if(in)fclose(in);
+                    if(frame.shot_wb[1]){
+                        status=film_shot_isp(frame.shot_wb,&raw_isp);
+                    }else{
+                        uint32_t crc=film_roll_source_crc(&frame.source);
+                        char path[96];
+                        snprintf(path,sizeof path,ROOT "isp/%08" PRIx32 ".f3wb",crc);
+                        FILE *in=fopen(path,"rb");
+                        status=in?film_bound_isp(in,crc,&raw_isp):FILM_IO;
+                        if(in)fclose(in);
+                    }
                     if(status==FILM_OK)options.raw_isp=&raw_isp;
                     else room->failure_phase="Shot WB unavailable";
                 }

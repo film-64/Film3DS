@@ -21,14 +21,18 @@ FilmStatus film_bound_isp(FILE *in,uint32_t crc,FilmRawIsp *out)
         check^=data[i];
         for(unsigned bit=0;bit<8;bit++)check=(check>>1)^((check&1)?UINT32_C(0xedb88320):0);
     }
-    if(~check!=little(data+12)||!data[10])return FILM_CORRUPT;
+    if(~check!=little(data+12))return FILM_CORRUPT;
+    return film_shot_isp(data+9,out);
+}
+
+FilmStatus film_shot_isp(const uint8_t gains[3],FilmRawIsp *out)
+{
+    if(!gains||!out)return FILM_INVALID;
+    if(!film_shot_wb_valid(gains))return FILM_CORRUPT;
     FilmRawIsp isp;
     FilmStatus s=film_raw_ccm_trial("film-raw-ccm-trial/v1",&isp);
     if(s!=FILM_OK)return s;
-    for(unsigned i=0;i<3;i++){
-        isp.wb[i]=(float)data[9+i]/data[10];
-        if(isp.wb[i]<.25f||isp.wb[i]>4)return FILM_CORRUPT;
-    }
+    for(unsigned i=0;i<3;i++)isp.wb[i]=(float)gains[i]/gains[1];
     *out=isp;
     return FILM_OK;
 }
