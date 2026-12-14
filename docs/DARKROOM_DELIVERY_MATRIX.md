@@ -11,8 +11,8 @@
 - [ ] **03 四通道黑电平重建** · P0 · 进行中 · 基线「未完成」 · 四相位偏置来源、通道顺序和归一化
 - [ ] **04 白电平与传感器饱和响应** · P0 · 进行中 · 基线「部分完成」 · 区分编码上限与传感器实测饱和
 - [ ] **05 模拟增益、数字增益映射** · P0 · 待处理 · 基线「部分完成」 · 区分核心增益、数字增益与 RAW 已施加增益
-- [ ] **06 拍摄时 AWB 自动读取与保存** · P0 · 待处理 · 基线「未完成」 · 正式快门逐张绑定、持久化及失败状态
-- [ ] **07 AWB 寄存器映射** · P0 · 待处理 · 基线「候选方案」 · 核对通道、倍率、RAW 生效阶段
+- [ ] **06 拍摄时 AWB 自动读取与保存** · P0 · 待真机 · 基线「未完成」 · 正式快门逐张绑定、持久化及失败状态
+- [ ] **07 AWB 寄存器映射** · P0 · 进行中 · 基线「候选方案」 · 核对通道、倍率、RAW 生效阶段
 - [ ] **08 CCM 动态色彩矩阵重建** · P0 · 待处理 · 基线「固定实验矩阵」 · 逐张矩阵、符号和缩放依据
 - [ ] **09 原厂 Gamma 响应重建** · P0 · 待处理 · 基线「未完成」 · A/B 节点、插值及选表依据
 - [ ] **10 镜头暗角、通道阴影校正** · P0 · 待处理 · 基线「未完成」 · 中心、通道系数与校正边界
@@ -91,19 +91,26 @@
 | 01 | source/storage/raw_export.c 调用 film_raw10_unpack 和 film_raw_bad_pixel_clean | build/raw-darkroom-test 和 build/gpu-pipeline-test 均通过，覆盖损坏输入、热坏点、零值簇、暗部细节 | 本项主机功能通过，设备成片另见 50 | 72deefa |
 | 03 | source/image/raw_darkroom.c 的 film_raw_isp_prepare，source/storage/raw_profile.c | tests/raw_darkroom.c 的 phase_levels 通过四种 CFA、四相位不同偏置、低于黑位及非法黑位 | DNG 50713/50714 已接入。I 组 15 张均未写黑位，仍缺设备偏置来源 | b327273、54d303f |
 | 04 | film_raw_isp_prepare | phase_levels 半幅与白位端点通过 | 50717 已接入。I 组均为编码上限 1023，仍需核实物理饱和 | b327273、54d303f |
+| 06 | source/platform/raw_camera_3ds.c 及 source/storage/dng.c | camera-exposure-boundary-test 验证原生快门前后稳定读值、漂移、读失败、清理旧值、存取与恢复失败保片 | 待真机验证锁定前和 RAW 停止后的读值稳定性。手动模式不记录自动白平衡 | 99af8ad |
+| 07 | source/image/scene_balance.c 的 film_shot_isp 和 main_3ds.c 的 FILM_REGISTER_WB | 主机验证 133/128/105 的绿色归一化，旧片仍可读 F3WB1 | 映射为候选，尚需验证 RAW 已施加增益及与 CCM 的组合 | 99af8ad |
 | 41 | source/storage/roll_preview.c 的 film_roll_frame_crc | roll-preview-test 拒绝仅黑位或白位变化的旧绑定，兼容旧默认值 | 其余参数依赖待验，缓存加载仍按原件尺寸与时间检查 | 54d303f |
 | 56 | source/storage/roll_decode.c、raw_export.c | roll-preview-test 非默认黑位缓存与直接解码逐像素一致 | 扩展至配方组合和真实尺寸 | 54d303f |
+
+## 阶段构建
+
+本地 build/delivery/Film3DS-wb.3dsx 对应 99af8ad，正式版，ARM11 VFPv2 和 3DSX/SMDH 检查通过。SHA256 为 `20fcfa2895e7b50d30c6bdd22ad6655d079e0d4796a43dc5fc7ec05431075317`。未传设备。原生模式把稳定读值以未约分的 G/R、G/G、G/B 写入 AsShotNeutral，旧片三个 1/1 表示未记录。当前读取器仅支持本项目的分数布局，外部软件约分后不保证恢复原始寄存器字节。
 
 ## 本地复验
 
 ```sh
 python3 tests/darkroom_delivery.py
-make -B build/raw-darkroom-test build/gpu-pipeline-test build/raw-app-test build/standard-media-test build/roll-preview-test CPPFLAGS='-Iinclude -D_DARWIN_C_SOURCE -D_POSIX_C_SOURCE=200809L -I/usr/local/opt/jpeg-turbo/include' LDFLAGS=-L/usr/local/opt/jpeg-turbo/lib
+make -B build/raw-darkroom-test build/gpu-pipeline-test build/raw-app-test build/standard-media-test build/roll-preview-test build/camera-exposure-boundary-test CPPFLAGS='-Iinclude -D_DARWIN_C_SOURCE -D_POSIX_C_SOURCE=200809L -I/usr/local/opt/jpeg-turbo/include' LDFLAGS=-L/usr/local/opt/jpeg-turbo/lib
 ./build/raw-darkroom-test
 ./build/gpu-pipeline-test
 ./build/raw-app-test
 ./build/standard-media-test
 ./build/roll-preview-test
+./build/camera-exposure-boundary-test
 python3 tools/camera_runtime_contract.py --check
 python3 tests/camera_ui_package.py
 build/offline-env/bin/python tests/dng_interop.py
