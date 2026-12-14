@@ -63,6 +63,9 @@ static const unsigned short film_hw_coarse[] = {8,16,32,64,128,256,256};
 static const unsigned short film_hw_core[] = {528,528,528,528,528,528,544};
 static const unsigned short film_native_ae_base_targets[] = {42,48,54,61,65,95,83,98,112,137,158};
 #define FILM_HW_REGISTER_SERVICE "cam:c"
+static const int film_ev_ticks[] = {-60,-57,-54,-51,-48,-45,-44,-42,-40,-39,-36,-33,-32,-30,-28,-27,-24,-21,-20,-18,-16,-15,-12,-9,-8,-6,-4,-3,0,3,4,6,8,9,12,15,16,18,20,21,24,27,28,30,32,33,36,39,40,42,44,45,48,51,54,57,60};
+static const int film_pair_levels[] = {0,0,0,0,-1,-2,-3,-4,-5,1,2,3,4,5,0};
+enum { FILM_PAIR_FRAMES=40 };
 #define FILM_AE_KEEP_STREAM false
 enum { FILM_LOCK_CYCLES=30, FILM_FINAL_CASES=6 };
 static const int film_dr_bias[] = {0,-2,-4};
@@ -76,6 +79,11 @@ static const unsigned short film_ae_limits[] = {0xa20b,0xa20c,0xa20d,0xa20e,0x22
 static inline bool film_runtime_source_valid(const char *source)
 {
     if (!source) return false;
+    if (!strcmp(source, "film-lut-limits/v1")) return true;
+    if (!strcmp(source, "film-ev-grid/v1")) return true;
+    if (!strcmp(source, "film-native-pair/v2")) return true;
+    if (!strcmp(source, "film-native-audit/v1")) return true;
+    if (!strcmp(source, "film-full-replay/v1")) return true;
     if (!strcmp(source, "film-camera-ael/v1")) return true;
     if (!strcmp(source, "film-camera-dr/v1")) return true;
     if (!strcmp(source, "film-camera-shutter-dr/v1")) return true;

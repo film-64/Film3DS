@@ -303,4 +303,70 @@ static void ccm_trial(void)
     film_raw_scene_free(&scene);
 }
 
-int main(void){ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+static void display_range(void)
+{
+    FilmRgb pixels[16],samples[8];
+    for(unsigned i=0;i<8;i++)samples[i]=(FilmRgb){i&1,(i>>1)&1,i>>2};
+    FilmLut lut={.size=2,.max={1,1,1},.samples=samples};
+    float stops[]={0,.18f,.79f,.8f,.81f,.9f,1,1.2f,1.5f,2,3,4,6,8,12,16};
+    for(unsigned i=0;i<16;i++)pixels[i]=(FilmRgb){stops[i],stops[i]/2,stops[i]/4};
+    FilmRawScene scene={4,4,pixels};
+    FilmRecipe r=film_default_recipe();
+    for(unsigned mode=0;mode<3;mode++){
+        FilmDevelopCanvas a={0};
+        r.profile.strength=mode==2?.5f:1;
+        assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&r,mode?&lut:NULL,NULL,&a)==FILM_OK);
+        for(unsigned i=1;i<16;i++){
+            uint16_t *q=a.pixels+i*3;
+            assert(q[0]>q[-3] && q[0]<65535);
+            float red=linear(q[0]/65535.f);
+            assert(fabsf(red-2*linear(q[1]/65535.f))<.0001f);
+            assert(fabsf(red-4*linear(q[2]/65535.f))<.0001f);
+            if(i<=3)assert(fabsf(red-stops[i])<.00004f);
+        }
+        film_develop_canvas_free(&a);
+    }
+    /* A signed, explicitly defined linear LUT must see the negative channel. */
+    lut.min=(FilmRgb){-1,-1,-1};
+    lut.has_transfer=true;
+    lut.input=lut.output=FILM_LINEAR_SRGB;
+    r.profile.strength=1;
+    pixels[0]=(FilmRgb){-.5f,.5f,0};
+    FilmDevelopCanvas a={0};
+    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&r,&lut,NULL,&a)==FILM_OK);
+    assert(fabsf(linear(a.pixels[0]/65535.f)-.25f)<.00004f);
+    film_develop_canvas_free(&a);
+}
+
+static void meter_and_cache(void)
+{
+    FilmRgb pixels[256];
+    FilmRawScene s={16,16,pixels};
+    float ev;
+    for(unsigned i=0;i<256;i++)pixels[i]=(FilmRgb){.09f,.09f,.09f};
+    assert(film_scene_meter(&s,&ev)==FILM_OK && fabsf(ev-1)<.00001f);
+    assert(film_scene_auto_balance(&s)==FILM_OK && fabsf(pixels[0].g-.09f)<.00001f);
+    memset(pixels,0,sizeof pixels);
+    assert(film_scene_meter(&s,&ev)==FILM_STATE && film_scene_auto_balance(&s)==FILM_STATE);
+    FilmSceneCurve cache={0};
+    FilmRecipe r=film_default_recipe();
+    FilmDevelopOptions o={.raw_shadows=2.5f,.raw_midtones=-2.5f,.raw_highlights=2.5f};
+    for(unsigned i=0;i<256;i++){
+        float v=.18f*exp2f(i/16.f-8);
+        pixels[i]=(FilmRgb){v*.8f,v,v*.7f};
+    }
+    assert(film_bake_scene_curve(&cache,NAN,0,0)==FILM_INVALID&&!cache.ready);
+    assert(film_bake_scene_curve(&cache,2.5f,-2.5f,2.5f)==FILM_OK);
+    for(int j=0;j<2;j++){
+        FilmDevelopCanvas a={0},b={0};
+        o.curve_cache=NULL;
+        assert(film_raw_scene_grade("film-raw-scene-grade/v1",&s,&r,NULL,&o,&a)==FILM_OK);
+        o.curve_cache=&cache;
+        assert(film_raw_scene_grade("film-raw-scene-grade/v1",&s,&r,NULL,&o,&b)==FILM_OK);
+        for(unsigned i=0;i<768;i++)assert(abs((int)a.pixels[i]-b.pixels[i])<=(j?0:1));
+        film_develop_canvas_free(&a);film_develop_canvas_free(&b);
+        o.raw_midtones=.5f;
+    }
+}
+
+int main(void){meter_and_cache();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}

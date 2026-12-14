@@ -3,6 +3,31 @@ from pathlib import Path
 import argparse
 
 CONTRACT_MATRIX = {
+    "film-lut-limits/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="host_only_instrumented_grade_DNG_grid_and_LUT_catalog",
+        input="verified_natural_frames_57_exposure_points_RAW_and_output_curve_saturation",
+        output="local_counts_before_sampling_after_mapping_and_RGB16_no_device_hooks",
+        failure="reject_incomplete_or_wrong_source",camera_calls=False,queues=False,retries=0),
+    "film-ev-grid/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="host_only_verified_RAW_fixed_grid_plus_neutral_and_distinct_LUTs",
+        ticks=tuple(i for i in range(-60,61) if i%3==0 or (abs(i)<=48 and i%4==0)),
+        scale="twelfths_of_EV_beyond_4_scale_fresh_linear_input_only",
+        failure="reject_wrong_source_or_incomplete_batch",camera_calls=False,queues=False,retries=0),
+    "film-native-pair/v2": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="probe_only_explicit_I_single_scene_REAR1_camera_closed_no_save",
+        levels=(0,0,0,0,-1,-2,-3,-4,-5,1,2,3,4,5,0),frames=40,
+        capture="native_AE_single_stopped_YUYV_then_RAW_existing_recovery_no_Roll",
+        audit="CAMU_and_cam_c_factory_read_32_Y2R_pre_extra_snapshot_optional_CCM_byte_alias_checked_2332_gamma_shading_read_only",
+        failure="unavailable_audit_excluded_required_frame_or_snapshot_failure_stop_restore",
+        downstream=("film-ae-probe/v2","film-camera-raw-capture/v1"),queues=False,retries=0),
+    "film-native-audit/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="host_verified_F_or_native_pair_or_full_replay",camera_calls=False,queues=False,retries=0,
+        output="local_AE_CCM_noise_saturation_exclude_unmatched_no_profile_export"),
+    "film-full-replay/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="probe_only_Darkroom_grain_backend_hold_SELECT_press_Y_no_save",
+        timing="DNG_read_decode_render_JPEG_SD_close_three_alternating_pairs_fixed_seed",
+        control="selected_LUT_cold_per_pass_off_and_grain_no_camera_no_roll_write",
+        failure="stop_on_IO_or_failed_render_no_backend_retry",camera_calls=False,queues=False,retries=0),
     "film-camera-ael/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
         entry="explicit_VIEW_lock_or_final_acceptance_REAR1_native_idle_only",
         acquire="stop_preview_verify_native_then_CAMU_AE_off_confirm_1A_A102_A11D_A24F_coarse_fine_core_digital",
@@ -231,7 +256,7 @@ CONTRACT_MATRIX = {
         storage="two_fixed_CRC_records_with_generation_legacy_v1_readable_publish_inactive_no_replace_using_native_SD_service_then_exact_readback",
         keys="new_right_direction_press_without_other_keys_confirms_each_physical_right_bit_allowed",
         editing="parameter_edits_available_without_decoded_photo_render_still_requires_source",
-        raw_isp="write_0_identity_or_3_batch20_CCM_trial_only_read_retired_1_2_as_0_reject_unknown",
+        raw_isp="write_0_identity_3_trial_5_bound_WB_CCM_6_estimate_CCM_read_retired_1_2_as_0_reject_unknown",
         defaults="unsaved_or_canonical_defaults_skip_Roll_development",slots=(2,3),
         invalid_record="use_latest_valid_record_when_alternate_corrupt_report_if_neither_valid_block_Roll_until_explicit_resave",
         failed_save="keep_previous_verified_record_and_app_state_report_exact_create_write_close_publish_or_verify_step_and_OS_or_FS_result",
@@ -261,7 +286,7 @@ CONTRACT_MATRIX = {
         ownership="one_selected_scene_release_on_selection_change_capture_and_shutdown",retries=0),
     "film-darkroom-scene-preview/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="explicit_darkroom_A_including_WB_confirm_with_matching_photo_and_calibration",input="immutable_full_precision_cached_linear_scene",
-        sensor_cache="identity_and_CCM_trial_only_distinct_keys_reset_Shot_on_change",
+        sensor_cache="identity_trial_bound_WB_estimate_distinct_keys_reset_Shot_on_change",
         calibration="changed_sensor_calibration_decodes_once_on_explicit_A_then_reuses_result_repeated_A_never_redecodes",
         missing="RAW_cache_absent_returns_error_no_original_fallback",
         shot_edit="before_EV_or_RAW_edit_require_fitted_Shot_for_current_sensor_calibration_else_keep_settings_prompt_A_no_IO",
@@ -345,7 +370,7 @@ CONTRACT_MATRIX = {
         tiles=256,field_encoding="42_plus_scale_times_layer_scale_min_8_40_over_max_abs_sum_minus126_over_scale",
         encoding_bound="three_encoded_layers_each_in_2_to_82_no_additive_clipping",
         verification="per_pixel_field_sum_error_at_most_0.4_orientation_check",failure="propagate_no_CPU_fallback",retries=0),
-    "film-grain-gpu-compose/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
+    "film-grain-gpu-compose/v1": dict(response="sRGB_derivative_times_luma_from_encoded_value_per_code_norm",compute=True,lane_admission=False,override=None,proof="none",
         entry="explicit_GPU_darkroom_backend",input="owned_film_image_alloc_RGB_plus_CPU_density_response_and_three_multiscale_fields",
         publication="success_swaps_completed_image_ownership_no_full_RGB_copy_failure_preserves_input",
         pipeline="CPU_density_gain_bias_masks_GPU_fixed_function_multiply_add_subtract_photo_composition",
@@ -468,7 +493,14 @@ CONTRACT_MATRIX = {
         bounds="existing_RAW_shape_and_calibration_verifier",camera_calls=False,retries=0),
     "film-raw-scene-grade/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="RAW_darkroom_preview_or_explicit_host_probe",input="immutable_signed_linear_scene",
-        order="linear_WB_exposure_monotone_EV_scene_curve_local_gain_late_shoulder_display_gamut_then_legacy_LUT_final_curves_RGB16",
+        order="linear_WB_EV_local_optional_knee_signed_scene_direct_LUT_then_display_curves_RGB16",
+        preview="interactive_full_scene_benchmark_half_only",
+        bound_wb="F3WB1_exact_payload_crc_checked_stable_A34E_A34F_A350_only",
+        normalize="optional_full_scene_log_median_before_recipe_EV_limit_4",
+        preset="persist_seed_mix_source_crc_and_roll_id_cache_linear_curve_by_controls",
+        color="smooth_positive_saturation_headroom_preserve_hue_and_lightness",
+        isp="explicit_bound_register_WB_and_trial_CCM_or_scene_estimate_with_optional_metering",
+        rendering="unit_sRGB_or_linear_and_neutral_ratio_knee_0.8_preserve_explicit_adapter_Log_custom_domain",
         tone_ev=(-2.5,2.5),shoulder=(0,.99),local_strength=(0,1),local_limit_ev=(0,4),
         source="registered_only",output="bounded_RGB16_display_cache_not_scene_master",camera_calls=False,retries=0),
     "film-raw-profile-load/v1": dict(compute=False,lane_admission=False,override=None,proof="none",
@@ -724,13 +756,23 @@ def header(matrix=None):
     dr = matrix.get("film-camera-dr/v1", CONTRACT_MATRIX["film-camera-dr/v1"])
     final = matrix.get("film-ae-final/v1", CONTRACT_MATRIX["film-ae-final/v1"])
     probe_rules = ""
+    for source in ("film-darkroom-preset/v1","film-darkroom-scene-preview/v1","film-grain-gpu-compose/v1","film-raw-scene-grade/v1","film-lut-limits/v1","film-native-pair/v2","film-native-audit/v1","film-full-replay/v1","film-ev-grid/v1"):
+        if source in matrix and matrix[source]!=CONTRACT_MATRIX[source]:
+            raise ValueError("Unexpected ISP diagnostic contract")
     if probe:
+        pair = matrix.get("film-native-pair/v2", CONTRACT_MATRIX["film-native-pair/v2"])
+        if pair["levels"]!=(0,0,0,0,-1,-2,-3,-4,-5,1,2,3,4,5,0) or pair["frames"]!=40:
+            raise ValueError("Unexpected native pair sequence")
         if probe["keep_stream"] is not False:
             raise ValueError("AE probe requires stopped single receives")
         if sum(probe["light_phases"])!=probe["hold_frames"] or probe["light_cases"]!=("B0","B5","B1","C4"):
             raise ValueError("Invalid AE light comparison")
         first,cover,_=probe["light_phases"]
-        probe_rules = ("#define FILM_AE_KEEP_STREAM false\n" +
+        ticks = matrix.get("film-ev-grid/v1", CONTRACT_MATRIX["film-ev-grid/v1"])["ticks"]
+        probe_rules = ("static const int film_ev_ticks[] = {%s};\n" % ",".join(map(str,ticks)) +
+            "static const int film_pair_levels[] = {%s};\n" % ",".join(map(str,pair["levels"])) +
+            "enum { FILM_PAIR_FRAMES=%d };\n" % pair["frames"] +
+            "#define FILM_AE_KEEP_STREAM false\n" +
             "enum { FILM_LOCK_CYCLES=%d, FILM_FINAL_CASES=%d };\n" % (final["cycles"],len(final["cases"])) +
             "static const int film_dr_bias[] = {%s};\n" % ",".join(map(str,dr["bias"])) +
             'static const char film_ae_light[][3] = {%s};\n' % ",".join('"'+x+'"' for x in probe["light_cases"]) +

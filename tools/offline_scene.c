@@ -51,7 +51,8 @@ static int compare_looks(int argc, char **argv)
 {
     FilmFrame frame={0};
     FilmRawScene scene={0};
-    int grid=!strcmp(argv[1],"film-offline-isp/v1");
+    int dense=!strcmp(argv[1],"film-ev-grid/v1");
+    int grid=dense||!strcmp(argv[1],"film-offline-isp/v1");
     float params[8];
     if (grid) {
         if (fread(params,sizeof params,1,stdin)!=1 || fgetc(stdin)!=EOF) return 2;
@@ -86,6 +87,7 @@ static int compare_looks(int argc, char **argv)
         scene.height=60;
         failed=fwrite(scene.pixels,sizeof(FilmRgb),4800,stdout)!=4800;
     }
+    FilmRgb scaled[4800];
     for (int i=3; i<argc && !failed; i++) {
         FilmLut lut={0};
         FilmRecipe recipe=film_default_recipe();
@@ -96,10 +98,23 @@ static int compare_looks(int argc, char **argv)
             failed=1;
             break;
         }
-        for (int ev=-2; ev<=2 && !failed; ev+=2) {
-            recipe.input_tone.value[FILM_TONE_EV]=ev;
+        size_t count=dense?sizeof film_ev_ticks/sizeof *film_ev_ticks:3;
+        for (size_t k=0;k<count && !failed;k++) {
+            float ev=dense?film_ev_ticks[k]/12.f:2.f*(float)k-2.f;
+            FilmRawScene input=scene;
+            float legal=film_tone_limit(FILM_TONE_EV,ev);
+            if (legal!=ev) {
+                if (!dense || scene.width*scene.height!=4800) {failed=1;break;}
+                float gain=exp2f(ev-legal);
+                for (unsigned j=0;j<4800;j++) {
+                    FilmRgb p=scene.pixels[j];
+                    scaled[j]=(FilmRgb){p.r*gain,p.g*gain,p.b*gain};
+                }
+                input.pixels=scaled;
+            }
+            recipe.input_tone.value[FILM_TONE_EV]=legal;
             size_t n=3*scene.width*scene.height;
-            failed=film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&recipe,i==3?NULL:&lut,NULL,&canvas)!=FILM_OK ||
+            failed=film_raw_scene_grade("film-raw-scene-grade/v1",&input,&recipe,i==3?NULL:&lut,NULL,&canvas)!=FILM_OK ||
                    fwrite(canvas.pixels,sizeof(uint16_t),n,stdout)!=n;
             film_develop_canvas_free(&canvas);
         }
@@ -111,6 +126,9 @@ static int compare_looks(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+    if (argc>=5 && !strcmp(argv[1],"film-ev-grid/v1") &&
+        film_runtime_source_valid(argv[1]) && !strcmp(argv[3],"range"))
+        return compare_looks(argc,argv);
     if (argc>=5 && !strcmp(argv[1],"film-offline-isp/v1") &&
         film_runtime_source_valid(argv[1]) && !strcmp(argv[3],"grid"))
         return compare_looks(argc,argv);

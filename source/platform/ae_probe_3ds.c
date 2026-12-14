@@ -26,7 +26,7 @@ typedef struct {
 
 static bool access_reg(Probe *p,bool write,uint16_t address,uint16_t *v)
 {
-    bool mcu=address>=0x8000 || (address>=0x2100 && address<0x2300);
+    bool mcu=address>=0x8000 || ((address>=0x2100 && address<0x2300) || address==0x2332);
     FilmRegisterTransport *reg=p->cam.exposure_requested?&p->cam.exposure_transport:&p->reg;
     if(reg==&p->reg&&!reg->register_handle) OK(film_camera_open_register_session(reg));
     FilmStatus s=film_register_access(reg,write,mcu,address,v);
@@ -109,6 +109,14 @@ static bool stats(Probe *p,FilmImage im,FilmCaptureTiming t,u64 tick,s64 vs,Resu
 static bool preview(Probe *p,FilmImage im)
 {
     char path[180];
+    if(!strncmp(p->stage,"I_pair_",7)){
+        if(im.width!=640||im.height!=480||im.format!=FILM_YUYV)return false;
+        snprintf(path,sizeof path,"%s/%s.yuyv",p->dir,p->stage);
+        FILE *file=fopen(path,"wb");
+        if(!file)return false;
+        bool complete=fwrite(im.pixels,640*480*2,1,file)==1;
+        return fclose(file)==0 && complete;
+    }
     snprintf(path,sizeof path,"%s/%s.pgm",p->dir,p->stage);
     FILE *f=fopen(path,"wb");
     if (!f) return false;
@@ -318,10 +326,33 @@ static bool final_case(Probe *p,unsigned id)
     return sample(p,"P5_return",40,false);
 }
 
+#include "native_pair.inc"
+
 static bool experiment(Probe *p,char group,unsigned id,AePlan *plan)
 {
     FilmCamera *c=&p->cam;
     char name[40];
+    if(group=='I'){
+        film_camera_log_calibration(p->log);
+        REQUIRE(pair_factory(p));
+        FilmYuv matrix=FILM_601_FULL;
+        FilmStatus status=film_camera_yuv_matrix(c,&matrix);
+        fprintf(p->log,"pair_yuv status=%d matrix=%u\n",status,(unsigned)matrix);
+        for(unsigned j=0;j<sizeof film_pair_levels/sizeof *film_pair_levels;j++){
+            if(j && film_pair_levels[j]!=film_pair_levels[j-1]){
+                film_register_close(&p->reg);
+                OK(film_camera_configure_native_ae(c,film_pair_levels[j],film_ae_region_default()));
+            }
+            snprintf(name,sizeof name,"I_pair_%u",j);
+            REQUIRE(sample(p,name,FILM_PAIR_FRAMES,false));
+            REQUIRE(c->native_ae_level==film_pair_levels[j]);
+            OK(film_camera_verify_native_ae(c,&p->reg));
+            REQUIRE(pair_audit(p,"before")&&snapshot(p));
+            REQUIRE(raw_pair(p));
+            REQUIRE(pair_audit(p,"after"));
+        }
+        return true;
+    }
     if(group=='P')return final_case(p,id);
     if(group=='A'){
         if(id<2){
@@ -430,7 +461,9 @@ static AeCaseResult run_case(void *context,char group,unsigned id)
     snprintf(name,sizeof name,"%c%u_seed",group,id);
     strcpy(p->stage,name);
     p->frame=0;
-    if(group=='F'&&id%3==0){
+    if(group=='I'){
+        if(!display(p,"Hold still / 15 RAW pairs",0,true))return AE_CANCEL;
+    }else if(group=='F'&&id%3==0){
         if(!display(p,scenes[id/3],0,true))return AE_CANCEL;
     }else if(group=='D'&&!id){
         if(!display(p,"Fixed light / gray card",0,true))return AE_CANCEL;
@@ -498,9 +531,10 @@ AeResult film_ae_run(char group,AeScreen screen,AeGuide guide,char result[80])
 {
     Probe state={.screen=screen,.guide=guide,.light=group=='L'},*p=&state;
     strcpy(result,"SD error / no run");
+    if(group=='I'&&!film_runtime_source_valid("film-native-pair/v2"))return AE_INCOMPLETE;
     if(group=='P'&&(!guide||!film_runtime_source_valid("film-ae-final/v1")))return AE_INCOMPLETE;
     if(!film_runtime_source_valid("film-ae-probe/v2")||!group||
-       (group!='*'&&group!='L'&&group!='P'&&!strchr(film_ae_groups,group)))return AE_INCOMPLETE;
+       (group!='*'&&group!='L'&&group!='P'&&group!='I'&&!strchr(film_ae_groups,group)))return AE_INCOMPLETE;
     if(mkdir("sdmc:/3ds/Film3DS/debug",0777)&&errno!=EEXIST)return false;
     if(mkdir(ROOT_AE,0777)&&errno!=EEXIST)return false;
     snprintf(p->dir,sizeof p->dir,ROOT_AE "/%llu_%c",(unsigned long long)osGetTime(),group=='*'?'X':group);
@@ -529,8 +563,8 @@ AeResult film_ae_run(char group,AeScreen screen,AeGuide guide,char result[80])
     }
     FILE *summary=output(p,"summary.json");
     if(summary){
-        int n=fprintf(summary,"{\"source\":\"film-ae-probe/v2\",\"group\":\"%c\",\"complete\":%s,\"passed\":%u,\"failed\":%u,\"frames\":%u,\"cancelled\":%s,\"restore_unverified\":%s,\"last\":\"%s\"}\n",
-            group,ok?"true":"false",run.passed,run.failed,p->total,p->cancelled?"true":"false",p->unsafe?"true":"false",p->stage);
+        int n=fprintf(summary,"{\"source\":\"%s\",\"group\":\"%c\",\"complete\":%s,\"passed\":%u,\"failed\":%u,\"frames\":%u,\"cancelled\":%s,\"restore_unverified\":%s,\"last\":\"%s\"}\n",
+            group=='I'?"film-native-pair/v2":"film-ae-probe/v2",group,ok?"true":"false",run.passed,run.failed,p->total,p->cancelled?"true":"false",p->unsafe?"true":"false",p->stage);
         if(fclose(summary)||n<0)ok=false;
     }else ok=false;
     snprintf(result,80,"%s   %u OK   %u failed",p->unsafe?"Unsafe":ok?"Done":p->cancelled?"Stopped":"SD error",

@@ -420,7 +420,7 @@ static FilmRgb output_peak_shoulder(FilmRgb color)
     return (FilmRgb){encode_srgb(linear.r*gain),encode_srgb(linear.g*gain),encode_srgb(linear.b*gain)};
 }
 
-static FilmRgb apply_lut(FilmRgb color, const FilmGrade *grade, bool extended)
+static FilmRgb apply_lut(FilmRgb color, const FilmGrade *grade, bool extended, const FilmRgb *linear)
 {
     const FilmProfile *p = grade->profile;
     if (p->exposure) {
@@ -433,13 +433,18 @@ static FilmRgb apply_lut(FilmRgb color, const FilmGrade *grade, bool extended)
         const FilmLut *lut = grade->lut;
         FilmTransfer input_encoding = lut->has_transfer ? lut->input : p->input;
         FilmTransfer output_encoding = lut->has_transfer ? lut->output : p->output;
-        FilmRgb input = lut_input(color, input_encoding);
+        FilmRgb input = linear ? film_color_encode_linear(*linear,input_encoding) : lut_input(color, input_encoding);
         bool outside = input.r < lut->min.r || input.r > lut->max.r ||
                        input.g < lut->min.g || input.g > lut->max.g ||
                        input.b < lut->min.b || input.b > lut->max.b;
         FilmRgb mapped = extended && outside && input_encoding == output_encoding && !lut->shadow_shaper
             ? sample_lut_extended(lut, input) : film_lut_sample(lut, input);
         mapped = lut_output(mapped, output_encoding);
+#ifdef FILM_HOST_LUT_LIMITS
+        extern void film_observe_lut(FilmRgb, const FilmLut *, bool, FilmRgb);
+        film_observe_lut(input,lut,extended && outside && input_encoding==output_encoding &&
+                         !lut->shadow_shaper,mapped);
+#endif
         color = (FilmRgb){color.r * (1 - p->strength) + mapped.r * p->strength,
                           color.g * (1 - p->strength) + mapped.g * p->strength,
                           color.b * (1 - p->strength) + mapped.b * p->strength};
@@ -452,7 +457,7 @@ static FilmRgb apply_lut(FilmRgb color, const FilmGrade *grade, bool extended)
 
 FilmRgb film_grade_pixel(FilmRgb color, const FilmGrade *grade)
 {
-    color = apply_lut(color, grade, false);
+    color = apply_lut(color, grade, false, NULL);
     color = (FilmRgb){clamp01(color.r), clamp01(color.g), clamp01(color.b)};
     return grade->has_hsl ? adjust_hsl(color, grade->profile) : color;
 }
@@ -576,6 +581,16 @@ FilmRgb film_fit_chroma(FilmRgb rgb, float y, float chroma)
  * values deliberately retain the established linear-light desaturation. */
 static FilmRgb color_saturation(FilmRgb linear,float saturation)
 {
+    /* Fit only chroma, keeping gray anchors and linear luminance intact.
+     * Roll off the last quarter of the available positive excursion. */
+    float y=linear_luma(linear);
+    float peak=fmaxf(linear.r,fmaxf(linear.g,linear.b));
+    float headroom=1-y,excess=peak-y-.75f*headroom;
+    if(headroom>0 && excess>0 && peak>y){
+        float span=.25f*headroom;
+        float gain=(.75f*headroom+span*excess/(span+excess))/(peak-y);
+        linear=(FilmRgb){y+(linear.r-y)*gain,y+(linear.g-y)*gain,y+(linear.b-y)*gain};
+    }
     if(saturation<=0)
         return encode_rgb(film_fit_chroma(linear,linear_luma(linear),1+saturation));
     FilmRgb code=encode_rgb(linear);
@@ -587,7 +602,12 @@ static FilmRgb color_saturation(FilmRgb linear,float saturation)
     float available=1-fabsf(2*light-1);
     if(delta<1e-7f||available<1e-7f)return code;
     float original=delta/available;
-    float target=clamp01(original*(1+saturation));
+    /* Compress only the requested increase as it approaches the remaining
+     * HSL gamut. Never reduce existing chroma or force every bright hue to 1. */
+    float room=1-original;
+    if(room<=0)return code;
+    float increase=original*saturation;
+    float target=original+increase*room/(room+increase);
     float ratio=target/original;
     return (FilmRgb){
         clamp01(light+(code.r-light)*ratio),
@@ -636,11 +656,11 @@ static FilmRgb apply_output_curve(FilmRgb rgb, const FilmDevelopGrade *grade)
     return (FilmRgb){rgb.r + shift, rgb.g + shift, rgb.b + shift};
 }
 
-FilmRgb film_develop_grade_pixel(FilmRgb color, const FilmDevelopGrade *grade)
+static FilmRgb develop_pixel(FilmRgb color, const FilmDevelopGrade *grade,const FilmRgb *linear)
 {
     if (grade->white_balance_active) color=film_white_balance_apply(color,grade->white_balance);
     if (grade->input_active) color = apply_input_tone(color, grade);
-    color = apply_lut(color, &grade->grade, true);
+    color = apply_lut(color, &grade->grade, true, linear);
     bool bounded = in_gamut(color);
     if (!bounded) {
         // Keep arbitrary LUT samples within the numeric range of the linear math.
@@ -678,6 +698,19 @@ FilmRgb film_develop_grade_pixel(FilmRgb color, const FilmDevelopGrade *grade)
     if (bounded) return color;
     FilmRgb rgb = decode_rgb(color);
     return encode_rgb(film_fit_chroma(rgb, linear_luma(rgb), 1));
+}
+
+FilmRgb film_develop_grade_pixel(FilmRgb color,const FilmDevelopGrade *grade)
+{
+    return develop_pixel(color,grade,NULL);
+}
+
+FilmRgb film_scene_grade_pixel(FilmRgb linear,const FilmDevelopGrade *grade)
+{
+    /* Encoded input edits and profile exposure modify the lookup input.
+     * Only use the original signed linear value while it is still equivalent. */
+    bool direct=!grade->white_balance_active && !grade->input_active && !grade->grade.profile->exposure;
+    return develop_pixel(encode_rgb(linear),grade,direct?&linear:NULL);
 }
 
 FilmRgb film_grade(FilmRgb color, const FilmLut *lut, const FilmProfile *p)

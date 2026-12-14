@@ -67,6 +67,18 @@ int main(void)
     }
     assert(light.dark&&light.clear&&!flat.dark);
     AeCaseResult outcome=AE_FAIL;
+    assert(film_runtime_source_valid("film-native-pair/v2"));
+    assert(!film_runtime_source_valid("film-native-pair/v3"));
+    unsigned levels=0;
+    for(unsigned j=0;j<15;j++){
+        assert(film_pair_levels[j]>=-5 && film_pair_levels[j]<=5);
+        levels|=1u<<(film_pair_levels[j]+5);
+    }
+    assert(levels==2047 && film_pair_levels[14]==0);
+    AeRun pair=ae_suite('I',simulate,&outcome);
+    assert(pair.passed==1 && !pair.failed && seen['I'][0] && !seen['I'][1]);
+    assert(FILM_PAIR_FRAMES==40 && sizeof film_pair_levels/sizeof *film_pair_levels==15);
+    memset(seen,0,sizeof seen);
     AeRun quick=ae_suite('L',simulate,&outcome);
     assert(quick.passed==3&&quick.failed==1);
     assert(film_dr_select(3,0)==0&&film_dr_select(3,.005f)==1&&film_dr_select(3,.05f)==2);
@@ -79,7 +91,7 @@ int main(void)
     assert(final.failed==1&&final.passed==5&&seen['P'][5]);
     memset(seen,0,sizeof seen);
     AeRun run=ae_suite('*',simulate,&outcome);
-    assert(run.passed==46 && run.failed==7 && run.stop==AE_PASS);
+    assert(!seen['I'][0] && run.passed==46 && run.failed==7 && run.stop==AE_PASS);
     assert(seen['A'][1] && seen['B'][4] && seen['D'][6] && seen['F'][11]);
     for(outcome=AE_CANCEL;outcome<=AE_IO_STOP;outcome++){
         memset(seen,0,sizeof seen);

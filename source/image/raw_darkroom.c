@@ -1,4 +1,5 @@
 #include "raw_darkroom.h"
+#include "color_encoding.h"
 #include "film_runtime_contract.h"
 #include <math.h>
 #include <stdlib.h>
@@ -403,6 +404,18 @@ FilmStatus film_raw_scene_preview_half(const FilmRawScene *src,FilmRawScene *out
 static float scene_gain(float y,const FilmDevelopOptions *o)
 {
     if(!o || (!o->raw_shadows&&!o->raw_midtones&&!o->raw_highlights))return 1;
+    const FilmSceneCurve *curve=o->curve_cache;
+    if(curve&&curve->ready&&curve->shadows==o->raw_shadows&&
+       curve->midtones==o->raw_midtones&&curve->highlights==o->raw_highlights){
+        if(y<=.18f/64)return curve->gains[0];
+        if(y>=.18f*64)return curve->gains[12*FILM_CURVE_STEPS];
+        int octave;
+        float frac=frexpf(y/.18f,&octave)*2-1;
+        float index=frac*FILM_CURVE_STEPS;
+        unsigned k=(unsigned)index,base=(unsigned)(octave+5)*FILM_CURVE_STEPS+k;
+        if(base<12*FILM_CURVE_STEPS)
+            return curve->gains[base]+(index-k)*(curve->gains[base+1]-curve->gains[base]);
+    }
     float x=log2f(fmaxf(y,1e-10f)/.18f),offset;
     if(x<=-6)offset=o->raw_shadows;
     else if(x<0)offset=o->raw_shadows+(o->raw_midtones-o->raw_shadows)*(x+6)/6;
@@ -410,6 +423,36 @@ static float scene_gain(float y,const FilmDevelopOptions *o)
     else offset=o->raw_highlights;
     return exp2f(offset);
 }
+
+FilmStatus film_bake_scene_curve(FilmSceneCurve *out,float low,float mid,float high)
+{
+    if(!out)return FILM_INVALID;
+    out->ready=false;
+    if(!range(low,-2.5f,2.5f)||!range(mid,-2.5f,2.5f)||!range(high,-2.5f,2.5f))return FILM_INVALID;
+    out->shadows=low;out->midtones=mid;out->highlights=high;
+    FilmDevelopOptions opts={.raw_shadows=low,.raw_midtones=mid,.raw_highlights=high};
+    for(int i=0;i<=12*FILM_CURVE_STEPS;i++){
+        float y=ldexpf(.18f*(1+(float)(i%FILM_CURVE_STEPS)/FILM_CURVE_STEPS),i/FILM_CURVE_STEPS-6);
+        out->gains[i]=scene_gain(y,&opts);
+    }
+    out->ready=true;
+    return FILM_OK;
+}
+
+/* Only untagged display-domain looks and neutral output need a default
+ * shoulder. Preserve the native range of log, custom domains and adapters. */
+static bool display_domain(const FilmLut *lut,const FilmProfile *p)
+{
+    if (!lut || !p->strength) return true;
+    FilmTransfer in=lut->has_transfer?lut->input:p->input;
+    FilmTransfer out=lut->has_transfer?lut->output:p->output;
+    return !lut->has_adapter && !lut->shadow_shaper && in==out &&
+        (in==FILM_SRGB || in==FILM_LINEAR_SRGB) &&
+        lut->min.r==0 && lut->min.g==0 && lut->min.b==0 &&
+        lut->max.r==1 && lut->max.g==1 && lut->max.b==1;
+}
+
+static FilmStatus grade_canvas(const char *source,const FilmRawPrepared *,const FilmRecipe *,const FilmLut *,FilmDevelopCanvas *,bool);
 
 FilmStatus film_raw_scene_grade(const char *source,const FilmRawScene *scene,const FilmRecipe *recipe,
     const FilmLut *lut,const FilmDevelopOptions *o,FilmDevelopCanvas *out)
@@ -424,7 +467,8 @@ FilmStatus film_raw_scene_grade(const char *source,const FilmRawScene *scene,con
     size_t n=(size_t)scene->width*scene->height;
     FilmRawPrepared display={scene->width,scene->height,malloc(n*sizeof(FilmRgb))};if(!display.pixels)return FILM_NOMEM;
     float wb[3][3];FilmStatus status=film_white_balance_matrix(recipe->white_balance,wb);
-    float exposure=exp2f(recipe->input_tone.value[FILM_TONE_EV]);
+    if(o&&!range(o->meter_ev,-4,4)){free(display.pixels);return FILM_INVALID;}
+    float exposure=exp2f(recipe->input_tone.value[FILM_TONE_EV])*(o?exp2f(o->meter_ev):1);
     for(size_t i=0;status==FILM_OK&&i<n;++i){
         FilmRgb a=scene->pixels[i];float v[3]={a.r,a.g,a.b},b[3];
         for(unsigned c=0;c<3;++c){
@@ -439,15 +483,23 @@ FilmStatus film_raw_scene_grade(const char *source,const FilmRawScene *scene,con
     if(o){local.local_strength=o->raw_local;local.local_limit_ev=o->raw_local_limit;}
     if(status==FILM_OK)status=local_exposure(display.pixels,scene->width,scene->height,&local);
     float knee=film_lut_bypasses_raw_shoulder(lut,recipe)?0:(o?o->raw_shoulder:0);
+    bool bounded=!knee && display_domain(lut,&recipe->profile);
+    bool direct=!(o&&(o->halation||o->chroma_denoise));
     for(size_t i=0;status==FILM_OK&&i<n;++i){
         FilmRgb a=display.pixels[i];float peak=fmaxf(a.r,fmaxf(a.g,a.b)),gain=1;
         if(knee&&peak>knee)gain=(knee+(1-knee)*(1-expf(-(peak-knee)/(1-knee))))/peak;
-        display.pixels[i]=(FilmRgb){encode(a.r*gain),encode(a.g*gain),encode(a.b*gain)};
+        /* Rational shoulder is C1 at 0.8 and retains a positive slope above
+         * white. Scale all channels together instead of clipping each axis. */
+        if(bounded && peak>.8f)gain=(1.f-.04f/(peak-.6f))/peak;
+        FilmRgb linear={a.r*gain,a.g*gain,a.b*gain};
+        if(bounded && (linear.r<0 || linear.g<0 || linear.b<0))
+            linear=film_fit_chroma(linear,.2126f*linear.r+.7152f*linear.g+.0722f*linear.b,1);
+        display.pixels[i]=direct?linear:film_color_encode_linear(linear,FILM_SRGB);
     }
     if(status==FILM_OK&&o&&o->halation)status=film_raw_prepared_halation(&display);
     if(status==FILM_OK&&o)status=film_darkroom_denoise("film-darkroom-denoise/v1",display.pixels,scene->width,scene->height,o->chroma_denoise);
     FilmRecipe final=*recipe;final.white_balance=(FilmWhiteBalance){0};final.input_tone.value[FILM_TONE_EV]=0;final.base_saturation=0;
-    if(status==FILM_OK)status=film_raw_grade_canvas("film-raw-grade/v1",&display,&final,lut,out);
+    if(status==FILM_OK)status=grade_canvas("film-raw-grade/v1",&display,&final,lut,out,direct);
     film_raw_prepared_free(&display);return status;
 }
 
@@ -456,6 +508,12 @@ void film_raw_prepared_free(FilmRawPrepared *p)
 
 FilmStatus film_raw_grade_canvas(const char *source,const FilmRawPrepared *p,
     const FilmRecipe *recipe,const FilmLut *lut,FilmDevelopCanvas *out)
+{
+    return grade_canvas(source,p,recipe,lut,out,false);
+}
+
+static FilmStatus grade_canvas(const char *source,const FilmRawPrepared *p,const FilmRecipe *recipe,
+    const FilmLut *lut,FilmDevelopCanvas *out,bool linear)
 {
     if (!admitted(source,"film-raw-grade/v1")) return FILM_STATE;
     if (!p || !p->pixels || !shape(p->width,p->height) || !out || film_recipe_validate(recipe)!=FILM_OK) return FILM_INVALID;
@@ -471,7 +529,7 @@ FilmStatus film_raw_grade_canvas(const char *source,const FilmRawPrepared *p,
     for (size_t i=0;i<n;++i) {
         FilmRgb q=p->pixels[i];
         if (!isfinite(q.r) || !isfinite(q.g) || !isfinite(q.b)) {free(pixels);return FILM_INVALID;}
-        q=film_develop_grade_pixel(q,&grade);
+        q=linear?film_scene_grade_pixel(q,&grade):film_develop_grade_pixel(q,&grade);
         float v[3]={q.r,q.g,q.b};
         for (unsigned c=0;c<3;++c) {
             if (!isfinite(v[c])) {free(pixels);return FILM_INVALID;}

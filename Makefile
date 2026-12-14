@@ -28,7 +28,19 @@ build/filmctl: $(CORE) $(HEADERS) tools/host.c
 build/filmraw: $(CORE) $(HEADERS) tools/raw_darkroom_host.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tools/raw_darkroom_host.c $(LDFLAGS) $(LDLIBS) -o $@
-build/offline-scene: $(CORE) $(HEADERS) tools/offline_scene.c
+build/scene-replay: $(CORE) $(HEADERS) tests/scene_replay.c
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/scene_replay.c $(LDFLAGS) $(LDLIBS) -o $@
+
+build/grade-exports: $(CORE) $(HEADERS) tests/grade_exports.c
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/grade_exports.c $(LDFLAGS) $(LDLIBS) -o $@
+
+build/lut-limits: $(CORE) $(HEADERS) tools/lut_limits.c
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DFILM_HOST_LUT_LIMITS $(CORE) tools/lut_limits.c $(LDFLAGS) $(LDLIBS) -o $@
+
+build/ev-grid build/offline-scene: $(CORE) $(HEADERS) tools/offline_scene.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tools/offline_scene.c $(LDFLAGS) $(LDLIBS) -o $@
 

@@ -96,12 +96,12 @@ static inline AeRun ae_suite(char group,AeCaseFn execute,void *context)
 {
     AeRun run={0};
     bool light=group=='L';
-    bool product=group=='P';
+    bool product=group=='P'||group=='I';
     unsigned count=product?1:light?sizeof film_ae_light/sizeof *film_ae_light:sizeof film_ae_groups-1;
     for(unsigned g=0;g<count;g++){
-        char current=product?'P':light?film_ae_light[g][0]:film_ae_groups[g];
+        char current=product?group:light?film_ae_light[g][0]:film_ae_groups[g];
         if(!light&&group!='*'&&group!=current)continue;
-        for(unsigned i=0;i<(product?FILM_FINAL_CASES:light?1:film_ae_counts[g]);i++){
+        for(unsigned i=0;i<(group=='I'?1:product?FILM_FINAL_CASES:light?1:film_ae_counts[g]);i++){
             AeCaseResult result=execute(context,current,light?(unsigned)(film_ae_light[g][1]-'0'):i);
             if(result==AE_PASS)run.passed++;
             else if(result==AE_FAIL)run.failed++;

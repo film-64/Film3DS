@@ -14,6 +14,14 @@ from camera_runtime_contract import CONTRACT_MATRIX, RUNTIME_INTERNAL_FIELDS, he
 from camera_ui15_package import checked_manifest, deploy, stage, prepare_deployment
 
 class UiPackageTests(unittest.TestCase):
+    def test_scene_policy_cannot_drop_bindings(self):
+        for key,field in (("film-darkroom-preset/v1","raw_isp"),
+                          ("film-darkroom-scene-preview/v1","sensor_cache"),
+                          ("film-raw-scene-grade/v1","bound_wb"),
+                          ("film-grain-gpu-compose/v1","response")):
+            with self.assertRaises(ValueError):
+                header({**CONTRACT_MATRIX,key:{**CONTRACT_MATRIX[key],field:"unchecked"}})
+
     def test_ccm_trial_contract(self):
         key = "film-raw-ccm-trial/v1"
         rule = CONTRACT_MATRIX[key]
@@ -341,7 +349,9 @@ class UiPackageTests(unittest.TestCase):
         layout=(ROOT/"include/gpu_layout.h").read_text()
         self.assertNotIn("film-raw-scene-deploy/v1",CONTRACT_MATRIX)
         self.assertIn("!film_darkroom_isp_valid(settings.raw_calibration)",main)
-        self.assertIn("app.settings.raw_calibration==0 ? FILM_CCM_TRIAL : 0",main)
+        self.assertIn("profiles[]={0,FILM_CCM_TRIAL,FILM_REGISTER_WB,FILM_AUTO_BALANCE}",main)
+        self.assertIn("film_bound_isp(in,crc,&raw_isp)",main)
+        self.assertIn("use_half = raw && !output_only && bench_timing",main)
         for token in ("Gray original","Gray v2","display-gray","display-color",
                       "film_gray_curve_read","film_raw_profile_load","film_raw_scene_probe"):
             self.assertNotIn(token,main)

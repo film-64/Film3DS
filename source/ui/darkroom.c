@@ -139,6 +139,7 @@ static FilmStatus render_preview(FilmDarkroom *room,const FilmRecipe *recipe,
         room->options=options?*options:(FilmDevelopOptions){0};
         room->options.camera_color=NULL;
         room->options.raw_isp=NULL;
+        room->options.curve_cache=NULL;
         room->has_grain_profile=options && options->grain_profile;
         if (room->has_grain_profile) room->grain_profile=*options->grain_profile;
         room->options.grain_profile=NULL;

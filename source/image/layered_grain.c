@@ -44,7 +44,7 @@ static float field(uint32_t seed,float x,float y)
     return (a*random_value(hash(seed,ix,iy))+b*random_value(hash(seed,ix+1,iy))+
             c*random_value(hash(seed,ix,iy+1))+d*random_value(hash(seed,ix+1,iy+1)))/sqrtf(a*a+b*b+c*c+d*d);
 }
-static float decode(float x) {return x<=.04045f?x/12.92f:powf((x+.055f)/1.055f,2.4f);}
+static const float decode8[256];
 static float encode(float x) {return x<=.0031308f?12.92f*x:1.055f*powf(x,1/2.4f)-.055f;}
 static float clamp(float x,float lo,float hi) {return fminf(fmaxf(x,lo),hi);}
 static bool valid(float x,float lo,float hi) {return isfinite(x)&&x>=lo&&x<=hi;}
@@ -91,14 +91,14 @@ FilmStatus film_grain_layered(const char *source,FilmImage *im,const FilmLayered
 
 static void density_pixel(uint8_t *pixel,const FilmLayeredGrain *p,const float *rms,float n)
 {
-    float rgb[3]={decode(pixel[0]/255.f),decode(pixel[1]/255.f),decode(pixel[2]/255.f)};
+    float rgb[3]={decode8[pixel[0]],decode8[pixel[1]],decode8[pixel[2]]};
     float l=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2],code=clamp(encode(l),0,1);
     if(l<=0||code>=1)return;
     unsigned idx=(unsigned)lroundf(code*255);
     float response=p->shadow*(1-code)*(1-code)+p->mid*2*code*(1-code)+p->highlight*code*code;
     float target=fminf(p->amount*rms[idx]/255*response,fminf(code,1-code)*.5f);
-    float derivative=l<=.0031308f?12.92f:1.055f/2.4f*powf(l,1/2.4f-1);
-    float sigma=fminf(target/fmaxf(derivative*l,.000001f),.7f);
+    float slope_l=l<=.0031308f?12.92f*l:(code+.055f)/2.4f;
+    float sigma=fminf(target/fmaxf(slope_l,.000001f),.7f);
     float gain=expf(sigma*n-.5f*sigma*sigma);
     for(unsigned k=0;k<3;++k)pixel[k]=(uint8_t)lroundf(clamp(encode(fmaxf(rgb[k]*gain,0)),0,1)*255);
 }
@@ -132,15 +132,15 @@ FilmStatus film_grain_layered_mix(const char *source,FilmImage *im,const FilmLay
     float scale=(float)im->width/p->reference_width*p->size;
     for (unsigned y=0;y<im->height;++y) for (unsigned x=0;x<im->width;++x) {
         uint8_t *pixel=im->pixels+((size_t)y*im->width+x)*3;
-        float rgb[3]={decode(pixel[0]/255.f),decode(pixel[1]/255.f),decode(pixel[2]/255.f)};
+        float rgb[3]={decode8[pixel[0]],decode8[pixel[1]],decode8[pixel[2]]};
         float l=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
         float code=clamp(encode(l),0,1);
         if (l<=0 || code>=1) continue;
         unsigned idx=(unsigned)lroundf(code*255);
         float u=(x+.5f)/scale,v=(y+.5f)/scale;
         float warp=field(p->seed^UINT32_C(0x561748ac),u/7.1f,v/7.1f);
-        float a=field(p->seed,u*.8660254f-v*.5f+.6f*warp,u*.5f+v*.8660254f-.4f*warp);
-        if(texture)a=texture_field(texture,p->seed,code*255,u+.6f*warp,v-.4f*warp);
+        float a=texture?texture_field(texture,p->seed,code*255,u+.6f*warp,v-.4f*warp):
+            field(p->seed,u*.8660254f-v*.5f+.6f*warp,u*.5f+v*.8660254f-.4f*warp);
         float b=field(p->seed^UINT32_C(0xb4761da1),u/2.4f+.3f*warp,v/2.4f-.6f*warp);
         float c=field(p->seed^UINT32_C(0xd1b54a35),u/7.1f+.17f,v/7.1f+.91f);
         float wb=.25f+.7f*p->coarse+.2f*corr[idx],wc=.15f*p->coarse;
@@ -209,24 +209,29 @@ FilmStatus film_grain_response_prepare(const char *source,const FilmImage *im,co
         rms[i]=profile->rms[lower]*(1-t)+profile->rms[lower+1]*t;
         corr[i]=profile->correlation[lower]*(1-t)+profile->correlation[lower+1]*t;
     }
+    float weight[256],norms[256],wc=.15f*p->coarse;
+    for(unsigned i=0;i<256;i++){
+        weight[i]=.25f+.7f*p->coarse+.2f*corr[i];
+        norms[i]=sqrtf(1+weight[i]*weight[i]+wc*wc);
+    }
     float scale=(float)im->width/p->reference_width*p->size;
     for(unsigned y=0;y<im->height;++y)for(unsigned x=0;x<im->width;++x){
         size_t i=(size_t)y*im->width+x;const uint8_t *pixel=im->pixels+3*i;
         float l=film_grain_linear_luma(pixel);
         float code=clamp(encode(l),0,1);tone[i]=(uint8_t)lroundf(code*255);sigma[i]=0;planes[3*i]=planes[3*i+1]=planes[3*i+2]=0;
         if(l<=0||code>=1||!p->amount)continue;
-        unsigned idx=(unsigned)lroundf(code*255);
+        unsigned idx=tone[i];
         float response=p->shadow*(1-code)*(1-code)+p->mid*2*code*(1-code)+p->highlight*code*code;
         float target=fminf(p->amount*rms[idx]/255*response,fminf(code,1-code)*.5f);
-        float derivative=l<=.0031308f?12.92f:1.055f/2.4f*powf(l,1/2.4f-1);
-        sigma[i]=fminf(target/fmaxf(derivative*l,.000001f),.7f);
+        float slope_l=l<=.0031308f?12.92f*l:(code+.055f)/2.4f;
+        sigma[i]=fminf(target/fmaxf(slope_l,.000001f),.7f);
         float u=(x+.5f)/scale,v=(y+.5f)/scale;
         float warp=field(p->seed^UINT32_C(0x561748ac),u/7.1f,v/7.1f);
         float a=texture?texture_field(texture,p->seed,code*255,u+.6f*warp,v-.4f*warp):
             field(p->seed,u*.8660254f-v*.5f+.6f*warp,u*.5f+v*.8660254f-.4f*warp);
         float b=field(p->seed^UINT32_C(0xb4761da1),u/2.4f+.3f*warp,v/2.4f-.6f*warp);
         float c=field(p->seed^UINT32_C(0xd1b54a35),u/7.1f+.17f,v/7.1f+.91f);
-        float wb=.25f+.7f*p->coarse+.2f*corr[idx],wc=.15f*p->coarse,norm=sqrtf(1+wb*wb+wc*wc);
+        float wb=weight[idx],norm=norms[idx];
         planes[3*i]=a/norm;planes[3*i+1]=wb*b/norm;planes[3*i+2]=wc*c/norm;
     }
     return FILM_OK;

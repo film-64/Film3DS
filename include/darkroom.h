@@ -12,10 +12,10 @@ typedef enum {
 } FilmDarkroomRow;
 
 /* Persisted F3DP IDs 1 and 2 are retired. Never reuse them. */
-enum { FILM_CCM_TRIAL=3 };
+enum { FILM_CCM_TRIAL=3, FILM_REGISTER_WB=5, FILM_AUTO_BALANCE=6 };
 static inline bool film_darkroom_isp_valid(unsigned profile)
 {
-    return profile==0 || profile==FILM_CCM_TRIAL;
+    return profile==0 || profile==FILM_CCM_TRIAL || profile==FILM_REGISTER_WB || profile==FILM_AUTO_BALANCE;
 }
 
 typedef struct {

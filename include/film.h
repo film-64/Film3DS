@@ -100,7 +100,16 @@ typedef FilmStatus (*FilmCanvasRenderer)(const char *,const FilmDevelopCanvas *,
     const struct FilmRecipe *,const struct FilmDevelopOptions *,FilmImage *);
 typedef FilmStatus (*FilmLayeredGrainRenderer)(const char *,FilmImage *,
     const struct FilmLayeredGrain *,const FilmGrainProfile *,const struct FilmGrainTexture *);
+enum { FILM_CURVE_STEPS=256 };
+typedef struct {
+    float shadows,midtones,highlights;
+    float gains[12*FILM_CURVE_STEPS+1];
+    bool ready;
+} FilmSceneCurve;
+FilmStatus film_bake_scene_curve(FilmSceneCurve *,float,float,float);
+
 typedef struct FilmDevelopOptions {
+    const FilmSceneCurve *curve_cache; /* borrowed, never serialized */
     bool adaptive_grain;
     FilmGrain grain;
     const FilmCameraColor *camera_color;
@@ -114,6 +123,7 @@ typedef struct FilmDevelopOptions {
     struct FilmGpuOutputTiming *output_timing; /* Optional device-only diagnostic. */
     float chroma_denoise;
     const struct FilmRawIsp *raw_isp; /* explicit image calibration; borrowed */
+    float meter_ev; /* scene normalization, separate from creative EV */
     float raw_shadows,raw_midtones,raw_highlights; /* scene EV offsets, -2.5..2.5 */
     float raw_shoulder,raw_local,raw_local_limit; /* late knee (0=off), strength, EV bound */
 } FilmDevelopOptions;
@@ -162,6 +172,7 @@ FilmRgb film_grade_pixel(FilmRgb color, const FilmGrade *grade);
 FilmRgb film_grade(FilmRgb color, const FilmLut *lut, const FilmProfile *profile);
 FilmRgb film_fit_chroma(FilmRgb color, float luma, float gain);
 FilmDevelopGrade film_develop_grade_prepare(const FilmLut *lut, const FilmRecipe *recipe);
+FilmRgb film_scene_grade_pixel(FilmRgb linear, const FilmDevelopGrade *grade);
 FilmRgb film_develop_grade_pixel(FilmRgb color, const FilmDevelopGrade *grade);
 float film_tone_limit(FilmToneControl control, float value);
 FilmStatus film_camera_color_load(FILE *file, FilmCameraColor *out);
@@ -193,6 +204,7 @@ FilmStatus film_composition_percent(FilmRecipe *recipe, unsigned width, unsigned
 FilmStatus film_composition_pan(FilmRecipe *recipe, unsigned width, unsigned height, int dx, int dy);
 void film_composition_reset(FilmRecipe *recipe);
 FilmStatus film_recipe_validate(const FilmRecipe *recipe);
+uint32_t film_grain_seed(uint32_t seed,uint32_t crc,unsigned id);
 FilmRecipe film_default_recipe(void);
 FilmStatus film_develop(const FilmFrame *frame, const FilmLut *lut, FilmImage *out);
 FilmStatus film_develop_with_options(const FilmFrame *frame, const FilmLut *lut,

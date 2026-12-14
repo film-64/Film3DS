@@ -274,6 +274,16 @@ FilmStatus film_resize(const FilmImage *src, unsigned w, unsigned h, FilmFilter 
     return status;
 }
 
+uint32_t film_grain_seed(uint32_t seed,uint32_t crc,unsigned id)
+{
+    uint32_t x=seed+UINT32_C(0x9e3779b9)*id;
+    x=(x^(x>>16))*UINT32_C(0x7feb352d);
+    x^=crc;
+    x=(x^(x>>15))*UINT32_C(0x846ca68b);
+    x^=x>>16;
+    return x<2?x+2:x;
+}
+
 FilmRecipe film_default_recipe(void)
 {
     return (FilmRecipe){.profile = {.strength = 1}, .jpeg_quality = 92, .grain_seed = 1};

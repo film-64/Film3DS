@@ -310,7 +310,7 @@ void film_darkroom_preset_normalize(FilmDarkroomPreset *preset)
     preset->recipe.crop_x = preset->recipe.crop_y = 0;
     preset->recipe.crop_positioned = false;
     if (preset->recipe.crop_percent == 100) preset->recipe.crop_percent = 0;
-    preset->recipe.grain_seed = film_default_recipe().grain_seed;
+    /* The F3DP recipe stores the seed across reloads and batch renders. */
     if (preset->shot_curve_mode == 1) {
         preset->recipe.input_tone.value[FILM_TONE_EV] = 0;
         preset->raw_shadows = preset->raw_midtones = preset->raw_highlights = 0;
@@ -322,7 +322,7 @@ static FilmStatus preset_record(uint8_t data[PRESET_BYTES], const FilmDarkroomPr
 {
     if (!preset || film_recipe_validate(&preset->recipe) != FILM_OK ||
         (unsigned)preset->grain >= FILM_GRAIN_COUNT || !film_darkroom_isp_valid(preset->raw_calibration) ||
-        preset->shot_curve_mode > 2) return FILM_INVALID;
+        preset->shot_curve_mode > 3) return FILM_INVALID;
     const float values[] = {preset->grain_size, preset->grain_shadow, preset->grain_mid,
         preset->grain_highlight, preset->chroma_denoise, preset->raw_shadows,
         preset->raw_midtones, preset->raw_highlights, preset->raw_shoulder, preset->raw_local};
@@ -350,6 +350,7 @@ bool film_darkroom_preset_is_default(const FilmDarkroomPreset *preset)
     if (!preset) return false;
     FilmDarkroomPreset value = *preset, defaults = film_darkroom_preset_default();
     film_darkroom_preset_normalize(&value);
+    value.recipe.grain_seed=defaults.recipe.grain_seed;
     if (value.shot_curve_mode == 2) value.shot_curve_mode = 0;
     uint8_t actual[PRESET_BYTES], expected[PRESET_BYTES];
     return preset_record(actual, &value) == FILM_OK && preset_record(expected, &defaults) == FILM_OK &&
