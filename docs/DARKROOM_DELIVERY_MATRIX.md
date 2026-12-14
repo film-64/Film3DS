@@ -74,14 +74,14 @@
 
 ## 一致性与回归
 
-- [ ] **54 全分辨率预览与最终输出统一** · P1 · 待验收 · 基线「已接入」 · 编码前逐像素对照
-- [ ] **55 连续显影及误差累积验证** · P1 · 待处理 · 基线「部分组合」 · 多轮与重新解码对照
+- [x] **54 全分辨率预览与最终输出统一** · P1 · 已验证 · 基线「已接入」 · 编码前逐像素对照
+- [ ] **55 连续显影及误差累积验证** · P1 · 进行中 · 基线「部分组合」 · 多轮与重新解码对照
 - [ ] **56 缓存与重新解码结果一致性** · P1 · 进行中 · 基线「部分组合」 · 冷热缓存与参数变化
 - [ ] **57 全部 LUT 输入域与相似性归因** · P1 · 待验收 · 基线「已分析 11 款」 · 复核既有报告覆盖，不扩展研究
 - [ ] **58 全参数联合及边界条件验证** · P1 · 待处理 · 基线「部分完成」 · 联合极值与非法输入
-- [ ] **59 JPEG 编码前后色彩误差量化** · P1 · 待处理 · 基线「未完成」 · 编码前 RGB 与解码 RGB 逐通道误差
-- [ ] **60 Mac 与 ARM 浮点计算差异验证** · P2 · 待处理 · 基线「未完成」 · 相同输入与阶段误差
-- [ ] **61 Mac 与设备显影结果逐阶段对照** · P2 · 待处理 · 基线「未完成」 · 逐阶段匹配同一原片和配方
+- [x] **59 JPEG 编码前后色彩误差量化** · P1 · 已验证 · 基线「未完成」 · 编码前 RGB 与解码 RGB 逐通道误差
+- [ ] **60 Mac 与 ARM 浮点计算差异验证** · P2 · 进行中 · 基线「未完成」 · 相同输入与阶段误差
+- [ ] **61 Mac 与设备显影结果逐阶段对照** · P2 · 进行中 · 基线「未完成」 · 逐阶段匹配同一原片和配方
 - [ ] **62 离线显影质量自动回归验收** · P1 · 待处理 · 基线「部分完成」 · 可复跑命令与失败退出
 
 ## 执行记录
@@ -92,12 +92,19 @@
 | 03 | source/image/raw_darkroom.c 的 film_raw_isp_prepare，source/storage/raw_profile.c | tests/raw_darkroom.c 的 phase_levels 通过四种 CFA、四相位不同偏置、低于黑位及非法黑位 | DNG 50713/50714 已接入。I 组 15 张均未写黑位，仍缺设备偏置来源 | b327273、54d303f |
 | 04 | film_raw_isp_prepare | phase_levels 半幅与白位端点通过 | 50717 已接入。I 组均为编码上限 1023，仍需核实物理饱和 | b327273、54d303f |
 | 06 | source/platform/raw_camera_3ds.c 及 source/storage/dng.c | camera-exposure-boundary-test 验证原生快门前后稳定读值、漂移、读失败、清理旧值、存取与恢复失败保片 | 待真机验证锁定前和 RAW 停止后的读值稳定性。手动模式不记录自动白平衡 | 99af8ad |
-| 07 | source/image/scene_balance.c 的 film_shot_isp 和 main_3ds.c 的 FILM_REGISTER_WB | 主机验证 133/128/105 的绿色归一化，旧片仍可读 F3WB1 | 映射为候选，尚需验证 RAW 已施加增益及与 CCM 的组合 | 99af8ad |
-| 08 | raw_camera_3ds.c、dng.c、scene_balance.c 中逐张 CCM 采集和显影 | camera-exposure-boundary-test 与 standard-media-test 覆盖漂移、首字冲突、读失败、校验和及有符号系数。I 组 13/15 对前后一致，仅一种矩阵 | 行归一化尚未验证原厂等价性。15 张旧 DNG 均无内嵌矩阵。Shot WB+CCM 目前会混淆仅 WB 与旧外部文件模式 | 2752922 |
+| 07 | source/image/scene_balance.c 的 film_shot_isp 和 main_3ds.c 的 FILM_REGISTER_WB | 主机验证 133/128/105 的绿色归一化，寄存器模式要求内嵌 WB 和 CCM，已删除外部文件路径 | 映射为候选，尚需验证 RAW 已施加增益及与 CCM 的组合 | 99af8ad、3b4c0d8 |
+| 08 | raw_camera_3ds.c、dng.c、scene_balance.c 中逐张 CCM 采集和显影 | camera-exposure-boundary-test 与 standard-media-test 覆盖漂移、首字冲突、读失败、校验和及有符号系数。I 组 13/15 对前后一致，仅一种矩阵 | 行归一化尚未验证原厂等价性。15 张旧 DNG 均无内嵌矩阵。Shot WB+CCM 缺任一数据即明确拒绝 | 2752922、3b4c0d8 |
 | 38 | raw_darkroom.c 的 prepare 与 film_raw_scene_grade 在场景缓存前后各合并一次 | raw-darkroom-test 的 fused_matrices 对照未合并计算，含偏移与空间阴影，测试场景误差小于 2e-6，创作转换 RGB16 每通道差不超过 1 | ARM 差异另见 60 | bb8fd85 |
 | 41 | source/storage/roll_preview.c 的 film_roll_frame_crc | roll-preview-test 拒绝仅黑位或白位变化的旧绑定，兼容旧默认值 | 其余参数依赖待验，缓存加载仍按原件尺寸与时间检查 | 54d303f |
 | 48 | raw_darkroom.c 跳过单位变换并预乘曝光 | raw-darkroom-test、raw-app-test、roll-preview-test 通过 | 其他 CPU 热点仍需处理 | bb8fd85 |
-| 56 | source/storage/roll_decode.c、raw_export.c | roll-preview-test 非默认黑位缓存与直接解码逐像素一致 | 扩展至配方组合和真实尺寸 | 54d303f |
+| 54 | source/ui/darkroom.c 的 film_darkroom_scene_preview 和 film_darkroom_render_output | tests/isp_batch.py 对 11 张原片 × 11 款现有 LUT，640×480 编码前 RGB24 逐字节相同 | 覆盖本次主机 CPU 配方，未含 GPU | 40f9919 |
+| 55 | tests/scene_replay.c | 121 组各 10 轮网格显影，返回相同参数的输出一致 | 仍需长序列全尺寸参数切换 | 40f9919 |
+| 56 | source/storage/roll_decode.c、raw_export.c | roll-preview-test 非默认黑位缓存与直接解码逐像素一致 | 121 组完整尺寸重新打开与驻留场景一致。仍需覆盖更多参数失效 | 54d303f、40f9919 |
+| 59 | tools/jpeg_roundtrip.py、source/storage/jpeg.c | tests/jpeg_roundtrip.py 和 11 张自然场景全像素，RGB 最大绝对差 4、3、4 | 仅主机正式编码器 | c6b0249 |
+| 60 | tests/isp_replay.c | I_pair_0 设备回报浮点场景无差异，RGB16 仅一通道值差 1 | 多配方未覆盖 | 3b4c0d8 |
+| 61 | tests/isp_replay.c | I_pair_0 真机三个阶段对照，RGB24 完全一致，JPEG 写入成功 | 仅 CPU 默认配方，未比对设备 JPEG 字节 | 3b4c0d8 |
+
+[设备对照及编码误差报告](ISP_DEVICE_REPLAY.md)
 
 ## 阶段构建
 
