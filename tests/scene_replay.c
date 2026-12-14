@@ -11,19 +11,12 @@
 
 int main(int argc,char **argv)
 {
-    assert(argc>3);
+    assert(argc>2);
     FilmFrame f={0};
     assert(film_frame_read(argv[1],&f)==FILM_OK);
-    uint32_t crc=film_roll_source_crc(&f.source);
-    char path[512];
-    int n=snprintf(path,sizeof path,"%s/%08" PRIx32 ".f3wb",argv[2],crc);
-    assert(n>0&&(size_t)n<sizeof path);
-    FILE *in=fopen(path,"rb");
     FilmRawIsp isp;
-    assert(in && film_bound_isp(in,crc^1,&isp)==FILM_CORRUPT);
-    rewind(in);
-    assert(film_bound_isp(in,crc,&isp)==FILM_OK);
-    fclose(in);
+    assert(film_shot_isp(&f,&isp)==FILM_OK);
+    assert(f.source.width==640&&f.source.height==480);
     FilmRawScene scene={0};
     FilmDevelopOptions decode={.raw_isp=&isp};
     assert(film_raw_frame_scene(&f,&decode,&scene)==FILM_OK);
@@ -34,7 +27,7 @@ int main(int argc,char **argv)
     FilmRgb sample[1200];
     for(int i=0;i<1200;i++)sample[i]=scene.pixels[(3+i/40*16)*640+3+i%40*16];
     FilmRawScene grid={40,30,sample};
-    for(int k=3;k<argc;k++){
+    for(int k=2;k<argc;k++){
         FilmLut lut={0};
         assert(film_lut_load_path(argv[k],&lut,NULL)==FILM_OK);
         f.recipe=film_default_recipe();
@@ -65,7 +58,7 @@ int main(int argc,char **argv)
             assert(!memcmp(view.preview.pixels,out.preview.pixels,640*480*3));
             film_darkroom_discard(&view);film_darkroom_discard(&out);
         }
-        printf("%s,%d,%.7f,%.7f,%.7f,%u\n",argv[1],k-3,o.meter_ev,mean[0],mean[1],worst);
+        printf("%s,%d,%.7f,%.7f,%.7f,%u\n",argv[1],k-2,o.meter_ev,mean[0],mean[1],worst);
         fflush(stdout);
         film_lut_free(&lut);
     }

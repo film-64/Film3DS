@@ -34,7 +34,8 @@ class UiPackageTests(unittest.TestCase):
                 header(changed)
 
     def test_scene_policy_cannot_drop_bindings(self):
-        for key,field in (("film-darkroom-preset/v1","raw_isp"),
+        for key,field in (("film-device-isp-replay/v1","input"),
+                          ("film-darkroom-preset/v1","raw_isp"),
                           ("film-darkroom-scene-preview/v1","sensor_cache"),
                           ("film-raw-scene-grade/v1","bound_wb"),
                           ("film-raw-scene-grade/v1","creative_matrix"),
@@ -371,7 +372,9 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("film-raw-scene-deploy/v1",CONTRACT_MATRIX)
         self.assertIn("!film_darkroom_isp_valid(settings.raw_calibration)",main)
         self.assertIn("profiles[]={0,FILM_CCM_TRIAL,FILM_REGISTER_WB,FILM_AUTO_BALANCE}",main)
-        self.assertIn("film_bound_isp(in,crc,&raw_isp)",main)
+        self.assertIn("film_shot_isp(&frame,&raw_isp)",main)
+        self.assertNotIn(".f3wb",main)
+        self.assertIn("Shot CCM unavailable",main)
         self.assertIn("use_half = raw && !output_only && bench_timing",main)
         for token in ("Gray original","Gray v2","display-gray","display-color",
                       "film_gray_curve_read","film_raw_profile_load","film_raw_scene_probe"):

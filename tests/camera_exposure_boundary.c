@@ -338,13 +338,11 @@ static void shutter(bool fail_recovery, bool corrupt_raw, bool timeout, unsigned
         assert(!memcmp(frame.shot_wb,saved.shot_wb,3));
         assert(!memcmp(frame.shot_ccm,saved.shot_ccm,sizeof frame.shot_ccm));
         FilmRawIsp isp;
-        if(wb_drift||wb_read_error)assert(film_shot_isp(&saved,&isp)==FILM_CORRUPT);
+        if(wb_drift||wb_read_error||ccm_case!=CCM_GOOD)assert(film_shot_isp(&saved,&isp)==FILM_STATE);
         else {
             assert(film_shot_isp(&saved,&isp)==FILM_OK);
-            if(ccm_case==CCM_GOOD){
-                assert(isp.ccm[0]==421.f/263&&isp.ccm[1]==-79.f/263);
-                assert(isp.ccm[4]==384.f/271&&isp.ccm[7]==-106.f/262);
-            }else assert(isp.ccm[0]==1&&isp.ccm[1]==0);
+            assert(isp.ccm[0]==421.f/263&&isp.ccm[1]==-79.f/263);
+            assert(isp.ccm[4]==384.f/271&&isp.ccm[7]==-106.f/262);
             assert(isp.wb[0]==133.f/128 && isp.wb[1]==1 && isp.wb[2]==105.f/128);
         }
         assert(saved.source.pixels[0] == 0 && saved.source.pixels[1] == 3 && saved.source.pixels[2] == 1);

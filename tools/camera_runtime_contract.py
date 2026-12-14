@@ -3,6 +3,13 @@ from pathlib import Path
 import argparse
 
 CONTRACT_MATRIX = {
+    "film-device-isp-replay/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="dedicated_local_verify_build_only_no_camera_no_Roll",
+        input="same_archived_natural_DNG_and_matched_stable_WB_CCM_embedded_in_test_copy",
+        downstream=("film-dng-read/v1","film-app-raw-canvas/v1","film-raw-scene-grade/v1","film-darkroom-save/v1"),
+        output="new_local_directory_stage_pixels_JPEG_status_no_original_mutation",
+        reference="host_binary32_scene_RGB16_canvas_RGB24_output_full_frame_max_abs_delta_report_first_difference_no_auto_pass",
+        failure="stop_at_first_failure_preserve_stage_status",camera_calls=False,queues=False,retries=0),
     "film-lut-limits/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
         entry="host_only_instrumented_grade_DNG_grid_and_LUT_catalog",
         input="verified_natural_frames_57_exposure_points_RAW_and_output_curve_saturation",
@@ -510,12 +517,12 @@ CONTRACT_MATRIX = {
         entry="RAW_darkroom_preview_or_explicit_host_probe",input="immutable_signed_linear_scene",
         order="linear_WB_EV_local_optional_knee_signed_scene_direct_LUT_then_display_curves_RGB16",
         preview="interactive_full_scene_benchmark_half_only",
-        shot_ccm="explicit_register_mode_row_normalized_once_after_WB_missing_embedded_matrix_WB_only_legacy_F3WB1_uses_trial",
-        bound_wb="explicit_register_mode_embedded_stable_A34E_A34F_A350_else_legacy_F3WB1_exact_payload_crc",
+        shot_ccm="explicit_register_mode_requires_embedded_CCM_row_normalized_once_after_WB_missing_reject",
+        bound_wb="explicit_register_mode_requires_embedded_stable_A34E_A34F_A350_no_external_file",
         normalize="optional_full_scene_log_median_before_recipe_EV_limit_4",
         preset="persist_seed_mix_source_crc_and_roll_id_cache_linear_curve_by_controls",
         color="smooth_positive_saturation_headroom_preserve_hue_and_lightness",
-        isp="explicit_embedded_WB_optional_shot_CCM_legacy_bound_trial_or_scene_estimate_with_optional_metering",
+        isp="explicit_embedded_WB_and_CCM_only_no_implicit_trial_or_estimate",
         creative_matrix="precombine_recipe_WB_and_meter_plus_recipe_EV_after_immutable_scene_before_curve",
         rendering="unit_sRGB_or_linear_and_neutral_ratio_knee_0.8_preserve_explicit_adapter_Log_custom_domain",
         tone_ev=(-2.5,2.5),shoulder=(0,.99),local_strength=(0,1),local_limit_ev=(0,4),
@@ -784,7 +791,7 @@ def header(matrix=None):
     dr = matrix.get("film-camera-dr/v1", CONTRACT_MATRIX["film-camera-dr/v1"])
     final = matrix.get("film-ae-final/v1", CONTRACT_MATRIX["film-ae-final/v1"])
     probe_rules = ""
-    for source in ("film-darkroom-preset/v1","film-darkroom-scene-preview/v1","film-grain-gpu-compose/v1","film-raw-scene-grade/v1","film-lut-limits/v1","film-native-pair/v2","film-native-audit/v1","film-full-replay/v1","film-ev-grid/v1"):
+    for source in ("film-device-isp-replay/v1","film-darkroom-preset/v1","film-darkroom-scene-preview/v1","film-grain-gpu-compose/v1","film-raw-scene-grade/v1","film-lut-limits/v1","film-native-pair/v2","film-native-audit/v1","film-full-replay/v1","film-ev-grid/v1"):
         if source in matrix and matrix[source]!=CONTRACT_MATRIX[source]:
             raise ValueError("Unexpected ISP diagnostic contract")
     if probe:

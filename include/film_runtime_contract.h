@@ -82,6 +82,7 @@ static const unsigned short film_ae_limits[] = {0xa20b,0xa20c,0xa20d,0xa20e,0x22
 static inline bool film_runtime_source_valid(const char *source)
 {
     if (!source) return false;
+    if (!strcmp(source, "film-device-isp-replay/v1")) return true;
     if (!strcmp(source, "film-lut-limits/v1")) return true;
     if (!strcmp(source, "film-ev-grid/v1")) return true;
     if (!strcmp(source, "film-native-pair/v2")) return true;
