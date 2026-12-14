@@ -3,6 +3,11 @@ from pathlib import Path
 import argparse
 
 CONTRACT_MATRIX = {
+    "film-jpeg-roundtrip/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
+        entry="host_only_verified_native_pair_same_invocation_full_RGB24_and_darkroom_JPEG",
+        downstream=("film-device-isp-replay/v1",),camera_calls=False,queues=False,retries=0,
+        output="per_channel_signed_bias_MAE_RMSE_p99_peak_and_hashes",
+        failure="reject_wrong_geometry_subsampling_or_incomplete_pair"),
     "film-device-isp-replay/v1": dict(compute=True,lane_admission=False,override=None,proof="local_trace",
         entry="dedicated_local_verify_build_only_no_camera_no_Roll",
         input="same_archived_natural_DNG_and_matched_stable_WB_CCM_embedded_in_test_copy",
@@ -791,7 +796,7 @@ def header(matrix=None):
     dr = matrix.get("film-camera-dr/v1", CONTRACT_MATRIX["film-camera-dr/v1"])
     final = matrix.get("film-ae-final/v1", CONTRACT_MATRIX["film-ae-final/v1"])
     probe_rules = ""
-    for source in ("film-device-isp-replay/v1","film-darkroom-preset/v1","film-darkroom-scene-preview/v1","film-grain-gpu-compose/v1","film-raw-scene-grade/v1","film-lut-limits/v1","film-native-pair/v2","film-native-audit/v1","film-full-replay/v1","film-ev-grid/v1"):
+    for source in ("film-jpeg-roundtrip/v1","film-device-isp-replay/v1","film-darkroom-preset/v1","film-darkroom-scene-preview/v1","film-grain-gpu-compose/v1","film-raw-scene-grade/v1","film-lut-limits/v1","film-native-pair/v2","film-native-audit/v1","film-full-replay/v1","film-ev-grid/v1"):
         if source in matrix and matrix[source]!=CONTRACT_MATRIX[source]:
             raise ValueError("Unexpected ISP diagnostic contract")
     if probe:

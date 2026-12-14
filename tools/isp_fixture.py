@@ -8,12 +8,14 @@ from native_audit import audit
 from offline_replay import require, sha
 
 
-def fixture(folder, stage, target):
+def fixture(folder, stage, target, *, evidence=None):
     receipt = folder.with_suffix(".sha256")
     expected = {line.split("  ",1)[1]: line[:64] for line in receipt.read_text().splitlines()}
     for name in ("registers.csv","operations.log","summary.json","frames.csv",stage+".dng",stage+".yuyv"):
         require(sha(folder/name)==expected[folder.name+"/"+name], name)
-    f = next(row for row in audit(folder)["frames"] if row["stage"]==stage)
+    if evidence is None:
+        evidence = audit(folder)
+    f = next(row for row in evidence["frames"] if row["stage"]==stage)
     require(f["stable"] and f["isp_stable"], "unstable native pair")
     gains = [f["pre"][k] for k in ("A34E","A34F","A350")]
     words = f["before"]["ccm_candidate"][:9]

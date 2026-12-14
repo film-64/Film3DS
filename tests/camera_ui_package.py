@@ -34,7 +34,8 @@ class UiPackageTests(unittest.TestCase):
                 header(changed)
 
     def test_scene_policy_cannot_drop_bindings(self):
-        for key,field in (("film-device-isp-replay/v1","input"),
+        for key,field in (("film-jpeg-roundtrip/v1","entry"),
+                          ("film-device-isp-replay/v1","input"),
                           ("film-darkroom-preset/v1","raw_isp"),
                           ("film-darkroom-scene-preview/v1","sensor_cache"),
                           ("film-raw-scene-grade/v1","bound_wb"),
