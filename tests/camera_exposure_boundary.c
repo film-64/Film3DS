@@ -336,6 +336,9 @@ static void shutter(bool fail_recovery, bool corrupt_raw, bool timeout, unsigned
         assert(film_frame_read(path, &saved) == FILM_OK);
         assert(!memcmp(frame.source.pixels, saved.source.pixels, 614400));
         assert(!memcmp(frame.shot_wb,saved.shot_wb,3));
+        assert(!memcmp(frame.exposure_words,saved.exposure_words,sizeof saved.exposure_words));
+        assert(saved.exposure_words[0]==120&&saved.exposure_words[1]==20);
+        assert(saved.exposure_words[2]==531&&saved.exposure_words[5]==537);
         assert(!memcmp(frame.shot_ccm,saved.shot_ccm,sizeof frame.shot_ccm));
         FilmRawIsp isp;
         if(wb_drift||wb_read_error||ccm_case!=CCM_GOOD)assert(film_shot_isp(&saved,&isp)==FILM_STATE);

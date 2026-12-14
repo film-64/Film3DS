@@ -41,6 +41,11 @@ class UiPackageTests(unittest.TestCase):
                           ("film-raw-scene-grade/v1","bound_wb"),
                           ("film-raw-scene-grade/v1","creative_matrix"),
                           ("film-raw-isp/v1","sensor_matrix"),
+                          ("film-raw-isp/v1","noise_slopes"),
+                          ("film-raw-isp/v1","noise_gain"),
+                          ("film-raw-isp/v1","stages"),
+                          ("film-app-raw-canvas/v1","raw_noise"),
+                          ("film-camera-raw-capture/v1","exposure_words"),
                           ("film-grain-gpu-compose/v1","response")):
             with self.assertRaises(ValueError):
                 header({**CONTRACT_MATRIX,key:{**CONTRACT_MATRIX[key],field:"unchecked"}})
@@ -54,7 +59,7 @@ class UiPackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             header({**CONTRACT_MATRIX,key:dict(rule,words=(0,)*9)})
         main = (ROOT/"source/platform/main_3ds.c").read_text()
-        self.assertIn("app.decoded_calibration != app.settings.raw_calibration",main)
+        self.assertIn("app.decoded_calibration != raw_scene_key(&app.settings)",main)
         self.assertIn('film_raw_ccm_trial("film-raw-ccm-trial/v1", &raw_isp)',main)
         self.assertNotIn("isp_key == 1",main)
         self.assertIn('?"CCM trial"',main)
@@ -304,7 +309,7 @@ class UiPackageTests(unittest.TestCase):
         preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
         self.assertIn("film_darkroom_scene_preview",preview)
         self.assertIn("*calibration != isp_key",preview)
-        self.assertIn("unsigned isp_key = settings.raw_calibration;",preview)
+        self.assertIn("unsigned isp_key = raw_scene_key(&settings);",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
         self.assertIn("if (lut->has_transfer)",preview)
         self.assertNotIn("film_lut_free(&lut);",preview)
@@ -492,7 +497,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual(loop.count("sync_darkroom();"),1)
         preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
         self.assertIn("*calibration != isp_key",preview)
-        self.assertIn("unsigned isp_key = settings.raw_calibration;",preview)
+        self.assertIn("unsigned isp_key = raw_scene_key(&settings);",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
         self.assertIn("if (lut->has_transfer)",preview)
         self.assertNotIn("film_lut_free(&lut);",preview)

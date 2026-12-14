@@ -984,6 +984,11 @@ static void sync_darkroom(void)
     film_frame_free(&frame);
 }
 
+static unsigned raw_scene_key(const FilmDarkroomPreset *preset)
+{
+    return preset->raw_calibration | ((unsigned)lroundf(100* preset->chroma_denoise)<<8);
+}
+
 static void change_darkroom_look(int direction)
 {
     unsigned index = (app.ui.look + app.ui.looks + direction) % app.ui.looks;
@@ -1065,7 +1070,7 @@ static void adjust_darkroom(int direction)
     if (curve_edit && app.darkroom_ready && app.settings.shot_curve_mode == 1) {
         if (app.decoded_id != app.darkroom_id ||
             !app.shot_matrix.fitted ||
-            app.decoded_calibration != app.settings.raw_calibration) {
+            app.decoded_calibration != raw_scene_key(&app.settings)) {
             snprintf(app.status, sizeof app.status, "Press A to load Shot before editing");
             return;
         }
@@ -1451,24 +1456,32 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
     if (raw) {
         if (!scene || !scene->pixels || !calibration) return FILM_STATE;
         if (!film_darkroom_isp_valid(settings.raw_calibration)) return FILM_INVALID;
-        unsigned isp_key = settings.raw_calibration;
+        unsigned isp_key = raw_scene_key(&settings);
+        options.chroma_denoise=0;
         if (*calibration != isp_key) {
-            if (interactive) app.shot_matrix = film_exposure_matrix_default();
             status = open_darkroom_original(id, &frame);
-            if (status == FILM_OK && isp_key == FILM_CCM_TRIAL) {
+            if (status == FILM_OK && settings.raw_calibration == FILM_CCM_TRIAL) {
                 status = film_raw_ccm_trial("film-raw-ccm-trial/v1", &raw_isp);
                 if (status == FILM_OK) options.raw_isp = &raw_isp;
             }
             if (status == FILM_OK) {
-                if(isp_key==FILM_REGISTER_WB){
+                if(settings.raw_calibration==FILM_REGISTER_WB){
                     status=film_shot_isp(&frame,&raw_isp);
                     if(status==FILM_OK)options.raw_isp=&raw_isp;
                     else room->failure_phase=frame.shot_wb[1]?"Shot CCM unavailable":"Shot WB unavailable";
                 }
+                options.raw_denoise=(isp_key>>8)*.01f;
+                if(status==FILM_OK && options.raw_denoise>0 &&
+                   !film_raw_noise_supported(frame.exposure_words[2],frame.exposure_words[5])){
+                    room->failure_phase="RAW NR gain unavailable";
+                    status=FILM_UNSUPPORTED;
+                }
                 if(status==FILM_OK){
+                    if (interactive) app.shot_matrix = film_exposure_matrix_default();
                     film_raw_scene_free(scene);
                     status = film_raw_frame_scene(&frame, &options, scene);
-                    if(status==FILM_OK && isp_key==FILM_AUTO_BALANCE)
+                    options.raw_denoise=0;
+                    if(status==FILM_OK && settings.raw_calibration==FILM_AUTO_BALANCE)
                         status=film_scene_auto_balance(scene);
                     if(status!=FILM_OK)film_raw_scene_free(scene);
                 }

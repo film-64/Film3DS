@@ -220,6 +220,7 @@ FilmRawCaptureResult film_camera_capture_raw(FilmCamera *camera, FilmFrame *out,
 {
     FilmRawCaptureResult result = {.capture_status=FILM_INVALID};
     if (!camera || !out || out->source.pixels) return result;
+    memset(out->exposure_words,0,sizeof out->exposure_words);
     memset(out->shot_wb,0,sizeof out->shot_wb);
     memset(out->shot_ccm,0,sizeof out->shot_ccm);
     result.capture_status = film_camera_raw_shutter_check("film-camera-shutter-raw/v1", camera);
@@ -321,6 +322,7 @@ finish:
         film_image_free(&out->source);
     }
     else {
+        memcpy(out->exposure_words,result.exposure_words,sizeof out->exposure_words);
         out->camera = FILM_CAMERA_REAR1;
         out->iso = out->exposure_us = 0;
     }

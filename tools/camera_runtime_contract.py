@@ -141,7 +141,8 @@ CONTRACT_MATRIX = {
         diagnostics="post_join_optional_local_monotonic_shutter_to_RAW_arm_RAW_valid_camera_done_DNG_write_DNG_verify_with_machine_configuration"),
     "film-dng-write/v1": dict(compute=False,lane_admission=False,override=None,proof="none",
         entry="all_RAW_frame_writes_production_save_or_BIN_import",format="TIFF_DNG_1_2_uncompressed_16bit_RGGB_no_private_tags",
-        shot_ccm="optional_ImageDescription_signed_3x3_hex_checksum_with_WB_not_ColorMatrix1",
+        shot_ccm="optional_ISP1_ImageDescription_signed_3x3_with_WB_not_ColorMatrix1",
+        exposure_words="ISP1_coarse_fine_3056_3058_305A_305C_checksum_no_invented_ISO",
         shot_wb="AsShotNeutral_G_over_RGB_unchanged_register_codes_or_legacy_unit_no_private_tags",
         levels="optional_2x2_RGGB_SHORT_black_explicit_white_1_to_1023_legacy_default_0_1023",
         samples="lossless_high8_low2_to_uint16",integrity="standard_RawImageDigest_MD5_while_streaming_single_RAW10_conversion_and_digest_patch_before_commit",
@@ -150,7 +151,7 @@ CONTRACT_MATRIX = {
     "film-dng-read/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="original_magic_detection",input="bounded_single_strip_little_endian_uncompressed_RGGB_DNG_16bit_10bit_values",
         integrity="verify_standard_RawImageDigest_before_exposing_frame_or_accepting_streamed_exact_sample_comparison",unsupported="reject_not_general_DNG_importer",
-        shot_ccm="strict_Film3DS_CCM1_length_checksum_bounds_requires_WB_verify_against_original",
+        shot_ccm="strict_Film3DS_ISP1_length_checksum_bounds_CCM_requires_WB_verify_against_original",
         shot_wb="validate_three_rationals_and_verify_exact_codes_legacy_1_over_1_unavailable",
         levels="scalar_or_2x2_SHORT_black_single_SHORT_or_LONG_white_reject_deltas_or_linearization_verify_levels_on_save",
         output="owned_high8_low2_RAW_default_recipe_no_private_preset",retries=0),
@@ -306,7 +307,7 @@ CONTRACT_MATRIX = {
         ownership="one_selected_scene_release_on_selection_change_capture_and_shutdown",retries=0),
     "film-darkroom-scene-preview/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="explicit_darkroom_A_including_WB_confirm_with_matching_photo_and_calibration",input="immutable_full_precision_cached_linear_scene",
-        sensor_cache="identity_trial_bound_WB_estimate_distinct_keys_reset_Shot_on_change",
+        sensor_cache="ISP_profile_plus_RAW_denoise_percent_reset_Shot_on_change_disk_cache_always_zero",
         calibration="changed_sensor_calibration_decodes_once_on_explicit_A_then_reuses_result_repeated_A_never_redecodes",
         missing="RAW_cache_absent_returns_error_no_original_fallback",
         shot_edit="before_EV_or_RAW_edit_require_fitted_Shot_for_current_sensor_calibration_else_keep_settings_prompt_A_no_IO",
@@ -351,6 +352,7 @@ CONTRACT_MATRIX = {
         entry="R_capture_REAR1_in_existing_app",sensor=1,context="preserve_live_preview_context",width=640,height=480,bytes=614400,
         transfer_unit=5120,dma_guard_bytes=256,
         ael="native_only_verified_CAMU_off_held_snapshot_before_and_after_RAW_AWB_restored_AE_remains_off",
+        exposure_words="publish_locked_3012_3014_3056_3058_305A_305C_only_after_valid_RAW_hold",
         shot_ccm_registers=(0xa332,0xa343,0x2332),
         shot_ccm="stable_WB_only_pre_lock_and_stopped_post_RAW_equal_9_signed_BE_words_checked_first_word_no_retry_missing_preserves_RAW_and_WB",
         shot_wb_registers=(0xa34e,0xa34f,0xa350),
@@ -381,6 +383,7 @@ CONTRACT_MATRIX = {
         idle_polls=20,receive_timeout_ms=1500,retries=0),
     "film-app-raw-canvas/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="existing_film_develop_canvas_RAW10_RGGB_branch",input="DNG_reconstructed_high8_low2_or_legacy_RAW_F3S",
+        raw_noise="RAW_preset_denoise_percent_to_sensor_only_nonRAW_retains_display_chroma",
         levels="frame_levels_before_demosaic_once_unless_explicit_nondefault_ISP_levels_both_prepare_and_scene",
         pipeline=("film-raw10-unpack/v1","film-raw-bad-pixel/v1","film-raw-scene/v1","film-raw-scene-grade/v1"),
         halation="optional_existing_mask_before_grade_same_for_plain_and_LUT",
@@ -541,8 +544,11 @@ CONTRACT_MATRIX = {
         camera_calls=False,queues=False,retries=0),
     "film-raw-isp/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         input="immutable_uint16_10bit_Bayer",output="owned_float_RGB_sRGB_transfer_after_explicit_CCM",
-        stages=("phase_black_white_normalize","explicit_bad_pixel_median","edge_aware_demosaic","WB","explicit_bounded_polynomial_lens_shading",
+        stages=("phase_black_white_normalize","explicit_bad_pixel_median","gain_aware_bayer_denoise","edge_aware_demosaic","WB","explicit_bounded_polynomial_lens_shading",
                 "linear_exposure_CCM_offset","optional_edge_aware_log_luma_local_exposure","optional_shared_RGB_shoulder","sRGB_transfer"),
+        noise="opt_in_RGGB_before_demosaic_shared_luma_and_color_residual_shrink_preserve_clipped_cells_zero_identity",
+        noise_gain="equal_green_core_codes_minus_512_only_in_measured_32_to_54_otherwise_reject_requested_NR_before_scene_eviction",
+        noise_slopes=(0.17456251,0.16576760,0.16301187,0.27793828),
         sensor_matrix="precombine_CCM_columns_with_sensor_WB_and_linear_exposure_spatial_shading_on_input_offset_after_dot_skip_identity_scene",
         demosaic="axis_gradient_green_with_curvature_and_neighbor_bounds_then_green_weighted_color_differences",
         demosaic_green_weight_offset=1/64,
@@ -772,6 +778,12 @@ def header(matrix=None):
     export_defaults = CONTRACT_MATRIX["film-roll-export-preview/v1"]
     export_preview = matrix.get("film-roll-export-preview/v1", export_defaults)
     raw = matrix.get("film-raw-isp/v1", CONTRACT_MATRIX["film-raw-isp/v1"])
+    canvas = "film-app-raw-canvas/v1"
+    if matrix.get(canvas,CONTRACT_MATRIX[canvas]).get("raw_noise")!=CONTRACT_MATRIX[canvas]["raw_noise"]:
+        raise ValueError("Unexpected RAW denoise routing")
+    for key in ("stages","noise","noise_gain","noise_slopes"):
+        if raw.get(key)!=CONTRACT_MATRIX["film-raw-isp/v1"][key]:
+            raise ValueError("Unexpected RAW noise model")
     if raw.get("sensor_matrix")!=CONTRACT_MATRIX["film-raw-isp/v1"]["sensor_matrix"]:
         raise ValueError("Unexpected sensor color transform")
     trial = matrix.get("film-raw-ccm-trial/v1", CONTRACT_MATRIX["film-raw-ccm-trial/v1"])
@@ -789,7 +801,7 @@ def header(matrix=None):
     if capture.get("shot_wb_registers") != (0xa34e,0xa34f,0xa350):
         raise ValueError("Unexpected shot WB registers")
     for name in ("film-camera-raw-capture/v1","film-dng-write/v1","film-dng-read/v1"):
-        for key in ("shot_wb","shot_wb_failure","shot_ccm"):
+        for key in ("shot_wb","shot_wb_failure","shot_ccm","exposure_words"):
             if matrix.get(name,CONTRACT_MATRIX[name]).get(key)!=CONTRACT_MATRIX[name].get(key):
                 raise ValueError("Unexpected shot WB policy")
     probe = matrix.get("film-ae-probe/v2")
@@ -852,6 +864,7 @@ def header(matrix=None):
 #define FILM_BATCH20_ARM1 {{{','.join(map(str,words))}}}
 #define FILM_RAW_MAX_PIXELS {raw['max_pixels']}u
 #define FILM_RAW_MAX_BAD_PIXELS {raw['max_bad_pixels']}u
+#define FILM_RAW_NOISE_SLOPES {{{','.join(str(x)+'f' for x in raw['noise_slopes'])}}}
 #define FILM_RAW_DEMOSAIC_GREEN_WEIGHT_OFFSET {raw.get('demosaic_green_weight_offset', CONTRACT_MATRIX['film-raw-isp/v1']['demosaic_green_weight_offset'])}f
 #define FILM_NATIVE_MEDIA_MAX_BYTES {native_media['max_bytes']}u
 #define FILM_NATIVE_MEDIA_MAX_DIMENSION {native_media['max_dimension']}u

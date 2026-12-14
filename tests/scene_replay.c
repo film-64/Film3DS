@@ -18,7 +18,7 @@ int main(int argc,char **argv)
     assert(film_shot_isp(&f,&isp)==FILM_OK);
     assert(f.source.width==640&&f.source.height==480);
     FilmRawScene scene={0};
-    FilmDevelopOptions decode={.raw_isp=&isp};
+    FilmDevelopOptions decode={.raw_isp=&isp,.raw_denoise=getenv("FILM_TEST_NR")?.75f:0};
     assert(film_raw_frame_scene(&f,&decode,&scene)==FILM_OK);
     FilmSceneCurve cache={0};
     assert(film_bake_scene_curve(&cache,.5f,.25f,-.5f)==FILM_OK);
@@ -65,6 +65,7 @@ int main(int argc,char **argv)
             assert(film_shot_isp(&fresh,&reread)==FILM_OK);
             FilmDevelopOptions cold=o;
             cold.raw_isp=&reread;
+            cold.raw_denoise=decode.raw_denoise;
             fresh.recipe=f.recipe;
             assert(film_darkroom_render_output("film-darkroom-output-render/v1",&out,&fresh,NULL,&lut,&cold)==FILM_OK);
             assert(out.preview.width==640&&out.preview.height==480);

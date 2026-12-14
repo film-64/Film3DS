@@ -52,7 +52,7 @@ static void dng(void)
     unsigned char header[2048];
     assert(fread(header,1,sizeof header,ccm_file)==sizeof header);
     size_t at=512;
-    while(at+20<sizeof header&&memcmp(header+at,"Film3DS CCM1 ",13))at++;
+    while(at+20<sizeof header&&memcmp(header+at,"Film3DS ISP1 ",13))at++;
     assert(at+20<sizeof header&&!fseek(ccm_file,at+16,SEEK_SET));
     assert(fputc('1',ccm_file)=='1'&&!fclose(ccm_file));
     assert(film_frame_read(name,&copy)==FILM_CORRUPT&&!copy.source.pixels);

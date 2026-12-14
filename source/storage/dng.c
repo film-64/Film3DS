@@ -53,34 +53,38 @@ static void scalar(Tiff *t,unsigned id,unsigned type,unsigned value)
 static void text_tag(Tiff *t,unsigned id,const char *s){tag(t,id,2,strlen(s)+1,s);}
 /* ImageDescription preserves observed sensor words, not a calibrated XYZ
  * transform. RawImageDigest only covers pixels, so check the record separately. */
-#define CCM_PREFIX "Film3DS CCM1 "
-enum { CCM_OFFSET=sizeof(CCM_PREFIX)-1, CCM_SIZE=CCM_OFFSET+36+1+8+1 };
-static void describe_ccm(char text[CCM_SIZE],const int16_t words[9])
+#define ISP_PREFIX "Film3DS ISP1 "
+enum { ISP_OFFSET=sizeof(ISP_PREFIX)-1, ISP_SIZE=ISP_OFFSET+60+1+8+1 };
+static void describe_isp(char text[ISP_SIZE],const FilmFrame *frame)
 {
-    memcpy(text,CCM_PREFIX,CCM_OFFSET);
-    for(unsigned i=0;i<9;i++)
-        snprintf(text+CCM_OFFSET+4*i,5,"%04X",(unsigned)(uint16_t)words[i]);
+    memcpy(text,ISP_PREFIX,ISP_OFFSET);
+    for(unsigned i=0;i<15;i++){
+        unsigned word=i<9?(uint16_t)frame->shot_ccm[i]:frame->exposure_words[i-9];
+        snprintf(text+ISP_OFFSET+4*i,5,"%04X",word);
+    }
     Md5 m=md5_init();
     uint8_t digest[16];
-    md5_add(&m,(const uint8_t *)text,CCM_OFFSET+36);
+    md5_add(&m,(const uint8_t *)text,ISP_OFFSET+60);
     md5_end(&m,digest);
-    snprintf(text+CCM_OFFSET+36,10," %08X",(unsigned)u32(digest));
+    snprintf(text+ISP_OFFSET+60,10," %08X",(unsigned)u32(digest));
 }
-static bool parse_ccm(const uint8_t *text,int16_t words[9])
+static bool parse_isp(const uint8_t *text,FilmFrame *frame)
 {
-    for(unsigned i=0;i<9;i++){
+    for(unsigned i=0;i<15;i++){
         int code=0;
         for(unsigned j=0;j<4;j++){
-            unsigned c=text[CCM_OFFSET+4*i+j];
+            unsigned c=text[ISP_OFFSET+4*i+j];
             if(c>='0'&&c<='9')code=16*code+(c-'0');
             else if(c>='A'&&c<='F')code=16*code+(c-'A'+10);
             else return false;
         }
-        words[i]=(int16_t)(code>=32768?code-65536:code);
+        if(i<9)frame->shot_ccm[i]=(int16_t)(code>=32768?code-65536:code);
+        else frame->exposure_words[i-9]=(uint16_t)code;
     }
-    char expected[CCM_SIZE];
-    describe_ccm(expected,words);
-    return !memcmp(expected,text,sizeof expected)&&film_shot_ccm_valid(words);
+    char expected[ISP_SIZE];
+    describe_isp(expected,frame);
+    return !memcmp(expected,text,sizeof expected)&&
+        (!film_shot_ccm_present(frame->shot_ccm)||film_shot_ccm_valid(frame->shot_ccm));
 }
 
 static FilmStatus dng_write(const char *path, const FilmFrame *frame, bool new_only)
@@ -92,10 +96,11 @@ static FilmStatus dng_write(const char *path, const FilmFrame *frame, bool new_o
     Tiff t={.end=512};memcpy(t.data,"II\052\0",4);p32(t.data+4,8);
     scalar(&t,254,4,0);scalar(&t,256,4,w);scalar(&t,257,4,h);scalar(&t,258,3,16);
     scalar(&t,259,3,1);scalar(&t,262,3,32803);
-    if(film_shot_ccm_present(frame->shot_ccm)){
-        if(!film_shot_wb_valid(frame->shot_wb)||!film_shot_ccm_valid(frame->shot_ccm))return FILM_INVALID;
-        char description[CCM_SIZE];
-        describe_ccm(description,frame->shot_ccm);
+    bool has_ccm=film_shot_ccm_present(frame->shot_ccm);
+    if(has_ccm&&(!film_shot_wb_valid(frame->shot_wb)||!film_shot_ccm_valid(frame->shot_ccm)))return FILM_INVALID;
+    if(has_ccm||memcmp(frame->exposure_words,(uint16_t[6]){0},sizeof frame->exposure_words)){
+        char description[ISP_SIZE];
+        describe_isp(description,frame);
         text_tag(&t,270,description);
     }
     text_tag(&t,271,"Nintendo");text_tag(&t,272,"Nintendo 3DS rear camera");
@@ -198,8 +203,8 @@ static FilmStatus dng_read(FILE *file, FilmFrame *out, const FilmFrame *original
         case 257:if(type!=4||n!=1)return FILM_UNSUPPORTED;h=v;break;
         case 258:bits=v;break;case 259:compression=v;break;case 262:photo=v;break;
         case 270:
-            if(total>=CCM_OFFSET&&!memcmp(p,CCM_PREFIX,CCM_OFFSET)){
-                if(type!=2||n!=CCM_SIZE||!parse_ccm(p,frame.shot_ccm))return FILM_CORRUPT;
+            if(total>=ISP_OFFSET&&!memcmp(p,ISP_PREFIX,ISP_OFFSET)){
+                if(type!=2||n!=ISP_SIZE||!parse_isp(p,&frame))return FILM_CORRUPT;
             }
             break;
         case 273:if(type!=4||n!=1)return FILM_UNSUPPORTED;offset=v;break;
@@ -244,6 +249,7 @@ static FilmStatus dng_read(FILE *file, FilmFrame *out, const FilmFrame *original
     unsigned white=frame.raw_white?frame.raw_white:1023;
     for(unsigned k=0;k<4;k++)if(frame.raw_black[k]>=white)return FILM_CORRUPT;
     if(film_shot_ccm_present(frame.shot_ccm)&&!film_shot_wb_valid(frame.shot_wb))return FILM_CORRUPT;
+    if(original&&memcmp(frame.exposure_words,original->exposure_words,sizeof frame.exposure_words))return FILM_CORRUPT;
     if(original&&memcmp(frame.shot_ccm,original->shot_ccm,sizeof frame.shot_ccm))return FILM_CORRUPT;
     if(original && (memcmp(frame.shot_wb,original->shot_wb,sizeof frame.shot_wb)||
         white!=(original->raw_white?original->raw_white:1023)||

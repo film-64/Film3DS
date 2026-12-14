@@ -129,6 +129,48 @@ static void denoise(void)
     film_raw_prepared_free(&base);film_raw_prepared_free(&zero);film_raw_prepared_free(&clean);film_frame_free(&f);
     puts("PASS darkroom-only denoise, exact zero, luma preservation, explicit effect and immutable RAW source");
 }
+static void raw_noise(void)
+{
+    FilmFrame f={.recipe=film_default_recipe()};
+    assert(film_image_alloc(&f.source,32,32,FILM_RAW10_RGGB)==FILM_OK);
+    FilmDevelopOptions o={.raw_denoise=1};
+    FilmRawScene base={0},low={0},high={0};
+    for(unsigned i=0;i<1024;i++){
+        unsigned x=i%32,y=i/32;
+        int sign=((x/2+y/2)%2)?1:-1;
+        int v=(x<16?200:800)+sign*((x%2==y%2)?4:2);
+        f.source.pixels[2*i]=v>>2;f.source.pixels[2*i+1]=v&3;
+    }
+    uint8_t before[2048];memcpy(before,f.source.pixels,sizeof before);
+    assert(film_raw_frame_scene(&f,&o,&low)==FILM_UNSUPPORTED&&!low.pixels);
+    f.exposure_words[2]=544;f.exposure_words[5]=545;
+    assert(film_raw_frame_scene(&f,&o,&low)==FILM_UNSUPPORTED&&!low.pixels);
+    assert(!film_raw_noise_supported(543,543)&&!film_raw_noise_supported(567,567));
+    f.exposure_words[5]=544;
+    assert(film_raw_frame_scene(&f,NULL,&base)==FILM_OK);
+    assert(film_raw_frame_scene(&f,&o,&low)==FILM_OK);
+    f.exposure_words[2]=f.exposure_words[5]=566;
+    assert(film_raw_frame_scene(&f,&o,&high)==FILM_OK);
+    double luma[3]={0},chroma[3]={0};
+    const FilmRawScene *images[]={&base,&low,&high};
+    for(unsigned t=0;t<3;t++)for(unsigned y=4;y<28;y++)for(unsigned x=4;x<28;x++){
+        if(x>=12&&x<20)continue;
+        FilmRgb q=images[t]->pixels[32*y+x];
+        float err=(.2126f*q.r+.7152f*q.g+.0722f*q.b)*1023-(x<16?200:800);
+        luma[t]+=err*err;
+        chroma[t]+=(q.r-q.g)*(q.r-q.g)+(q.b-q.g)*(q.b-q.g);
+    }
+    assert(luma[2]<luma[1]&&luma[1]<luma[0]);
+    assert(chroma[2]<chroma[1]&&chroma[1]<chroma[0]);
+    assert(high.pixels[16*32+16].r-high.pixels[16*32+14].r>.57f);
+    assert(!memcmp(f.source.pixels,before,sizeof before));
+    film_raw_scene_free(&base);film_raw_scene_free(&low);film_raw_scene_free(&high);
+    o.raw_denoise=NAN;
+    assert(film_raw_frame_scene(&f,&o,&low)==FILM_INVALID&&!low.pixels);
+    film_frame_free(&f);
+    puts("PASS RAW sensor noise, luma and chroma reduction, edge and input preservation");
+}
+
 static void sensor_levels(void)
 {
     FilmFrame f={.recipe=film_default_recipe(),.raw_black={20,40,60,80},.raw_white=980};
@@ -213,4 +255,4 @@ static void app(void)
     unlink(bin);free(wire);
     puts("PASS app RAW DNG roundtrip, actual darkroom path, pair export/no-overwrite, density mixer equivalence and failure atomicity");
 }
-int main(void){transaction();denoise();sensor_levels();app();return 0;}
+int main(void){transaction();denoise();raw_noise();sensor_levels();app();return 0;}

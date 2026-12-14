@@ -174,7 +174,12 @@ FilmStatus film_raw_capture_transaction_result(const char *source, FilmRawCaptur
     result->raw_received = status == FILM_OK;
     if (status == FILM_OK) status = hold(&io, target, locked_seq, fine);
     result->raw_valid = status == FILM_OK;
-    if (result->raw_valid) trace(&io, "raw_valid");
+    if (result->raw_valid) {
+        result->exposure_words[0]=saved[GEOMETRY_COUNT];
+        result->exposure_words[1]=fine;
+        memcpy(result->exposure_words+2,saved+GEOMETRY_COUNT+1,4*sizeof(uint16_t));
+        trace(&io, "raw_valid");
+    }
     result->capture_status = status;
 
     trace(&io, "restore");

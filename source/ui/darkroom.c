@@ -13,7 +13,7 @@ const char *film_darkroom_label(FilmDarkroomRow row)
         "Aspect ratio", "Composition", "Image size", "White balance", "WB shift", "Film sim", "Exposure", "Highlights",
         "Midtones", "Shadows", "Grain effect", "Grain type", "Color",
         "Sharpness", "LUT strength", "Resampling", "Halation",
-        "Grain size","Grain shadows","Grain midtones","Grain highlights","Grain backend","Chroma denoise","RAW ISP","RAW curve","RAW shadows","RAW midtones","RAW highlights","RAW shoulder","RAW local exposure","save-lut"
+        "Grain size","Grain shadows","Grain midtones","Grain highlights","Grain backend","Denoise","RAW ISP","RAW curve","RAW shadows","RAW midtones","RAW highlights","RAW shoulder","RAW local exposure","save-lut"
     };
     return (unsigned)row < DARKROOM_ROW_COUNT ? labels[row] : "";
 }
@@ -165,7 +165,7 @@ FilmStatus film_darkroom_scene_preview(FilmDarkroom *room,const FilmRawScene *sc
     film_darkroom_discard(room);
     if(!film_runtime_source_valid("film-darkroom-scene-preview/v1"))return FILM_STATE;
     /* Sensor calibration precedes the cached scene; never silently ignore it. */
-    if(options&&options->raw_isp)return FILM_STATE;
+    if(options&&(options->raw_isp||options->raw_denoise))return FILM_STATE;
     room->failure_phase="color";
     FilmStatus s=film_raw_scene_grade("film-raw-scene-grade/v1",scene,recipe,lut,options,&room->canvas);
     return render_preview(room,recipe,options,s);
@@ -178,7 +178,7 @@ FilmStatus film_darkroom_render_output(const char *source, FilmDarkroom *room, c
         return FILM_STATE;
     if (!room || !frame) return FILM_INVALID;
     film_darkroom_discard(room);
-    if (scene && options && options->raw_isp) return FILM_STATE;
+    if (scene && options && (options->raw_isp||options->raw_denoise)) return FILM_STATE;
     FilmDevelopCanvas canvas = {0};
     room->failure_phase = "color";
     FilmStatus status = scene ? film_raw_scene_grade("film-raw-scene-grade/v1",scene,&frame->recipe,lut,options,&canvas) :

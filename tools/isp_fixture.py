@@ -30,7 +30,8 @@ def fixture(folder, stage, target, *, evidence=None):
     require((kind,n)==(5,3) and 512<=pos<=1876 and struct.unpack_from("<6I",data,pos)==(1,)*6, "neutral")
     for j,v in enumerate(gains):
         struct.pack_into("<II",data,pos+8*j,gains[1],v)
-    desc = ("Film3DS CCM1 "+''.join(f"{v&65535:04X}" for v in words)).encode()
+    words += [f["pre"][k] for k in ("3012","3014","3056","3058","305A","305C")]
+    desc = ("Film3DS ISP1 "+''.join(f"{v&65535:04X}" for v in words)).encode()
     check = int.from_bytes(hashlib.md5(desc).digest()[:4],"little")
     desc += f" {check:08X}\0".encode()
     data[1900:1900+len(desc)] = desc

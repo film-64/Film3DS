@@ -122,6 +122,7 @@ typedef struct FilmDevelopOptions {
     FilmCanvasRenderer output_renderer;
     struct FilmGpuOutputTiming *output_timing; /* Optional device-only diagnostic. */
     float chroma_denoise;
+    float raw_denoise; /* Sensor-domain strength, consumed during scene preparation. */
     const struct FilmRawIsp *raw_isp; /* explicit image calibration; borrowed */
     float meter_ev; /* scene normalization, separate from creative EV */
     float raw_shadows,raw_midtones,raw_highlights; /* scene EV offsets, -2.5..2.5 */
@@ -160,6 +161,7 @@ typedef struct {
     uint32_t camera;
     /* RAW10 sensor codes in RGGB raster order. Zero white means legacy 1023. */
     uint16_t raw_black[4], raw_white;
+    uint16_t exposure_words[6]; /* 3012, 3014, 3056, 3058, 305A, 305C */
     int16_t shot_ccm[9]; /* Unscaled sensor coefficients, all zero if absent. */
     uint8_t shot_wb[3]; /* Stable native RGB gains. All zero when unavailable. */
 } FilmFrame;

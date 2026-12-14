@@ -280,6 +280,62 @@ static FilmStatus local_exposure(FilmRgb *rgb,unsigned w,unsigned h,const FilmRa
     free(grid);free(gains);return FILM_OK;
 }
 
+/* F/I natural frames: variance in DN^2 = slope * (gain / 40) * DN.
+ * Compare complete 2x2 cells. Shared weights keep an edge in any phase
+ * from spreading into its neighbors. The uninitialized RGB allocation
+ * supplies the two scratch planes until demosaicing starts. */
+bool film_raw_noise_supported(unsigned gr,unsigned gb)
+{
+    return gr==gb && gr>=544 && gr<=566;
+}
+
+static void denoise_bayer(float *raw,unsigned w,unsigned h,const FilmRawIsp *p,float *scratch)
+{
+    static const float slopes[4]=FILM_RAW_NOISE_SLOPES;
+    const unsigned offset[4]={0,1,w,w+1};
+    float gain=(p->green_core[0]-512)/40.f;
+    float *var=scratch+(size_t)w*h;
+    for(unsigned k=0;k<4;k++){
+        float span=p->white-p->black[k];
+        float scale=slopes[k]*gain/(span*span);
+        for(unsigned y=0;y<h;y+=2)for(unsigned x=0;x<w;x+=2){
+            size_t i=(size_t)y*w+x+offset[k];
+            var[i]=scale*(raw[i]*span+p->black[k]);
+        }
+    }
+    for(unsigned y=0;y<h;y+=2)for(unsigned x=0;x<w;x+=2){
+        size_t i=(size_t)y*w+x;
+        float sum[4]={0},weights=1;
+        for(int dy=-2;dy<=2;dy+=2)for(int dx=-2;dx<=2;dx+=2){
+            int xx=(int)x+dx,yy=(int)y+dy;
+            if((!dx&&!dy)||xx<0||yy<0||xx>=(int)w||yy>=(int)h)continue;
+            size_t j=(size_t)yy*w+xx;
+            float d[4],energy=0,variance=0;
+            bool clipped=false;
+            for(unsigned k=0;k<4;k++){
+                size_t a=i+offset[k],b=j+offset[k];
+                if(raw[a]>=1||raw[b]>=1){clipped=true;break;}
+                d[k]=raw[b]-raw[a];
+                energy+=d[k]*d[k];
+                variance+=var[a]+var[b];
+            }
+            if(clipped||variance<=0||energy>=4*variance)continue;
+            float weight=1-energy/(4*variance);
+            weight*=weight;
+            weights+=weight;
+            for(unsigned k=0;k<4;k++)sum[k]+=weight*d[k];
+        }
+        /* Shrink common luminance less than the colour residual. */
+        float luma=.2126f*sum[0]+.3576f*(sum[1]+sum[2])+.0722f*sum[3];
+        float amount=p->raw_denoise/weights;
+        for(unsigned k=0;k<4;k++){
+            size_t a=i+offset[k];
+            scratch[a]=fmaxf(0,raw[a]+amount*(sum[k]-.5f*luma));
+        }
+    }
+    memcpy(raw,scratch,(size_t)w*h*sizeof *raw);
+}
+
 static FilmStatus prepare(const char *source,const FilmRaw10View *raw,
     const FilmRawIsp *p,FilmRawPrepared *out,bool scene)
 {
@@ -288,6 +344,8 @@ static FilmStatus prepare(const char *source,const FilmRaw10View *raw,
         (unsigned)p->cfa>FILM_GBRG || !range(p->white,1,1023) || !range(p->exposure_ev,-8,8) ||
         !range(p->shoulder,0,.99f) || !range(p->local_strength,0,1) || !range(p->local_limit_ev,0,4) ||
         p->bad_pixel_count>FILM_RAW_MAX_BAD_PIXELS || (p->bad_pixel_count && !p->bad_pixels)) return FILM_INVALID;
+    if(!range(p->raw_denoise,0,1))return FILM_INVALID;
+    if(p->raw_denoise>0&&(p->cfa!=FILM_RGGB||!film_raw_noise_supported(p->green_core[0],p->green_core[1])))return FILM_UNSUPPORTED;
     for (unsigned i=0;i<4;++i) if (!range(p->black[i],0,p->white-1)) return FILM_INVALID;
     for (unsigned i=0;i<3;++i) if (!range(p->wb[i],.125f,8) || !range(p->ccm_offset[i],-1,1)) return FILM_INVALID;
     for (unsigned i=0;i<9;++i) if (!range(p->ccm[i],-8,8)) return FILM_INVALID;
@@ -328,6 +386,7 @@ static FilmStatus prepare(const char *source,const FilmRaw10View *raw,
         work[i]=fmaxf(v-p->black[phase],0)/(p->white-p->black[phase]);
     }
     free(mask);
+    if(p->raw_denoise>0)denoise_bayer(work,w,h,p,(float *)rgb);
     demosaic(work,rgb,w,h,p->cfa);
     free(work);
     /* Sensor WB and exposure scale input columns. Spatial shading stays

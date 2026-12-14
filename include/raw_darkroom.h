@@ -6,6 +6,8 @@ typedef struct { unsigned x,y; } FilmRawBadPixel;
 typedef struct { unsigned width,height; const uint16_t *samples; } FilmRaw10View;
 typedef struct FilmRawIsp {
     FilmCfa cfa;
+    float raw_denoise;
+    uint16_t green_core[2]; /* Sensor registers 3056 and 305C. */
     float black[4],white,wb[3],ccm[9],exposure_ev,shoulder;
     /* Linear output-space flare offset and opt-in local exposure. */
     float ccm_offset[3],local_strength,local_limit_ev;
@@ -45,6 +47,7 @@ void film_raw_scene_free(FilmRawScene *);
 /* Reversible half-resolution linear RGB view for interactive darkroom only.
  * Never modifies the cached source scene or replaces final export pixels. */
 FilmStatus film_raw_scene_preview_half(const FilmRawScene *,FilmRawScene *);
+bool film_raw_noise_supported(unsigned gr,unsigned gb);
 FilmStatus film_raw_frame_scene(const FilmFrame *,const FilmDevelopOptions *,FilmRawScene *);
 FilmStatus film_raw_scene_grade(const char *,const FilmRawScene *,const FilmRecipe *,const FilmLut *,const FilmDevelopOptions *,FilmDevelopCanvas *);
 FilmStatus film_raw_scene_probe(const char *,const char *,const char *,const char *,const FilmRecipe *,const FilmDevelopOptions *);

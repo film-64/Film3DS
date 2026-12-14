@@ -30,6 +30,7 @@ typedef enum { FILM_RAW_CAMERA_UNCHANGED, FILM_RAW_CAMERA_RESTORED,
  * gives the caller ownership of a publishable frame. */
 typedef struct {
     bool raw_received, raw_valid, dma_quarantined, manual_drift;
+    uint16_t exposure_words[6];
     FilmRawCameraOutcome camera_outcome;
     FilmStatus capture_status, restore_status;
     uint64_t raw_arm_tick, raw_valid_tick, camera_done_tick;

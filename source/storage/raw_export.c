@@ -13,6 +13,9 @@ static FilmRawIsp frame_isp(const FilmFrame *frame,const FilmDevelopOptions *opt
         for(unsigned i=0;i<4;i++)isp.black[i]=frame->raw_black[i];
         if(frame->raw_white)isp.white=frame->raw_white;
     }
+    isp.green_core[0]=frame->exposure_words[2];
+    isp.green_core[1]=frame->exposure_words[5];
+    isp.raw_denoise=options?options->raw_denoise:0;
     return isp;
 }
 
