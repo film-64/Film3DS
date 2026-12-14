@@ -1197,13 +1197,13 @@ static void save_capture(void *argument)
     if (saved == FILM_OK && save->acquisition.camera_outcome != FILM_RAW_CAMERA_LOST) {
         if (save->shutter_intent == FILM_SHUTTER_SHOT_REFERENCE || save->shutter_intent==FILM_SHUTTER_DR) {
             save->matrix.id = save->id;
-            save->matrix.source_crc = film_roll_source_crc(&save->frame.source);
+            save->matrix.source_crc = film_roll_frame_crc(&save->frame);
             save->reference_status = film_exposure_matrix_write("film-exposure-matrix-write/v1",
                 PREVIEWS, &save->matrix);
             film_log(app.log, "Shot reference", save->reference_status, save->id);
         } else if (save->shutter_intent == FILM_SHUTTER_GRAY_PAIR) {
             save->gray_pair.id = save->id;
-            save->gray_pair.raw_source_crc = film_roll_source_crc(&save->frame.source);
+            save->gray_pair.raw_source_crc = film_roll_frame_crc(&save->frame);
             save->reference_status = film_gray_pair_write("film-gray-pair-write/v1", PREVIEWS, &save->gray_pair);
             if (save->reference_status == FILM_OK)
                 save->reference_status = film_gray_pair_verify("film-gray-pair-verify/v1", PREVIEWS,

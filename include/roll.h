@@ -49,6 +49,7 @@ FilmStatus film_roll_decode(const char *,const char *,const char *,unsigned,Film
 FilmStatus film_roll_decode_load(const char *,const char *,const char *,unsigned,FilmRawScene *);
 FilmStatus film_roll_pair_index(const char *,const char *,unsigned,FilmRollPair *);
 /* Stable source binding used by F3I and the optional F3EM RAW look record. */
+uint32_t film_roll_frame_crc(const FilmFrame *);
 uint32_t film_roll_source_crc(const FilmImage *);
 FilmStatus film_roll_jpeg_preview(const char *,const char *,unsigned,FilmRollPair *,FilmImage *);
 FilmStatus film_roll_export_preview(const char *,FilmImage *);

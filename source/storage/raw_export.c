@@ -5,6 +5,17 @@
 #include <string.h>
 #include <sys/stat.h>
 
+/* A WB or CCM-only profile must not erase the original sensor levels. */
+static FilmRawIsp frame_isp(const FilmFrame *frame,const FilmDevelopOptions *options)
+{
+    FilmRawIsp isp=options&&options->raw_isp?*options->raw_isp:film_raw_isp_default();
+    if(isp.white==1023 && !isp.black[0] && !isp.black[1] && !isp.black[2] && !isp.black[3]){
+        for(unsigned i=0;i<4;i++)isp.black[i]=frame->raw_black[i];
+        if(frame->raw_white)isp.white=frame->raw_white;
+    }
+    return isp;
+}
+
 FilmStatus film_raw_frame_prepare(const FilmFrame *frame,const FilmDevelopOptions *options,FilmRawPrepared *out)
 {
     if(!film_runtime_source_valid("film-app-raw-canvas/v1"))return FILM_STATE;
@@ -13,7 +24,7 @@ FilmStatus film_raw_frame_prepare(const FilmFrame *frame,const FilmDevelopOption
     uint16_t *samples=malloc(bytes);if(!samples)return FILM_NOMEM;
     FilmStatus s=film_raw10_unpack("film-raw10-unpack/v1",im->pixels,bytes,im->width,im->height,samples,bytes/2);
     if(s==FILM_OK)s=film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",samples,im->width,im->height);
-    FilmRawIsp isp=film_raw_isp_default();isp.exposure_ev=frame->recipe.input_tone.value[FILM_TONE_EV];isp.shoulder=.75f;
+    FilmRawIsp isp=frame_isp(frame,options);isp.exposure_ev=frame->recipe.input_tone.value[FILM_TONE_EV];isp.shoulder=.75f;
     FilmRaw10View view={im->width,im->height,samples};
     if(s==FILM_OK)s=film_raw_isp_prepare("film-raw-isp/v1",&view,&isp,out);
     free(samples);
@@ -30,7 +41,7 @@ FilmStatus film_raw_frame_scene(const FilmFrame *frame,const FilmDevelopOptions 
     uint16_t *samples=malloc(bytes);if(!samples)return FILM_NOMEM;
     FilmStatus s=film_raw10_unpack("film-raw10-unpack/v1",im->pixels,bytes,im->width,im->height,samples,bytes/2);
     if(s==FILM_OK)s=film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",samples,im->width,im->height);
-    FilmRawIsp isp=o&&o->raw_isp?*o->raw_isp:film_raw_isp_default();
+    FilmRawIsp isp=frame_isp(frame,o);
     isp.exposure_ev=0;isp.shoulder=0;isp.local_strength=0;
     FilmRaw10View raw={im->width,im->height,samples};
     if(s==FILM_OK)s=film_raw_scene_prepare("film-raw-scene/v1",&raw,&isp,out);

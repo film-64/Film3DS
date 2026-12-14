@@ -83,7 +83,7 @@ FilmStatus film_roll_decode(const char *source,const char *originals,const char 
     FilmRollWriteDetail detail={0};
     if(s==FILM_OK){last_stage="DNG read / digest";s=film_frame_read(name,&frame);}
     if(s==FILM_OK&&frame.source.format==FILM_RAW10_RGGB){
-        const uint32_t source_crc=film_roll_source_crc(&frame.source);
+        const uint32_t source_crc=film_roll_frame_crc(&frame);
         last_stage="RAW linear scene decode";
         s=film_raw_frame_scene(&frame,NULL,&scene);
         if(s==FILM_OK){last_stage="DNG recheck";s=original_stat(originals,id,&after,name);}
@@ -97,7 +97,7 @@ FilmStatus film_roll_decode(const char *source,const char *originals,const char 
     }else if(s==FILM_OK){
         /* Legacy native originals retain their established decode path. */
         last_stage="JPG/F3I legacy publish";
-        s=film_roll_pair_publish_with_crc(source,&frame,NULL,previews,id,film_roll_source_crc(&frame.source),&detail);
+        s=film_roll_pair_publish_with_crc(source,&frame,NULL,previews,id,film_roll_frame_crc(&frame),&detail);
         if(s!=FILM_OK)last_stage=film_roll_pair_publish_last_stage();
     }
     if(s==FILM_OK&&out){*out=scene;scene=(FilmRawScene){0};if(recipe)*recipe=frame.recipe;}

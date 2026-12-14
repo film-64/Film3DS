@@ -32,6 +32,20 @@ uint32_t film_roll_source_crc(const FilmImage *image)
     uint8_t dimensions[12];put(dimensions,image->width);put(dimensions+4,image->height);put(dimensions+8,image->format);
     return ~update(update(UINT32_MAX,dimensions,sizeof dimensions),image->pixels,film_image_bytes(image->width,image->height,image->format));
 }
+uint32_t film_roll_frame_crc(const FilmFrame *frame)
+{
+    uint32_t crc=film_roll_source_crc(&frame->source);
+    if(frame->source.format!=FILM_RAW10_RGGB)return crc;
+    unsigned white=frame->raw_white?frame->raw_white:1023;
+    uint8_t levels[20];
+    bool legacy=white==1023;
+    for(unsigned i=0;i<4;i++){
+        legacy=legacy&&frame->raw_black[i]==0;
+        put(levels+4*i,frame->raw_black[i]);
+    }
+    put(levels+16,white);
+    return legacy?crc:~update(~crc,levels,sizeof levels);
+}
 static FilmStatus encoded(const char *name,uint8_t **data,size_t *bytes)
 {
     FILE *f=fopen(name,"rb");if(!f)return FILM_IO;
@@ -146,14 +160,14 @@ FilmStatus film_roll_pair_publish(const char *source,const FilmFrame *frame,cons
 {
     if(!source||(strcmp(source,"film-roll-pair-publish/v1")&&strcmp(source,"film-roll-decode/v1"))||!film_runtime_source_valid(source))return FILM_STATE;
     if(!frame||!frame->source.pixels||!shape(frame->source.width,frame->source.height,frame->source.format))return FILM_INVALID;
-    return film_roll_pair_publish_with_crc(source,frame,scene,directory,id,film_roll_source_crc(&frame->source),NULL);
+    return film_roll_pair_publish_with_crc(source,frame,scene,directory,id,film_roll_frame_crc(frame),NULL);
 }
 FilmStatus film_roll_pair_verify(const char *source,const FilmFrame *frame,const FilmRollPair *pair)
 {
     if(!source_is(source,"film-roll-original-open/v1"))return FILM_STATE;
     if(!frame||!pair||!frame->source.pixels||!shape(frame->source.width,frame->source.height,frame->source.format))return FILM_INVALID;
     return pair->format==frame->source.format&&pair->width==frame->source.width&&pair->height==frame->source.height&&
-        pair->source_crc==film_roll_source_crc(&frame->source)?FILM_OK:FILM_CORRUPT;
+        pair->source_crc==film_roll_frame_crc(frame)?FILM_OK:FILM_CORRUPT;
 }
 
 FilmStatus film_roll_prepare_catalog(const char *source,const char *originals,const char *previews,const uint16_t *ids,unsigned count,
@@ -201,7 +215,7 @@ FilmStatus film_roll_capture_save_timed(const char *source,const FilmFrame *fram
     if (clock) result->write_finished_tick = clock();
     result->written=result->write_status==FILM_OK;
     if(!result->written)return result->write_status;
-    result->verification_status = film_dng_verify_original(original, &frame->source);
+    result->verification_status = film_dng_verify_original(original, frame);
     if (clock) result->verify_finished_tick = clock();
     if(result->verification_status!=FILM_OK)return result->verification_status;
     /* Deliberately deferred: Roll shows a placeholder until explicit decode. */

@@ -129,6 +129,49 @@ static void denoise(void)
     film_raw_prepared_free(&base);film_raw_prepared_free(&zero);film_raw_prepared_free(&clean);film_frame_free(&f);
     puts("PASS darkroom-only denoise, exact zero, luma preservation, explicit effect and immutable RAW source");
 }
+static void sensor_levels(void)
+{
+    FilmFrame f={.recipe=film_default_recipe(),.raw_black={20,40,60,80},.raw_white=980};
+    assert(film_image_alloc(&f.source,16,12,FILM_RAW10_RGGB)==FILM_OK);
+    for(unsigned i=0;i<192;i++){
+        unsigned v=(f.raw_white+f.raw_black[(i/16%2)*2+i%2])/2;
+        f.source.pixels[2*i]=v>>2;f.source.pixels[2*i+1]=v&3;
+    }
+    char file[]="/tmp/film-levels-XXXXXX";
+    int fd=mkstemp(file);assert(fd>=0);close(fd);unlink(file);
+    assert(film_frame_write(file,&f)==FILM_OK);
+    FilmFrame copy={0};assert(film_frame_read(file,&copy)==FILM_OK);
+    assert(copy.raw_white==980&&!memcmp(copy.raw_black,f.raw_black,sizeof f.raw_black));
+    FilmRawScene scene={0};
+    FilmRawIsp isp=film_raw_isp_default();isp.wb[0]=1.5f;
+    FilmDevelopOptions options={.raw_isp=&isp};
+    assert(film_raw_frame_scene(&copy,&options,&scene)==FILM_OK);
+    for(unsigned i=0;i<192;i++){
+        FilmRgb c=scene.pixels[i];
+        assert(fabsf(c.r-.75f)<1e-6f&&fabsf(c.g-.5f)<1e-6f&&fabsf(c.b-.5f)<1e-6f);
+    }
+    film_raw_scene_free(&scene);
+    isp.white=1000;isp.wb[0]=1;
+    assert(film_raw_frame_scene(&copy,&options,&scene)==FILM_OK);
+    assert(fabsf(scene.pixels[0].r-.5f)<1e-6f&&fabsf(scene.pixels[17].b-.53f)<1e-6f);
+    film_raw_scene_free(&scene);
+    isp.black[2]=1000;
+    FilmRawPrepared prepared={0};
+    assert(film_raw_frame_prepare(&copy,&options,&prepared)==FILM_INVALID&&!prepared.pixels);
+    assert(film_raw_frame_scene(&copy,&options,&scene)==FILM_INVALID&&!scene.pixels);
+    film_frame_free(&copy);
+    f.raw_black[3]=980;
+    assert(film_dng_write("film-dng-write/v1",file,&f)==FILM_INVALID);
+    FILE *fp=fopen(file,"rb+");assert(fp);
+    unsigned char header[512];assert(fread(header,1,sizeof header,fp)==sizeof header);
+    unsigned pos=10;
+    while(pos<10+12u*header[8]&&header[pos]+256*header[pos+1]!=50717)pos+=12;
+    assert(pos<10+12u*header[8]&&!fseek(fp,pos+8,SEEK_SET));
+    assert(fputc(80,fp)==80&&fputc(0,fp)==0&&!fclose(fp));
+    assert(film_frame_read(file,&copy)==FILM_CORRUPT&&!copy.source.pixels);
+    unlink(file);film_frame_free(&f);
+    puts("PASS DNG four phase levels, profile precedence and malformed levels");
+}
 static void app(void)
 {
     FilmFrame f={.recipe=film_default_recipe()};assert(film_image_alloc(&f.source,16,12,FILM_RAW10_RGGB)==FILM_OK);
@@ -170,4 +213,4 @@ static void app(void)
     unlink(bin);free(wire);
     puts("PASS app RAW DNG roundtrip, actual darkroom path, pair export/no-overwrite, density mixer equivalence and failure atomicity");
 }
-int main(void){transaction();denoise();app();return 0;}
+int main(void){transaction();denoise();sensor_levels();app();return 0;}

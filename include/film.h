@@ -158,6 +158,8 @@ typedef struct {
     uint64_t captured_at;
     uint32_t exposure_us, iso;
     uint32_t camera;
+    /* RAW10 sensor codes in RGGB raster order. Zero white means legacy 1023. */
+    uint16_t raw_black[4], raw_white;
 } FilmFrame;
 
 const char *film_status_name(FilmStatus status);
