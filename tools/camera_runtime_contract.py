@@ -515,7 +515,8 @@ CONTRACT_MATRIX = {
         normalize="optional_full_scene_log_median_before_recipe_EV_limit_4",
         preset="persist_seed_mix_source_crc_and_roll_id_cache_linear_curve_by_controls",
         color="smooth_positive_saturation_headroom_preserve_hue_and_lightness",
-        isp="explicit_bound_register_WB_and_trial_CCM_or_scene_estimate_with_optional_metering",
+        isp="explicit_embedded_WB_optional_shot_CCM_legacy_bound_trial_or_scene_estimate_with_optional_metering",
+        creative_matrix="precombine_recipe_WB_and_meter_plus_recipe_EV_after_immutable_scene_before_curve",
         rendering="unit_sRGB_or_linear_and_neutral_ratio_knee_0.8_preserve_explicit_adapter_Log_custom_domain",
         tone_ev=(-2.5,2.5),shoulder=(0,.99),local_strength=(0,1),local_limit_ev=(0,4),
         source="registered_only",output="bounded_RGB16_display_cache_not_scene_master",camera_calls=False,retries=0),
@@ -530,6 +531,7 @@ CONTRACT_MATRIX = {
         input="immutable_uint16_10bit_Bayer",output="owned_float_RGB_sRGB_transfer_after_explicit_CCM",
         stages=("phase_black_white_normalize","explicit_bad_pixel_median","edge_aware_demosaic","WB","explicit_bounded_polynomial_lens_shading",
                 "linear_exposure_CCM_offset","optional_edge_aware_log_luma_local_exposure","optional_shared_RGB_shoulder","sRGB_transfer"),
+        sensor_matrix="precombine_CCM_columns_with_sensor_WB_and_linear_exposure_spatial_shading_on_input_offset_after_dot_skip_identity_scene",
         demosaic="axis_gradient_green_with_curvature_and_neighbor_bounds_then_green_weighted_color_differences",
         demosaic_green_weight_offset=1/64,
         demosaic_preserves="measured_CFA_channel_all_four_patterns_phase_preserving_reflection_no_unit_white_clamp",
@@ -758,6 +760,8 @@ def header(matrix=None):
     export_defaults = CONTRACT_MATRIX["film-roll-export-preview/v1"]
     export_preview = matrix.get("film-roll-export-preview/v1", export_defaults)
     raw = matrix.get("film-raw-isp/v1", CONTRACT_MATRIX["film-raw-isp/v1"])
+    if raw.get("sensor_matrix")!=CONTRACT_MATRIX["film-raw-isp/v1"]["sensor_matrix"]:
+        raise ValueError("Unexpected sensor color transform")
     trial = matrix.get("film-raw-ccm-trial/v1", CONTRACT_MATRIX["film-raw-ccm-trial/v1"])
     words = trial["words"]
     if (trial["preset_value"] != 3 or len(words) != 9

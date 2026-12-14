@@ -306,8 +306,60 @@ static void grain(void)
     printf("PASS layered grain deterministic density response: mean delta %.3f RMS %.3f\n",mean,square);
     film_image_free(&a);film_image_free(&b);
 }
+static void fused_matrices(void)
+{
+    uint16_t samples[192];
+    for(unsigned i=0;i<192;i++)samples[i]=(i*139+13)%1024;
+    FilmRaw10View view={16,12,samples};
+    FilmRawScene base={0};
+    FilmRawIsp neutral=film_raw_isp_default();
+    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&neutral,&base)==FILM_OK);
+    FilmFrame frame={.shot_wb={133,128,105},.shot_ccm={421,-79,-79,-83,384,-30,-7,-106,375}};
+    FilmRawIsp p;
+    assert(film_shot_isp(&frame,&p)==FILM_OK);
+    p.ccm_offset[0]=-.13f;p.ccm_offset[2]=.21f;
+    for(int k=-1;k<=1;k++){
+        p.exposure_ev=k*1.37f;
+        p.lens_shading[1][1]=k*.45f;
+        FilmRawScene result={0};
+        assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,&result)==FILM_OK);
+        for(unsigned i=0;i<192;i++){
+            FilmRgb q=base.pixels[i],z=result.pixels[i];
+            float v[]={q.r,q.g,q.b},actual[]={z.r,z.g,z.b};
+            for(unsigned j=0;j<3;j++)v[j]=v[j]*p.wb[j]*exp2f(p.exposure_ev);
+            v[1]*=exp2f(p.lens_shading[1][1]*(2.f*(i%16)/15-1));
+            for(unsigned j=0;j<3;j++){
+                float ref=p.ccm[3*j]*v[0]+p.ccm[3*j+1]*v[1]+p.ccm[3*j+2]*v[2]+p.ccm_offset[j];
+                assert(fabsf(actual[j]-ref)<2e-6f);
+            }
+        }
+        film_raw_scene_free(&result);
+    }
+    FilmRecipe r=film_default_recipe();
+    r.white_balance=(FilmWhiteBalance){.kelvin=4900,.red=2,.blue=-1};
+    r.input_tone.value[FILM_TONE_EV]=-.75f;
+    FilmDevelopOptions o={.meter_ev=.27f};
+    float m[3][3];
+    assert(film_white_balance_matrix(r.white_balance,m)==FILM_OK);
+    FilmDevelopCanvas fused={0},reference={0};
+    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&base,&r,NULL,&o,&fused)==FILM_OK);
+    for(unsigned i=0;i<192;i++){
+        FilmRgb q=base.pixels[i];float v[3];
+        for(unsigned j=0;j<3;j++)
+            v[j]=(q.r*m[j][0]+q.g*m[j][1]+q.b*m[j][2])*(exp2f(-.75f)*exp2f(.27f));
+        base.pixels[i]=(FilmRgb){v[0],v[1],v[2]};
+    }
+    r=film_default_recipe();
+    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&base,&r,NULL,NULL,&reference)==FILM_OK);
+    for(unsigned i=0;i<192*3;i++)assert(abs((int)fused.pixels[i]-reference.pixels[i])<=1);
+    film_develop_canvas_free(&fused);film_develop_canvas_free(&reference);
+    film_raw_scene_free(&base);
+    puts("PASS fused sensor matrix and creative WB/EV against unfused reference");
+}
+
 static void ccm_trial(void)
 {
+    fused_matrices();
     FilmRawIsp isp=film_raw_isp_default();
     assert(film_darkroom_isp_valid(0) && film_darkroom_isp_valid(FILM_CCM_TRIAL));
     assert(!film_darkroom_isp_valid(1) && !film_darkroom_isp_valid(2) && !film_darkroom_isp_valid(4));

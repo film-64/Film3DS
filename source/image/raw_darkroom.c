@@ -330,10 +330,22 @@ static FilmStatus prepare(const char *source,const FilmRaw10View *raw,
     free(mask);
     demosaic(work,rgb,w,h,p->cfa);
     free(work);
-    float exposure=exp2f(p->exposure_ev);
+    /* Sensor WB and exposure scale input columns. Spatial shading stays
+     * per pixel, and the additive correction stays in output coordinates. */
+    float exposure=exp2f(p->exposure_ev),matrix[9];
+    bool identity=!shading;
+    for(unsigned row=0;row<3;row++){
+        if(p->ccm_offset[row]!=0)identity=false;
+        for(unsigned col=0;col<3;col++){
+            unsigned k=3*row+col;
+            matrix[k]=p->ccm[k]*p->wb[col]*exposure;
+            if(matrix[k]!=(row==col?1.f:0.f))identity=false;
+        }
+    }
+    if(scene&&identity){*out=(FilmRawPrepared){w,h,rgb};return FILM_OK;}
     for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
         FilmRgb pixel = rgb[(size_t)y*w+x];
-        float v[3] = {pixel.r*p->wb[0]*exposure, pixel.g*p->wb[1]*exposure, pixel.b*p->wb[2]*exposure};
+        float v[3] = {pixel.r,pixel.g,pixel.b};
         if(shading){
             float xx=2.f*x/(w-1)-1,yy=2.f*y/(h-1)-1;
             float basis[6]={1,xx,yy,xx*xx,xx*yy,yy*yy};
@@ -341,7 +353,7 @@ static FilmStatus prepare(const char *source,const FilmRaw10View *raw,
                 v[c]*=exp2f(fminf(fmaxf(ev,-2),2));}
         }
         float a[3];
-        for (unsigned c=0;c<3;++c) a[c]=p->ccm[3*c]*v[0]+p->ccm[3*c+1]*v[1]+p->ccm[3*c+2]*v[2]+p->ccm_offset[c];
+        for (unsigned c=0;c<3;++c) a[c]=matrix[3*c]*v[0]+matrix[3*c+1]*v[1]+matrix[3*c+2]*v[2]+p->ccm_offset[c];
         if(!scene)for(unsigned c=0;c<3;++c)a[c]=fmaxf(0,a[c]);
         rgb[(size_t)y*w+x]=(FilmRgb){a[0],a[1],a[2]};
     }
@@ -469,13 +481,13 @@ FilmStatus film_raw_scene_grade(const char *source,const FilmRawScene *scene,con
     float wb[3][3];FilmStatus status=film_white_balance_matrix(recipe->white_balance,wb);
     if(o&&!range(o->meter_ev,-4,4)){free(display.pixels);return FILM_INVALID;}
     float exposure=exp2f(recipe->input_tone.value[FILM_TONE_EV])*(o?exp2f(o->meter_ev):1);
-    for(size_t i=0;status==FILM_OK&&i<n;++i){
-        FilmRgb a=scene->pixels[i];float v[3]={a.r,a.g,a.b},b[3];
-        for(unsigned c=0;c<3;++c){
-            if(!isfinite(v[c])){status=FILM_INVALID;break;}
-            b[c]=(wb[c][0]*v[0]+wb[c][1]*v[1]+wb[c][2]*v[2])*exposure;
-        }
-        if(status!=FILM_OK)break;
+    if(status!=FILM_OK){free(display.pixels);return status;}
+    for(unsigned c=0;c<3;c++)for(unsigned j=0;j<3;j++)wb[c][j]*=exposure;
+    for(size_t i=0;i<n;++i){
+        FilmRgb a=scene->pixels[i];float b[3];
+        if(!isfinite(a.r)||!isfinite(a.g)||!isfinite(a.b)){status=FILM_INVALID;break;}
+        for(unsigned c=0;c<3;c++)
+            b[c]=wb[c][0]*a.r+wb[c][1]*a.g+wb[c][2]*a.b;
         float y=.2126f*b[0]+.7152f*b[1]+.0722f*b[2],gain=scene_gain(y,o);
         display.pixels[i]=(FilmRgb){b[0]*gain,b[1]*gain,b[2]*gain};
     }

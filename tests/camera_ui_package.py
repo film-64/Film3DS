@@ -37,6 +37,8 @@ class UiPackageTests(unittest.TestCase):
         for key,field in (("film-darkroom-preset/v1","raw_isp"),
                           ("film-darkroom-scene-preview/v1","sensor_cache"),
                           ("film-raw-scene-grade/v1","bound_wb"),
+                          ("film-raw-scene-grade/v1","creative_matrix"),
+                          ("film-raw-isp/v1","sensor_matrix"),
                           ("film-grain-gpu-compose/v1","response")):
             with self.assertRaises(ValueError):
                 header({**CONTRACT_MATRIX,key:{**CONTRACT_MATRIX[key],field:"unchecked"}})
