@@ -37,8 +37,8 @@
 
 - [x] **24 增益相关噪声模型** · P0 · 已验证 · 基线「初步离线拟合」 · 拟合来源、单位、覆盖范围
 - [x] **25 噪声模型接入正式显影** · P0 · 已验证 · 基线「未完成」 · 正式预览与导出共用
-- [ ] **26 RAW 域亮度降噪** · P0 · 进行中 · 基线「未完成」 · 细节保持与零强度恒等
-- [ ] **27 RAW 域色度降噪** · P0 · 进行中 · 基线「仅后期处理」 · RAW 色噪与颜色边缘保护
+- [x] **26 RAW 域亮度降噪** · P0 · 已验证 · 基线「未完成」 · 细节保持与零强度恒等
+- [x] **27 RAW 域色度降噪** · P0 · 已验证 · 基线「仅后期处理」 · RAW 色噪与颜色边缘保护
 - [ ] **28 传感器噪声与胶片颗粒联合控制** · P0 · 待处理 · 基线「未完成」 · 不同增益下颗粒叠加
 - [ ] **29 独立随机颗粒种子** · P1 · 待处理 · 基线「部分完成」 · 逐张独立、同种子复现
 - [ ] **30 每张照片独立种子持久化** · P1 · 待处理 · 基线「仅预设种子」 · 重载、批量和旧记录兼容
@@ -57,7 +57,7 @@
 - [ ] **40 烘焙结果持久化与版本管理** · P1 · 待处理 · 基线「未完成」 · 版本、损坏和重建
 - [ ] **41 参数依赖及缓存失效管理** · P1 · 进行中 · 基线「部分完成」 · 逐参数变更与失效
 - [ ] **42 多照片共享预计算资源** · P1 · 待处理 · 基线「部分完成」 · 跨片复用且无状态串扰
-- [ ] **43 显影中间缓冲区复用** · P1 · 待处理 · 基线「部分完成」 · 生命周期、失败释放
+- [ ] **43 显影中间缓冲区复用** · P1 · 进行中 · 基线「部分完成」 · 生命周期、失败释放
 - [ ] **44 RAW 解码及显影内存峰值优化** · P1 · 待处理 · 基线「验证不完整」 · 峰值与设备余量
 
 ## GPU 与 CPU
@@ -98,11 +98,12 @@
 | 13 | 3012、3014 及四路增益按原始单位保存 | 锁定值及 ISP1 往返 | 行时钟到秒及实际 ISO 未证实 | af7de34 |
 | 24 | 四相位空间噪声方差模型 | sensor_noise.py 五组留一验证共 798 个分箱，四相误差均下降 | 仅增益码 32–54，未分离读出噪声 | af7de34 |
 | 25 | frame_isp 与 prepare 共用 RAW 去噪，缓存键含强度 | 75% 强度下 11×11 组全尺寸预览、缓存与重开一致 | 新版未上机 | af7de34 |
-| 26 | 共享亮度残差半强度收缩 | raw-app-test 合成阶跃边缘与两档增益亮度残差 | 待自然纹理保留量化 | af7de34 |
-| 27 | Bayer 同相位联合权重，收缩色差残差 | raw-app-test 色差能量下降 | 待高饱和色边量化 | af7de34 |
+| 26 | 共享亮度残差半强度收缩 | raw-app-test 合成阶跃边缘与两档增益亮度残差 | 11 张自然图量化见下，满强度有细节损失 | af7de34、54f41bf |
+| 27 | Bayer 同相位联合权重，收缩色差残差 | raw-app-test 色差能量下降 | 8 组高饱和色边通过，弱色纹理与噪声仍难分离 | af7de34、54f41bf |
 | 38 | raw_darkroom.c 的 prepare 与 film_raw_scene_grade 在场景缓存前后各合并一次 | raw-darkroom-test 的 fused_matrices 对照未合并计算，含偏移与空间阴影，测试场景误差小于 2e-6，创作转换 RGB16 每通道差不超过 1 | ARM 差异另见 60 | bb8fd85 |
 | 41 | source/storage/roll_preview.c 的 film_roll_frame_crc | roll-preview-test 拒绝仅黑位或白位变化的旧绑定，兼容旧默认值 | 其余参数依赖待验，缓存加载仍按原件尺寸与时间检查 | 54d303f |
-| 48 | raw_darkroom.c 跳过单位变换并预乘曝光 | raw-darkroom-test、raw-app-test、roll-preview-test 通过 | 其他 CPU 热点仍需处理 | bb8fd85 |
+| 43 | 去马赛克前复用 RGB 空间，按扫描顺序原位更新 | 33 幅场景逐字节一致 | 其余显影阶段及峰值待查 | 54f41bf |
+| 48 | raw_darkroom.c 跳过单位变换并预乘曝光 | raw-darkroom-test、raw-app-test、roll-preview-test 通过 | Bayer 邻接计算减半，其他热点待查 | bb8fd85、54f41bf |
 | 54 | source/ui/darkroom.c 的 film_darkroom_scene_preview 和 film_darkroom_render_output | tests/isp_batch.py 对 11 张原片 × 11 款现有 LUT，640×480 编码前 RGB24 逐字节相同 | 覆盖本次主机 CPU 配方，未含 GPU | 40f9919 |
 | 55 | tests/scene_replay.c | 121 组各 10 轮网格显影，返回相同参数的输出一致 | 仍需长序列全尺寸参数切换 | 40f9919 |
 | 56 | source/storage/roll_decode.c、raw_export.c | roll-preview-test 非默认黑位缓存与直接解码逐像素一致 | 121 组完整尺寸重新打开与驻留场景一致。仍需覆盖更多参数失效 | 54d303f、40f9919 |
@@ -129,11 +130,26 @@ build/offline-env/bin/python tests/sensor_noise.py build/archive5/4321695791903_
 FILM_TEST_NR=1 build/offline-env/bin/python tests/isp_batch.py build/collect-72deefa/4321799401405_I build/ev-native.Gkzjql/pkg/romfs/luts/*.cube
 ```
 
+## RAW 邻域优化与细节回归 54f41bf
+
+640×480 的 320×240 个 Bayer 单元共有 305522 对水平、竖直和对角邻接。每帧访问由 611044 次降为 305522 次，省去一次 1228800 字节拷贝。用待写入的 RGB 空间暂存方差、残差与权重，不新增分配。未测设备耗时。
+
+用 af7de34 和优化后内核分别对 11 张稳定 I 原片运行 0%、50%、100% 强度。33 幅浮点 RGB 数据拼接 SHA256 均为 ecdc3c6ac90172bebd025522a60e58bc6ed4f427230cce35b41c16465ef4933d。以关闭降噪时的差分为参考，计算开启后的差分在参考上的投影系数。以下为逐图最小值。
+
+| 参考样本 | 50% | 100% |
+|---|---:|---:|
+| 水平及垂直四像素亮度差前 5% | 99.92% | 99.86% |
+| 同距离 R−G、B−G 差前 5% | 87.78% | 76.14% |
+| 相邻 2×2 块亮度差第 75–95 百分位 | 86.59% | 73.53% |
+
+参考样本含噪，数值包含噪声抑制与纹理损失，不能解释为无噪细节恢复率。合成红蓝边界在横纵、奇偶位置、两档增益共 8 种组合下，满强度与关闭时全图浮点值完全一致。测试阈值用于本归档后续回归。正式包 build/delivery/Film3DS-nr2.3dsx 通过 ARM11 和文件结构检查，SHA256 为 0d68a142cc626f79dca4cab5db793fd867bad8eaf63c5218753b91daaaea3814，未传设备。
+
 ## 本地复验
 
 ```sh
 python3 tests/darkroom_delivery.py
-make -B build/raw-darkroom-test build/gpu-pipeline-test build/raw-app-test build/standard-media-test build/roll-preview-test build/camera-exposure-boundary-test CPPFLAGS='-Iinclude -D_DARWIN_C_SOURCE -D_POSIX_C_SOURCE=200809L -I/usr/local/opt/jpeg-turbo/include' LDFLAGS=-L/usr/local/opt/jpeg-turbo/lib
+make -B build/noise-quality build/raw-darkroom-test build/gpu-pipeline-test build/raw-app-test build/standard-media-test build/roll-preview-test build/camera-exposure-boundary-test CPPFLAGS='-Iinclude -D_DARWIN_C_SOURCE -D_POSIX_C_SOURCE=200809L -I/usr/local/opt/jpeg-turbo/include' LDFLAGS=-L/usr/local/opt/jpeg-turbo/lib
+build/offline-env/bin/python tests/noise_quality.py build/collect-72deefa/4321799401405_I
 ./build/raw-darkroom-test
 ./build/gpu-pipeline-test
 ./build/raw-app-test
