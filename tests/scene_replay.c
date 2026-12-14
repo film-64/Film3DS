@@ -56,6 +56,20 @@ int main(int argc,char **argv)
             assert(film_darkroom_render_output("film-darkroom-output-render/v1",&out,&f,&scene,&lut,&o)==FILM_OK);
             assert(view.preview.width==640&&view.preview.height==480&&out.preview.width==640&&out.preview.height==480);
             assert(!memcmp(view.preview.pixels,out.preview.pixels,640*480*3));
+            film_darkroom_discard(&out);
+            /* Reopen the actual file. Reconstruct the sensor transform and
+             * compare with a render using no resident scene. */
+            FilmFrame fresh={0};
+            assert(film_frame_read(argv[1],&fresh)==FILM_OK);
+            FilmRawIsp reread;
+            assert(film_shot_isp(&fresh,&reread)==FILM_OK);
+            FilmDevelopOptions cold=o;
+            cold.raw_isp=&reread;
+            fresh.recipe=f.recipe;
+            assert(film_darkroom_render_output("film-darkroom-output-render/v1",&out,&fresh,NULL,&lut,&cold)==FILM_OK);
+            assert(out.preview.width==640&&out.preview.height==480);
+            assert(!memcmp(view.preview.pixels,out.preview.pixels,640*480*3));
+            film_frame_free(&fresh);
             film_darkroom_discard(&view);film_darkroom_discard(&out);
         }
         printf("%s,%d,%.7f,%.7f,%.7f,%u\n",argv[1],k-2,o.meter_ev,mean[0],mean[1],worst);
