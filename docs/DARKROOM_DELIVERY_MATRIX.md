@@ -6,10 +6,10 @@
 
 ## ISP 与传感器
 
-- [ ] **01 RAW10 解包、坏点修复** · P0 · 待验收 · 基线「已完成」 · 逐码解包、坏点修复及异常输入
+- [x] **01 RAW10 解包、坏点修复** · P0 · 已验证 · 基线「已完成」 · 逐码解包、坏点修复及异常输入
 - [ ] **02 去马赛克算法质量优化** · P0 · 待处理 · 基线「部分完成」 · 彩边、纹理、边界及四种 CFA
 - [ ] **03 四通道黑电平重建** · P0 · 进行中 · 基线「未完成」 · 四相位偏置来源、通道顺序和归一化
-- [ ] **04 白电平与传感器饱和响应** · P0 · 待处理 · 基线「部分完成」 · 区分编码上限与传感器实测饱和
+- [ ] **04 白电平与传感器饱和响应** · P0 · 进行中 · 基线「部分完成」 · 区分编码上限与传感器实测饱和
 - [ ] **05 模拟增益、数字增益映射** · P0 · 待处理 · 基线「部分完成」 · 区分核心增益、数字增益与 RAW 已施加增益
 - [ ] **06 拍摄时 AWB 自动读取与保存** · P0 · 待处理 · 基线「未完成」 · 正式快门逐张绑定、持久化及失败状态
 - [ ] **07 AWB 寄存器映射** · P0 · 待处理 · 基线「候选方案」 · 核对通道、倍率、RAW 生效阶段
@@ -88,4 +88,15 @@
 
 | 编号 | 实现 | 测试及证据 | 余项 | 提交 |
 |---|---|---|---|---|
-| 03 | source/image/raw_darkroom.c 的 film_raw_isp_prepare，source/storage/raw_profile.c | 已查到四相位归一化和 F3ISP1 读取 | 补测相位、确认偏置来源及正式路径 | 72deefa |
+| 01 | source/storage/raw_export.c 调用 film_raw10_unpack 和 film_raw_bad_pixel_clean | build/raw-darkroom-test 和 build/gpu-pipeline-test 均通过，覆盖损坏输入、热坏点、零值簇、暗部细节 | 本项主机功能通过，设备成片另见 50 | 72deefa |
+| 03 | source/image/raw_darkroom.c 的 film_raw_isp_prepare，source/storage/raw_profile.c | tests/raw_darkroom.c 的 phase_levels 通过四种 CFA、四相位不同偏置、低于黑位及非法黑位 | 核对设备偏置来源及正式路径 | b327273 |
+| 04 | film_raw_isp_prepare | phase_levels 半幅与白位端点通过 | 仍需核实传感器饱和响应 | b327273 |
+
+## 本地复验
+
+```sh
+python3 tests/darkroom_delivery.py
+make -B build/raw-darkroom-test build/gpu-pipeline-test CPPFLAGS='-Iinclude -D_DARWIN_C_SOURCE -D_POSIX_C_SOURCE=200809L -I/usr/local/opt/jpeg-turbo/include' LDFLAGS=-L/usr/local/opt/jpeg-turbo/lib
+./build/raw-darkroom-test
+./build/gpu-pipeline-test
+```
