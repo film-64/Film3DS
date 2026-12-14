@@ -32,6 +32,10 @@ build/isp-replay: $(CORE) $(HEADERS) tests/isp_replay.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/isp_replay.c $(LDFLAGS) $(LDLIBS) -o $@
 
+build/noise-quality: $(CORE) $(HEADERS) tests/noise_quality.c
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/noise_quality.c $(LDFLAGS) $(LDLIBS) -o $@
+
 build/scene-replay: $(CORE) $(HEADERS) tests/scene_replay.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/scene_replay.c $(LDFLAGS) $(LDLIBS) -o $@

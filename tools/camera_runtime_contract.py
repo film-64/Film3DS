@@ -547,6 +547,7 @@ CONTRACT_MATRIX = {
         stages=("phase_black_white_normalize","explicit_bad_pixel_median","gain_aware_bayer_denoise","edge_aware_demosaic","WB","explicit_bounded_polynomial_lens_shading",
                 "linear_exposure_CCM_offset","optional_edge_aware_log_luma_local_exposure","optional_shared_RGB_shoulder","sRGB_transfer"),
         noise="opt_in_RGGB_before_demosaic_shared_luma_and_color_residual_shrink_preserve_clipped_cells_zero_identity",
+        noise_work="one_weight_per_unordered_cell_pair_row_major_RGB_scratch_only",
         noise_gain="equal_green_core_codes_minus_512_only_in_measured_32_to_54_otherwise_reject_requested_NR_before_scene_eviction",
         noise_slopes=(0.17456251,0.16576760,0.16301187,0.27793828),
         sensor_matrix="precombine_CCM_columns_with_sensor_WB_and_linear_exposure_spatial_shading_on_input_offset_after_dot_skip_identity_scene",
@@ -781,7 +782,7 @@ def header(matrix=None):
     canvas = "film-app-raw-canvas/v1"
     if matrix.get(canvas,CONTRACT_MATRIX[canvas]).get("raw_noise")!=CONTRACT_MATRIX[canvas]["raw_noise"]:
         raise ValueError("Unexpected RAW denoise routing")
-    for key in ("stages","noise","noise_gain","noise_slopes"):
+    for key in ("stages","noise","noise_work","noise_gain","noise_slopes"):
         if raw.get(key)!=CONTRACT_MATRIX["film-raw-isp/v1"][key]:
             raise ValueError("Unexpected RAW noise model")
     if raw.get("sensor_matrix")!=CONTRACT_MATRIX["film-raw-isp/v1"]["sensor_matrix"]:

@@ -165,6 +165,22 @@ static void raw_noise(void)
     assert(high.pixels[16*32+16].r-high.pixels[16*32+14].r>.57f);
     assert(!memcmp(f.source.pixels,before,sizeof before));
     film_raw_scene_free(&base);film_raw_scene_free(&low);film_raw_scene_free(&high);
+    /* Strong red/blue steps in both axes, on and between Bayer cells.
+     * The filter must add no cross-edge mixing at either gain endpoint. */
+    for(unsigned axis=0;axis<2;axis++)for(unsigned split=15;split<=16;split++)
+    for(unsigned gain=544;gain<=566;gain+=22){
+        f.exposure_words[2]=f.exposure_words[5]=gain;
+        for(unsigned i=0;i<1024;i++){
+            unsigned x=i%32,y=i/32;
+            bool red=(axis?y:x)<split;
+            unsigned v=(x%2!=y%2)?180:((x%2==0)==red?960:30);
+            f.source.pixels[2*i]=v>>2;f.source.pixels[2*i+1]=v&3;
+        }
+        assert(film_raw_frame_scene(&f,NULL,&base)==FILM_OK);
+        assert(film_raw_frame_scene(&f,&o,&high)==FILM_OK);
+        assert(!memcmp(base.pixels,high.pixels,1024*sizeof(FilmRgb)));
+        film_raw_scene_free(&base);film_raw_scene_free(&high);
+    }
     o.raw_denoise=NAN;
     assert(film_raw_frame_scene(&f,&o,&low)==FILM_INVALID&&!low.pixels);
     film_frame_free(&f);

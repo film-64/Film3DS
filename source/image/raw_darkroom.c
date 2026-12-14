@@ -280,21 +280,24 @@ static FilmStatus local_exposure(FilmRgb *rgb,unsigned w,unsigned h,const FilmRa
     free(grid);free(gains);return FILM_OK;
 }
 
-/* F/I natural frames: variance in DN^2 = slope * (gain / 40) * DN.
- * Compare complete 2x2 cells. Shared weights keep an edge in any phase
- * from spreading into its neighbors. The uninitialized RGB allocation
- * supplies the two scratch planes until demosaicing starts. */
 bool film_raw_noise_supported(unsigned gr,unsigned gb)
 {
     return gr==gb && gr>=544 && gr<=566;
 }
 
+/* F/I natural frames: variance in DN^2 = slope * (gain / 40) * DN.
+ * Compare complete 2x2 cells. Shared weights keep an edge in any phase
+ * from spreading into its neighbors. The uninitialized RGB allocation
+ * supplies variance, residual sums and weights until demosaicing starts. */
 static void denoise_bayer(float *raw,unsigned w,unsigned h,const FilmRawIsp *p,float *scratch)
 {
     static const float slopes[4]=FILM_RAW_NOISE_SLOPES;
     const unsigned offset[4]={0,1,w,w+1};
     float gain=(p->green_core[0]-512)/40.f;
-    float *var=scratch+(size_t)w*h;
+    size_t n=(size_t)w*h;
+    float *var=scratch+n,*weights=var+n;
+    memset(scratch,0,n*sizeof *scratch);
+    for(size_t i=0;i<n/4;i++)weights[i]=1;
     for(unsigned k=0;k<4;k++){
         float span=p->white-p->black[k];
         float scale=slopes[k]*gain/(span*span);
@@ -305,11 +308,16 @@ static void denoise_bayer(float *raw,unsigned w,unsigned h,const FilmRawIsp *p,f
     }
     for(unsigned y=0;y<h;y+=2)for(unsigned x=0;x<w;x+=2){
         size_t i=(size_t)y*w+x;
-        float sum[4]={0},weights=1;
-        for(int dy=-2;dy<=2;dy+=2)for(int dx=-2;dx<=2;dx+=2){
-            int xx=(int)x+dx,yy=(int)y+dy;
-            if((!dx&&!dy)||xx<0||yy<0||xx>=(int)w||yy>=(int)h)continue;
-            size_t j=(size_t)yy*w+xx;
+        size_t cell=(size_t)(y/2)*(w/2)+x/2;
+        float *sum=scratch+4*cell;
+        /* Earlier cells have already contributed in raster order. Visit
+         * right and the next row once, adding opposite residuals. No
+         * subsequent pair reads this cell, so finalize it in place. */
+        for(unsigned dy=0;dy<=2;dy+=2)for(int dx=dy?-2:2;dx<=2;dx+=2){
+            int xx=(int)x+dx;
+            if(xx<0||xx>=(int)w||y+dy>=h)continue;
+            size_t j=(size_t)(y+dy)*w+xx;
+            size_t other=cell+(dy?w/2:0)+dx/2;
             float d[4],energy=0,variance=0;
             bool clipped=false;
             for(unsigned k=0;k<4;k++){
@@ -322,18 +330,22 @@ static void denoise_bayer(float *raw,unsigned w,unsigned h,const FilmRawIsp *p,f
             if(clipped||variance<=0||energy>=4*variance)continue;
             float weight=1-energy/(4*variance);
             weight*=weight;
-            weights+=weight;
-            for(unsigned k=0;k<4;k++)sum[k]+=weight*d[k];
+            weights[cell]+=weight;
+            weights[other]+=weight;
+            for(unsigned k=0;k<4;k++){
+                float delta=weight*d[k];
+                sum[k]+=delta;
+                scratch[4*other+k]-=delta;
+            }
         }
         /* Shrink common luminance less than the colour residual. */
         float luma=.2126f*sum[0]+.3576f*(sum[1]+sum[2])+.0722f*sum[3];
-        float amount=p->raw_denoise/weights;
+        float amount=p->raw_denoise/weights[cell];
         for(unsigned k=0;k<4;k++){
             size_t a=i+offset[k];
-            scratch[a]=fmaxf(0,raw[a]+amount*(sum[k]-.5f*luma));
+            raw[a]=fmaxf(0,raw[a]+amount*(sum[k]-.5f*luma));
         }
     }
-    memcpy(raw,scratch,(size_t)w*h*sizeof *raw);
 }
 
 static FilmStatus prepare(const char *source,const FilmRaw10View *raw,

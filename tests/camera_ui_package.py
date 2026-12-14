@@ -44,6 +44,7 @@ class UiPackageTests(unittest.TestCase):
                           ("film-raw-isp/v1","noise_slopes"),
                           ("film-raw-isp/v1","noise_gain"),
                           ("film-raw-isp/v1","stages"),
+                          ("film-raw-isp/v1","noise_work"),
                           ("film-app-raw-canvas/v1","raw_noise"),
                           ("film-camera-raw-capture/v1","exposure_words"),
                           ("film-grain-gpu-compose/v1","response")):
