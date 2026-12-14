@@ -129,6 +129,7 @@ CONTRACT_MATRIX = {
         diagnostics="post_join_optional_local_monotonic_shutter_to_RAW_arm_RAW_valid_camera_done_DNG_write_DNG_verify_with_machine_configuration"),
     "film-dng-write/v1": dict(compute=False,lane_admission=False,override=None,proof="none",
         entry="all_RAW_frame_writes_production_save_or_BIN_import",format="TIFF_DNG_1_2_uncompressed_16bit_RGGB_no_private_tags",
+        shot_ccm="optional_ImageDescription_signed_3x3_hex_checksum_with_WB_not_ColorMatrix1",
         shot_wb="AsShotNeutral_G_over_RGB_unchanged_register_codes_or_legacy_unit_no_private_tags",
         levels="optional_2x2_RGGB_SHORT_black_explicit_white_1_to_1023_legacy_default_0_1023",
         samples="lossless_high8_low2_to_uint16",integrity="standard_RawImageDigest_MD5_while_streaming_single_RAW10_conversion_and_digest_patch_before_commit",
@@ -137,6 +138,7 @@ CONTRACT_MATRIX = {
     "film-dng-read/v1": dict(compute=True,lane_admission=False,override=None,proof="none",
         entry="original_magic_detection",input="bounded_single_strip_little_endian_uncompressed_RGGB_DNG_16bit_10bit_values",
         integrity="verify_standard_RawImageDigest_before_exposing_frame_or_accepting_streamed_exact_sample_comparison",unsupported="reject_not_general_DNG_importer",
+        shot_ccm="strict_Film3DS_CCM1_length_checksum_bounds_requires_WB_verify_against_original",
         shot_wb="validate_three_rationals_and_verify_exact_codes_legacy_1_over_1_unavailable",
         levels="scalar_or_2x2_SHORT_black_single_SHORT_or_LONG_white_reject_deltas_or_linearization_verify_levels_on_save",
         output="owned_high8_low2_RAW_default_recipe_no_private_preset",retries=0),
@@ -337,6 +339,8 @@ CONTRACT_MATRIX = {
         entry="R_capture_REAR1_in_existing_app",sensor=1,context="preserve_live_preview_context",width=640,height=480,bytes=614400,
         transfer_unit=5120,dma_guard_bytes=256,
         ael="native_only_verified_CAMU_off_held_snapshot_before_and_after_RAW_AWB_restored_AE_remains_off",
+        shot_ccm_registers=(0xa332,0xa343,0x2332),
+        shot_ccm="stable_WB_only_pre_lock_and_stopped_post_RAW_equal_9_signed_BE_words_checked_first_word_no_retry_missing_preserves_RAW_and_WB",
         shot_wb_registers=(0xa34e,0xa34f,0xa350),
         shot_wb="native_AWB_only_stopped_pre_lock_and_post_RAW_idle_match_u8_nonzero_green_relative_quarter_to_four",
         shot_wb_failure="unavailable_no_stale_values_no_extra_frames_or_retry_preserve_valid_RAW",
@@ -506,6 +510,7 @@ CONTRACT_MATRIX = {
         entry="RAW_darkroom_preview_or_explicit_host_probe",input="immutable_signed_linear_scene",
         order="linear_WB_EV_local_optional_knee_signed_scene_direct_LUT_then_display_curves_RGB16",
         preview="interactive_full_scene_benchmark_half_only",
+        shot_ccm="explicit_register_mode_row_normalized_once_after_WB_missing_embedded_matrix_WB_only_legacy_F3WB1_uses_trial",
         bound_wb="explicit_register_mode_embedded_stable_A34E_A34F_A350_else_legacy_F3WB1_exact_payload_crc",
         normalize="optional_full_scene_log_median_before_recipe_EV_limit_4",
         preset="persist_seed_mix_source_crc_and_roll_id_cache_linear_curve_by_controls",
@@ -763,10 +768,12 @@ def header(matrix=None):
     bad_pixel = matrix.get("film-raw-bad-pixel/v1", bad_pixel_defaults)
     capture_defaults = CONTRACT_MATRIX["film-camera-raw-capture/v1"]
     capture = matrix.get("film-camera-raw-capture/v1", capture_defaults)
+    if capture.get("shot_ccm_registers") != (0xa332,0xa343,0x2332):
+        raise ValueError("Unexpected shot CCM registers")
     if capture.get("shot_wb_registers") != (0xa34e,0xa34f,0xa350):
         raise ValueError("Unexpected shot WB registers")
     for name in ("film-camera-raw-capture/v1","film-dng-write/v1","film-dng-read/v1"):
-        for key in ("shot_wb","shot_wb_failure"):
+        for key in ("shot_wb","shot_wb_failure","shot_ccm"):
             if matrix.get(name,CONTRACT_MATRIX[name]).get(key)!=CONTRACT_MATRIX[name].get(key):
                 raise ValueError("Unexpected shot WB policy")
     probe = matrix.get("film-ae-probe/v2")
@@ -818,6 +825,8 @@ def header(matrix=None):
 #define FILM_GPU_COMPOSE_SIDE {matrix.get('film-grain-gpu-compose/v1', CONTRACT_MATRIX['film-grain-gpu-compose/v1'])['side']}u
 #define FILM_GPU_COMPOSE_CORE {matrix.get('film-grain-gpu-compose/v1', CONTRACT_MATRIX['film-grain-gpu-compose/v1'])['core']}u
 #define FILM_GPU_GAIN_LIMIT {matrix.get('film-grain-gpu-compose/v1', CONTRACT_MATRIX['film-grain-gpu-compose/v1'])['gain_limit']}f
+#define FILM_CAPTURE_CCM_BASE {hex(capture['shot_ccm_registers'][0])}u
+#define FILM_CAPTURE_CCM_REFERENCE {hex(capture['shot_ccm_registers'][2])}u
 #define FILM_CAPTURE_WB_REGISTERS {{{','.join(hex(a) for a in capture['shot_wb_registers'])}}}
 #define FILM_CAPTURE_RAW_WIDTH {capture['width']}u
 #define FILM_CAPTURE_RAW_HEIGHT {capture['height']}u

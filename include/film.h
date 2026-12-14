@@ -160,8 +160,26 @@ typedef struct {
     uint32_t camera;
     /* RAW10 sensor codes in RGGB raster order. Zero white means legacy 1023. */
     uint16_t raw_black[4], raw_white;
+    int16_t shot_ccm[9]; /* Unscaled sensor coefficients, all zero if absent. */
     uint8_t shot_wb[3]; /* Stable native RGB gains. All zero when unavailable. */
 } FilmFrame;
+
+static inline bool film_shot_ccm_present(const int16_t words[9])
+{
+    for(unsigned i=0;i<9;i++)if(words[i])return true;
+    return false;
+}
+
+/* Match the ISP coefficient bounds after neutral-preserving row normalization. */
+static inline bool film_shot_ccm_valid(const int16_t words[9])
+{
+    for(unsigned i=0;i<9;i+=3){
+        int sum=words[i]+words[i+1]+words[i+2];
+        if(sum<=0||words[i+i/3]<=0)return false;
+        for(unsigned j=i;j<i+3;j++)if(words[j]<-8*sum||words[j]>8*sum)return false;
+    }
+    return true;
+}
 
 static inline bool film_shot_wb_valid(const uint8_t rgb[3])
 {

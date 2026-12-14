@@ -14,6 +14,15 @@ from camera_runtime_contract import CONTRACT_MATRIX, RUNTIME_INTERNAL_FIELDS, he
 from camera_ui15_package import checked_manifest, deploy, stage, prepare_deployment
 
 class UiPackageTests(unittest.TestCase):
+    def test_shot_ccm_contract(self):
+        for source, field in (("film-camera-raw-capture/v1","shot_ccm_registers"),
+                              ("film-camera-raw-capture/v1","shot_ccm"),
+                              ("film-dng-read/v1","shot_ccm"),("film-dng-write/v1","shot_ccm"),
+                              ("film-raw-scene-grade/v1","shot_ccm")):
+            changed = {**CONTRACT_MATRIX,source:{**CONTRACT_MATRIX[source],field:"unchecked"}}
+            with self.assertRaises(ValueError):
+                header(changed)
+
     def test_shot_wb_contract(self):
         for source, field in (("film-camera-raw-capture/v1","shot_wb_registers"),
                               ("film-camera-raw-capture/v1","shot_wb_failure"),

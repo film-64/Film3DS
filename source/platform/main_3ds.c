@@ -1462,7 +1462,7 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
             if (status == FILM_OK) {
                 if(isp_key==FILM_REGISTER_WB){
                     if(frame.shot_wb[1]){
-                        status=film_shot_isp(frame.shot_wb,&raw_isp);
+                        status=film_shot_isp(&frame,&raw_isp);
                     }else{
                         uint32_t crc=film_roll_source_crc(&frame.source);
                         char path[96];

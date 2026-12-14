@@ -8,7 +8,7 @@
 #define FILM_CAMERA_VERBOSE 0
 #endif
 
-typedef struct {uint8_t wb_before[3];FilmCamera *sensor_owner;FilmRegisterTransport *reg;uint8_t *dma;FILE *log;bool unsafe,saved_ae,saved_awb;FilmFrame *out;uint64_t raw_arm_tick,raw_valid_tick;} RawCamera;
+typedef struct {int16_t ccm_before[9];uint8_t wb_before[3];FilmCamera *sensor_owner;FilmRegisterTransport *reg;uint8_t *dma;FILE *log;bool unsafe,saved_ae,saved_awb;FilmFrame *out;uint64_t raw_arm_tick,raw_valid_tick;} RawCamera;
 
 static FilmStatus use_register_session(RawCamera *raw, FilmRegisterTransport *owned)
 {
@@ -70,11 +70,34 @@ static bool read_shot_wb(RawCamera *c,uint8_t gains[3])
     }
     return film_shot_wb_valid(gains);
 }
+/* Only the first nine MCU words form the matrix. The next two are not
+ * coefficients. A successful byte read of FF is data, never an error code. */
+static bool read_shot_ccm(RawCamera *c,int16_t words[9])
+{
+    int16_t candidate[9];
+    for(unsigned i=0;i<9;i++){
+        uint16_t hi,lo;
+        unsigned a=FILM_CAPTURE_CCM_BASE+2*i;
+        if(read_reg(c,true,a,&hi)!=FILM_OK||hi>255||
+           read_reg(c,true,a+1,&lo)!=FILM_OK||lo>255)return false;
+        int code=256*hi+lo;
+        candidate[i]=(int16_t)(code>=32768?code-65536:code);
+    }
+    uint16_t ref;
+    if(read_reg(c,true,FILM_CAPTURE_CCM_REFERENCE,&ref)!=FILM_OK||
+       ref!=(uint16_t)candidate[0]||!film_shot_ccm_valid(candidate))return false;
+    memcpy(words,candidate,sizeof candidate);
+    return true;
+}
+
 static FilmStatus lock(void *ctx)
 {
     RawCamera *c=ctx;
     uint8_t gains[3];
-    if(read_shot_wb(c,gains))memcpy(c->wb_before,gains,sizeof gains);
+    if(read_shot_wb(c,gains)){
+        memcpy(c->wb_before,gains,sizeof gains);
+        read_shot_ccm(c,c->ccm_before);
+    }
     return auto_state(c,false,false);
 }
 static FilmStatus restore_auto(void *ctx)
@@ -126,8 +149,12 @@ static FilmStatus frame(void *ctx,bool retain,bool raw)
         if(!raw)return FILM_STATE;
         if(!out)return FILM_INVALID;
         uint8_t after[3];
-        if(c->wb_before[1]&&read_shot_wb(c,after)&&!memcmp(after,c->wb_before,sizeof after))
+        if(c->wb_before[1]&&read_shot_wb(c,after)&&!memcmp(after,c->wb_before,sizeof after)){
             memcpy(out->shot_wb,after,sizeof after);
+            int16_t matrix[9];
+            if(c->ccm_before[0]&&read_shot_ccm(c,matrix)&&!memcmp(matrix,c->ccm_before,sizeof matrix))
+                memcpy(out->shot_ccm,matrix,sizeof matrix);
+        }
         s=film_image_alloc(&out->source,FILM_CAPTURE_RAW_WIDTH,FILM_CAPTURE_RAW_HEIGHT,FILM_RAW10_RGGB);
         if(s==FILM_OK){memcpy(out->source.pixels,c->dma,FILM_CAPTURE_RAW_BYTES);out->captured_at=frame_started;}}
     return s;
@@ -194,6 +221,7 @@ FilmRawCaptureResult film_camera_capture_raw(FilmCamera *camera, FilmFrame *out,
     FilmRawCaptureResult result = {.capture_status=FILM_INVALID};
     if (!camera || !out || out->source.pixels) return result;
     memset(out->shot_wb,0,sizeof out->shot_wb);
+    memset(out->shot_ccm,0,sizeof out->shot_ccm);
     result.capture_status = film_camera_raw_shutter_check("film-camera-shutter-raw/v1", camera);
     if (result.capture_status != FILM_OK) return result;
 
@@ -289,6 +317,7 @@ finish:
     if (raw.dma && !raw.unsafe) linearFree(raw.dma);
     if (!result.raw_valid) {
         memset(out->shot_wb,0,sizeof out->shot_wb);
+        memset(out->shot_ccm,0,sizeof out->shot_ccm);
         film_image_free(&out->source);
     }
     else {

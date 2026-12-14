@@ -18,6 +18,8 @@ static FilmAeRegion observed_window;
 static FilmCamera *raw_owner;
 static unsigned receives, raw_receives, raw_stops;
 static bool wb_drift, wb_read_error;
+static enum { CCM_GOOD, CCM_DRIFT, CCM_REFERENCE, CCM_ERROR } ccm_case;
+static const int16_t measured_ccm[9]={421,-79,-79,-83,384,-30,-7,-106,375};
 static bool fail_restore, bad_low2, fail_raw_wait;
 static uint64_t hardware_tick;
 static unsigned fail_register_address, fail_stop_at, rejected_window;
@@ -235,6 +237,9 @@ Result CAMU_SetReceiving(Handle *event, void *dst, u32 port, u32 size, s16 trans
         if (fail_stop_at == 2) quarantined_dma = dst;
         ++raw_receives;
         if(wb_drift)registers[0xa350]++;
+        if(ccm_case==CCM_DRIFT)registers[0xa335]++;
+        if(ccm_case==CCM_REFERENCE)registers[0x2332]++;
+        if(ccm_case==CCM_ERROR)fail_register_address=0xa33e;
         assert(receives == 2 && registers[0x3006] == 479);
         if (manual) {
             unsigned index = raw_owner->exposure.step - FILM_HW_MIN;
@@ -281,7 +286,12 @@ static void shutter(bool fail_recovery, bool corrupt_raw, bool timeout, unsigned
     fail_raw_wait = timeout;
     registers[0xa34e]=133;registers[0xa34f]=128;registers[0xa350]=105;
     if(wb_read_error)fail_register_address=0xa34f;
-    FilmFrame frame = {.shot_wb={191,128,115}};
+    for(unsigned i=0;i<9;i++){
+        registers[0xa332+2*i]=(uint16_t)measured_ccm[i]>>8;
+        registers[0xa333+2*i]=measured_ccm[i]&255;
+    }
+    registers[0x2332]=measured_ccm[0];
+    FilmFrame frame = {.shot_wb={191,128,115},.shot_ccm={256,0,0,0,256,0,0,0,256}};
     unsigned opens_before_shutter = register_opens;
     FilmRawCaptureResult result = film_camera_capture_raw(&cam, &frame, trace);
     FilmStatus status = film_raw_capture_status(result);
@@ -289,6 +299,9 @@ static void shutter(bool fail_recovery, bool corrupt_raw, bool timeout, unsigned
     if(!result.raw_valid||wb_drift||wb_read_error)
         assert(!memcmp(frame.shot_wb,(uint8_t[3]){0},3));
     else assert(!memcmp(frame.shot_wb,expected_wb,3));
+    if(!result.raw_valid||wb_drift||wb_read_error||ccm_case!=CCM_GOOD)
+        assert(!film_shot_ccm_present(frame.shot_ccm));
+    else assert(!memcmp(frame.shot_ccm,measured_ccm,sizeof measured_ccm));
     assert(!nested_register_attempts && !register_session_open && register_opens == register_closes &&
            register_opens == opens_before_shutter + 1);
     assert(stops == 1 && raw_receives == 1 && raw_stops == receives);
@@ -323,10 +336,15 @@ static void shutter(bool fail_recovery, bool corrupt_raw, bool timeout, unsigned
         assert(film_frame_read(path, &saved) == FILM_OK);
         assert(!memcmp(frame.source.pixels, saved.source.pixels, 614400));
         assert(!memcmp(frame.shot_wb,saved.shot_wb,3));
+        assert(!memcmp(frame.shot_ccm,saved.shot_ccm,sizeof frame.shot_ccm));
         FilmRawIsp isp;
-        if(wb_drift||wb_read_error)assert(film_shot_isp(saved.shot_wb,&isp)==FILM_CORRUPT);
+        if(wb_drift||wb_read_error)assert(film_shot_isp(&saved,&isp)==FILM_CORRUPT);
         else {
-            assert(film_shot_isp(saved.shot_wb,&isp)==FILM_OK);
+            assert(film_shot_isp(&saved,&isp)==FILM_OK);
+            if(ccm_case==CCM_GOOD){
+                assert(isp.ccm[0]==421.f/263&&isp.ccm[1]==-79.f/263);
+                assert(isp.ccm[4]==384.f/271&&isp.ccm[7]==-106.f/262);
+            }else assert(isp.ccm[0]==1&&isp.ccm[1]==0);
             assert(isp.wb[0]==133.f/128 && isp.wb[1]==1 && isp.wb[2]==105.f/128);
         }
         assert(saved.source.pixels[0] == 0 && saved.source.pixels[1] == 3 && saved.source.pixels[2] == 1);
@@ -657,6 +675,10 @@ int main(void)
     assert(ferror(bad_log));
     fclose(bad_log);
     shutter(false, false, false, 2, NULL);
+    ccm_case=CCM_DRIFT;shutter(false,false,false,1,NULL);
+    ccm_case=CCM_REFERENCE;shutter(false,false,false,1,NULL);
+    ccm_case=CCM_ERROR;shutter(false,false,false,1,NULL);
+    ccm_case=CCM_GOOD;
     wb_drift=true;
     shutter(false, false, false, 1, NULL);
     wb_drift=false;

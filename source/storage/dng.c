@@ -51,6 +51,38 @@ static void tag(Tiff *t,unsigned id,unsigned type,unsigned count,const void *dat
 static void scalar(Tiff *t,unsigned id,unsigned type,unsigned value)
 {uint8_t b[4];p32(b,value);tag(t,id,type,1,b);}
 static void text_tag(Tiff *t,unsigned id,const char *s){tag(t,id,2,strlen(s)+1,s);}
+/* ImageDescription preserves observed sensor words, not a calibrated XYZ
+ * transform. RawImageDigest only covers pixels, so check the record separately. */
+#define CCM_PREFIX "Film3DS CCM1 "
+enum { CCM_OFFSET=sizeof(CCM_PREFIX)-1, CCM_SIZE=CCM_OFFSET+36+1+8+1 };
+static void describe_ccm(char text[CCM_SIZE],const int16_t words[9])
+{
+    memcpy(text,CCM_PREFIX,CCM_OFFSET);
+    for(unsigned i=0;i<9;i++)
+        snprintf(text+CCM_OFFSET+4*i,5,"%04X",(unsigned)(uint16_t)words[i]);
+    Md5 m=md5_init();
+    uint8_t digest[16];
+    md5_add(&m,(const uint8_t *)text,CCM_OFFSET+36);
+    md5_end(&m,digest);
+    snprintf(text+CCM_OFFSET+36,10," %08X",(unsigned)u32(digest));
+}
+static bool parse_ccm(const uint8_t *text,int16_t words[9])
+{
+    for(unsigned i=0;i<9;i++){
+        int code=0;
+        for(unsigned j=0;j<4;j++){
+            unsigned c=text[CCM_OFFSET+4*i+j];
+            if(c>='0'&&c<='9')code=16*code+(c-'0');
+            else if(c>='A'&&c<='F')code=16*code+(c-'A'+10);
+            else return false;
+        }
+        words[i]=(int16_t)(code>=32768?code-65536:code);
+    }
+    char expected[CCM_SIZE];
+    describe_ccm(expected,words);
+    return !memcmp(expected,text,sizeof expected)&&film_shot_ccm_valid(words);
+}
+
 static FilmStatus dng_write(const char *path, const FilmFrame *frame, bool new_only)
 {
     if (!frame || !frame->source.pixels || frame->source.format != FILM_RAW10_RGGB) return FILM_INVALID;
@@ -59,7 +91,14 @@ static FilmStatus dng_write(const char *path, const FilmFrame *frame, bool new_o
     size_t bytes = (size_t)w * h * 2;
     Tiff t={.end=512};memcpy(t.data,"II\052\0",4);p32(t.data+4,8);
     scalar(&t,254,4,0);scalar(&t,256,4,w);scalar(&t,257,4,h);scalar(&t,258,3,16);
-    scalar(&t,259,3,1);scalar(&t,262,3,32803);text_tag(&t,271,"Nintendo");text_tag(&t,272,"Nintendo 3DS rear camera");
+    scalar(&t,259,3,1);scalar(&t,262,3,32803);
+    if(film_shot_ccm_present(frame->shot_ccm)){
+        if(!film_shot_wb_valid(frame->shot_wb)||!film_shot_ccm_valid(frame->shot_ccm))return FILM_INVALID;
+        char description[CCM_SIZE];
+        describe_ccm(description,frame->shot_ccm);
+        text_tag(&t,270,description);
+    }
+    text_tag(&t,271,"Nintendo");text_tag(&t,272,"Nintendo 3DS rear camera");
     scalar(&t,273,4,2048);scalar(&t,274,3,1);scalar(&t,277,3,1);scalar(&t,278,4,h);scalar(&t,279,4,bytes);scalar(&t,284,3,1);
     text_tag(&t,305,"Film3DS");
     if(frame->captured_at){time_t when=(time_t)frame->captured_at;struct tm date;char stamp[20];if(localtime_r(&when,&date)&&strftime(stamp,sizeof stamp,"%Y:%m:%d %H:%M:%S",&date))text_tag(&t,306,stamp);}
@@ -158,6 +197,11 @@ static FilmStatus dng_read(FILE *file, FilmFrame *out, const FilmFrame *original
         case 256:if(type!=4||n!=1)return FILM_UNSUPPORTED;w=v;break;
         case 257:if(type!=4||n!=1)return FILM_UNSUPPORTED;h=v;break;
         case 258:bits=v;break;case 259:compression=v;break;case 262:photo=v;break;
+        case 270:
+            if(total>=CCM_OFFSET&&!memcmp(p,CCM_PREFIX,CCM_OFFSET)){
+                if(type!=2||n!=CCM_SIZE||!parse_ccm(p,frame.shot_ccm))return FILM_CORRUPT;
+            }
+            break;
         case 273:if(type!=4||n!=1)return FILM_UNSUPPORTED;offset=v;break;
         case 277:samples=v;break;case 278:rows=v;break;case 279:bytes=v;break;
         case 306:if(type==2&&n==20&&p[19]==0)stamp=p;break;
@@ -199,6 +243,8 @@ static FilmStatus dng_read(FILE *file, FilmFrame *out, const FilmFrame *original
     if(has_repeat&&!has_black)return FILM_CORRUPT;
     unsigned white=frame.raw_white?frame.raw_white:1023;
     for(unsigned k=0;k<4;k++)if(frame.raw_black[k]>=white)return FILM_CORRUPT;
+    if(film_shot_ccm_present(frame.shot_ccm)&&!film_shot_wb_valid(frame.shot_wb))return FILM_CORRUPT;
+    if(original&&memcmp(frame.shot_ccm,original->shot_ccm,sizeof frame.shot_ccm))return FILM_CORRUPT;
     if(original && (memcmp(frame.shot_wb,original->shot_wb,sizeof frame.shot_wb)||
         white!=(original->raw_white?original->raw_white:1023)||
         memcmp(frame.raw_black,original->raw_black,sizeof frame.raw_black)))return FILM_CORRUPT;
