@@ -233,10 +233,9 @@ static FilmStatus tile(Lab *l,const PPlan *plan,const PTable *table,const FilmRg
 }
 /* The sample stream is tile-major, then exact/table/device RGB24. */
 typedef struct {FilmRgb src[PN];uint8_t rgb[3][3*PN];} Work;
-FilmStatus p_device(const char *source,const char *dir,const FilmRawScene *scene,const FilmLut *lut,
+FilmStatus p_device(const char *dir,const FilmRawScene *scene,const FilmLut *lut,
                     void (*restore_units)(void),bool (*progress)(const char *,unsigned,unsigned))
 {
-    if(!source||strcmp(source,"film-pica-suite/v1")||!film_runtime_source_valid(source))return FILM_STATE;
     if(!restore_units||!progress)return FILM_INVALID;
     char path[192];
     snprintf(path,sizeof path,"%s/pica.csv",dir);
@@ -261,8 +260,8 @@ FilmStatus p_device(const char *source,const char *dir,const FilmRawScene *scene
         PPlan plan={0};
         PTable table={0};
         start=tick();
-        FilmStatus base=p_compile(source,m,&plan);
-        if(base==FILM_OK)base=p_table(source,m,lut,&table);
+        FilmStatus base=p_compile(m,&plan);
+        if(base==FILM_OK)base=p_table(m,lut,&table);
         uint64_t bake=us(tick()-start);
         start=tick();
         unsigned needed=m>=CUBE17?8:m==GRAIN3||m==GRAIN_SPLIT?7:m>=RAW_GAIN?3:1;

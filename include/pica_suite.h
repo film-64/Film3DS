@@ -24,13 +24,13 @@ typedef struct {
     float gains[1024];
 } PTable;
 extern const char *const p_names[PCOUNT];
-FilmStatus p_compile(const char *,PMode,PPlan *);
-FilmStatus p_table(const char *,PMode,const FilmLut *,PTable *);
+FilmStatus p_compile(PMode,PPlan *);
+FilmStatus p_table(PMode,const FilmLut *,PTable *);
 void p_reference(PMode,const PTable *,const FilmRgb *,uint8_t *,bool);
 void p_input(const FilmRawScene *,unsigned,unsigned,FilmRgb *);
 float p_luma(FilmRgb);
 unsigned p_noise(unsigned,unsigned);
 uint8_t p_byte(float);
-FilmStatus p_device(const char *,const char *,const FilmRawScene *,const FilmLut *,
+FilmStatus p_device(const char *,const FilmRawScene *,const FilmLut *,
                     void (*restore_units)(void),bool (*progress)(const char *,unsigned,unsigned));
 #endif

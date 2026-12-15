@@ -47,11 +47,6 @@ static FilmRegisterIo io(Native *native)
 }
 int main(void)
 {
-    assert(film_runtime_source_valid("film-camera-native-preview/v1"));
-    assert(film_runtime_source_valid("film-camera-native-exposure/v1"));
-    assert(film_runtime_source_valid("film-camera-native-capture/v1"));
-    assert(film_runtime_source_valid("film-camera-manual-setup/v1"));
-    assert(!film_runtime_source_valid("film-camera-native-preview/unknown"));
     bool decoded=true;uint32_t reply[3]={0x30080,0,0xa5a50000};
     assert(film_camera_bool_reply(3,reply,&decoded)==FILM_OK&&!decoded);
     reply[2]=0xa5a50001;assert(film_camera_bool_reply(3,reply,&decoded)==FILM_OK&&decoded);

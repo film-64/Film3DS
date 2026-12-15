@@ -531,9 +531,8 @@ AeResult film_ae_run(char group,AeScreen screen,AeGuide guide,char result[80])
 {
     Probe state={.screen=screen,.guide=guide,.light=group=='L'},*p=&state;
     strcpy(result,"SD error / no run");
-    if(group=='I'&&!film_runtime_source_valid("film-native-pair/v2"))return AE_INCOMPLETE;
-    if(group=='P'&&(!guide||!film_runtime_source_valid("film-ae-final/v1")))return AE_INCOMPLETE;
-    if(!film_runtime_source_valid("film-ae-probe/v2")||!group||
+    if(group=='P'&&!guide)return AE_INCOMPLETE;
+    if(!group||
        (group!='*'&&group!='L'&&group!='P'&&group!='I'&&!strchr(film_ae_groups,group)))return AE_INCOMPLETE;
     if(mkdir("sdmc:/3ds/Film3DS/debug",0777)&&errno!=EEXIST)return false;
     if(mkdir(ROOT_AE,0777)&&errno!=EEXIST)return false;

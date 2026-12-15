@@ -2179,8 +2179,8 @@ int main(int argc, char **argv)
 #ifdef FILM_AE_PROBE
         if(app.ui.page==FILM_DARKROOM && (keys==KEY_Y || keys==(KEY_Y|KEY_SELECT)) &&
            app.room.row==DARKROOM_GRAIN_BACKEND && !app.probe_title && !app.save.thread) {
-            if(held&KEY_SELECT)full_replay("film-full-replay/v1",top,bottom);
-            else pica_probe("film-pica-suite/v1",top,bottom);
+            if(held&KEY_SELECT)full_replay(top,bottom);
+            else pica_probe(top,bottom);
             draw(top,bottom);continue;
         }
 #endif

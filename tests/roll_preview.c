@@ -258,7 +258,6 @@ static void preview(void)
     assert(truncate(original,original_info.st_size)==0);
     assert(film_roll_capture_save(&raw,original,directory,1,&save)==FILM_STATE&&!save.written);
     assert(film_roll_pair_publish(NULL,NULL,directory,1)==FILM_INVALID);
-    assert(!film_runtime_source_valid("film-roll-native-raw-pair/v1"));
     char refused[512];snprintf(refused,sizeof refused,"%s/ROLL0002.DNG",directory);
     assert(film_roll_capture_save(&native,refused,directory,2,&save)==FILM_UNSUPPORTED&&!save.written);
     assert(access(refused,F_OK)!=0);

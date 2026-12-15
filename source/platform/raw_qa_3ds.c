@@ -14,7 +14,7 @@ static void milestone(FILE *out,const char *stage)
 
 static bool recover_trace(FILE *out,const char *token)
 {
-    if(!film_runtime_source_valid("film-raw-capture-trace-recover/v1")||!film_raw_qa_token_valid(token))return false;
+    if(!film_raw_qa_token_valid(token))return false;
     char path[160],line[512];struct stat info;
     snprintf(path,sizeof path,"sdmc:/3ds/Film3DS/rawqa-%s/trace.txt",token);
     fprintf(out,"RECOVER token=%s\n",token);fflush(out);

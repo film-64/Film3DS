@@ -8,7 +8,7 @@
 static int replay(const FilmRawScene *scene, const FilmLut *lut)
 {
     PTable table = {0};
-    if (p_table("film-pica-suite/v1", STACK_SQRT, lut, &table) != FILM_OK) return 1;
+    if (p_table(STACK_SQRT, lut, &table) != FILM_OK) return 1;
     FilmRgb src[PN];
     uint8_t rgb[PN*3];
     int failed = 0;

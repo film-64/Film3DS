@@ -22,9 +22,8 @@ static bool p_progress(const char *name,unsigned done,unsigned total)
     }
     return true;
 }
-static void pica_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTarget *bottom)
+static void pica_probe(C3D_RenderTarget *top,C3D_RenderTarget *bottom)
 {
-    if(!source||strcmp(source,"film-pica-suite/v1")||!film_runtime_source_valid(source))return;
     app.probe_title="PICA LAB";
     memset(app.probe_rows,0,sizeof app.probe_rows);
     char *msg=app.probe_rows[0];
@@ -52,7 +51,7 @@ static void pica_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTarget
         if(!strcasecmp(app.look_catalog.looks[i].name,"01 Classic Chrome.cube")&&
            film_lut_catalog_load(&app.look_catalog.looks[i],&lut,app.log)==FILM_OK)break;
     snprintf(app.probe_rows[2],72,"RAW %s  DNG %s",film_status_name(s),film_status_name(saved));
-    s=p_device(source,dir,&scene,&lut,p_restore_units,p_progress);
+    s=p_device(dir,&scene,&lut,p_restore_units,p_progress);
     film_lut_free(&lut);
     film_raw_scene_free(&scene);
     lab_top=lab_bottom=NULL;

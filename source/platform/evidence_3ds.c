@@ -14,7 +14,7 @@
 
 bool film_app_evidence_serve(const char *run,const char *const paths[4])
 {
-    if(!film_runtime_source_valid("film-app-frozen-evidence/v1")||!run||!paths||ram_log.active)return false;
+    if(!run||!paths||ram_log.active)return false;
     ram_log.limit=4*1024*1024;ram_log.arena=malloc(ram_log.limit);
     if(!ram_log.arena)return false;
     ram_log.active=true;

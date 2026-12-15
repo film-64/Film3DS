@@ -7,8 +7,6 @@
 #if defined(FILM_AE_PROBE) || !defined(__3DS__)
 const char *const p_names[PCOUNT]={"copy","ev_plus","ev_minus","wb","ccm","fused","vram","bounce",
     "batch_full","batch_dirty","grain3","grain_split","raw_curve","post_curve","atlas17","atlas33","atlas_hdr","stack17","stack33","stack_sqrt"};
-static bool allowed(const char *s)
-{return s && !strcmp(s,"film-pica-suite/v1") && film_runtime_source_valid(s);}
 uint8_t p_byte(float v){return v<=0?0:v>=1?255:(uint8_t)(v*255+.5f);}
 static const int matrix[9]={412,-78,-78,-79,363,-29,-7,-104,367};
 static const float wb[3]={1.2f,.9f,1.1f};
@@ -33,9 +31,8 @@ static bool ccm(PPass *p)
     return emit(p,SUB,T0,PREV,CONST_RGB,0,1,0,0,0) &&
         emit(p,MUL,PREV,CONST_RGB,CONST_RGB,0,2,matrix[0]/512.f,matrix[4]/512.f,matrix[8]/512.f);
 }
-FilmStatus p_compile(const char *source,PMode m,PPlan *out)
+FilmStatus p_compile(PMode m,PPlan *out)
 {
-    if(!allowed(source))return FILM_STATE;
     if(!out || (unsigned)m>=PCOUNT)return FILM_INVALID;
     PPlan q={.mode=m,.passes=1};
     PPass *p=q.pass;
@@ -98,9 +95,8 @@ static FilmRgb look(FilmRgb a,const PTable *t)
     }
     return film_develop_grade_pixel(film_color_encode_linear(a,FILM_SRGB),&t->grade);
 }
-FilmStatus p_table(const char *source,PMode m,const FilmLut *lut,PTable *t)
+FilmStatus p_table(PMode m,const FilmLut *lut,PTable *t)
 {
-    if(!allowed(source))return FILM_STATE;
     if(!t || (unsigned)m>=PCOUNT)return FILM_INVALID;
     *t=(PTable){.recipe=film_default_recipe()};
     t->stack=m>=STACK17;t->shaped=m==STACK_SQRT;

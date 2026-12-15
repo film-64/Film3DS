@@ -3,7 +3,6 @@
 /* run05 receiver_decode_bool: validate the reply before narrowing to u8. */
 FilmStatus film_camera_bool_reply(unsigned command,const uint32_t reply[3],bool *value)
 {
-    if(!film_runtime_source_valid("film-camera-bool-reply/v1"))return FILM_STATE;
     if(!reply||!value)return FILM_INVALID;
     if(command!=3&&command!=8&&command!=0x1a&&command!=0x1c)return FILM_STATE;
     if((int32_t)reply[1]<0)return FILM_DEVICE;

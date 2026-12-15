@@ -1,7 +1,6 @@
 /* Reopen and verify the same original on every pass. No Roll writes. */
-static void full_replay(const char *source,C3D_RenderTarget *top,C3D_RenderTarget *bottom)
+static void full_replay(C3D_RenderTarget *top,C3D_RenderTarget *bottom)
 {
-    if(!source||strcmp(source,"film-full-replay/v1")||!film_runtime_source_valid(source))return;
     app.probe_title="DNG to JPEG";
     memset(app.probe_rows,0,sizeof app.probe_rows);
     char *msg=app.probe_rows[0];
@@ -55,7 +54,7 @@ static void full_replay(const char *source,C3D_RenderTarget *top,C3D_RenderTarge
         uint32_t raw=s==FILM_OK?film_roll_source_crc(&frame.source):0;
         uint32_t rgb=s==FILM_OK?film_roll_source_crc(&room.preview):0;
         ok=fprintf(log,"%s,%u,%u,%u,%u,%u,%lu,%lu,%lu,%lu,%u,%lld,%lld,%lld,%lld,%u,%u,%d\n",
-            source,id,i,i>=6,pair,gpu,(unsigned long)film_grain_seed(preset.recipe.grain_seed,raw,id),
+            "film-full-replay/v1",id,i,i>=6,pair,gpu,(unsigned long)film_grain_seed(preset.recipe.grain_seed,raw,id),
             (unsigned long)app.preview_lut.source_crc32,(unsigned long)raw,(unsigned long)rgb,t.tiles,
             (long long)shutter_elapsed_us(a,b),(long long)shutter_elapsed_us(b,c),
             (long long)shutter_elapsed_us(c,d),(long long)shutter_elapsed_us(a,d),
