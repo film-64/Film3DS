@@ -6,8 +6,8 @@
 enum { FILM_ROLL_COLUMNS=10, FILM_ROLL_ROWS=3, FILM_ROLL_GRID_X=10,
        FILM_ROLL_GRID_Y=87, FILM_ROLL_CELL=30, FILM_ROLL_SQUARE=24 };
 typedef struct {
-    unsigned first, pending_index, pending_id;
-    bool deleting;
+    unsigned first, pending_index, pending_id; /* Pending identity is for original deletion only. */
+    bool deleting; /* Roll deletion modal; the active tab determines the target. */
 } FilmRoll;
 typedef enum {ROLL_DELETE_WAIT,ROLL_DELETE_CONFIRM,ROLL_DELETE_CANCEL} FilmRollDeleteInput;
 enum {FILM_ROLL_MAX_PHOTOS=9999};

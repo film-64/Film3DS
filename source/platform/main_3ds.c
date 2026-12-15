@@ -79,7 +79,7 @@ typedef struct {
     char pending_export_name[JPEG_NAME_BYTES];
     FilmRollExport *exports;
     size_t export_count, export_selection, export_first;
-    size_t marked_export_count, export_delete_count;
+    size_t marked_export_count;
     unsigned darkroom_id;
     FilmDebugMode debug;
     FilmCamera camera;
@@ -647,8 +647,8 @@ static void jpeg_delete_input(u32 keys)
 {
     FilmRollDeleteInput input = roll_delete_buttons(keys);
     if (input == ROLL_DELETE_WAIT) return;
-    size_t requested = app.export_delete_count;
-    app.export_delete_count = 0;
+    size_t requested = app.marked_export_count ? app.marked_export_count : 1;
+    film_roll_cancel_delete(&app.roll);
     if (input != ROLL_DELETE_CONFIRM) return;
 
     size_t removed = film_roll_delete_exports(EXPORTS, app.exports, &app.export_count,
@@ -1600,11 +1600,11 @@ static void draw_header_tab(unsigned x, unsigned width, const char *label, bool 
 static void draw_roll(u32 bg,u32 fg,u32 gold,u32 dim)
 {
     char line[80];
-    if (app.export_delete_count) {
+    if (app.roll.deleting && app.roll_jpg) {
         C2D_DrawRectSolid(12,50,.4f,296,150,bg);
-        snprintf(line, sizeof line, "DELETE %zu JPG?", app.export_delete_count);
+        snprintf(line, sizeof line, "DELETE %zu JPG?", app.marked_export_count ? app.marked_export_count : 1);
         text_at(24,64,.65f,gold,line);
-        if (app.export_delete_count == 1 && !app.marked_export_count)
+        if (!app.marked_export_count)
             text_at(24,95,.62f,fg,app.exports[app.export_selection].name);
         text_at(24,124,.5f,fg,"RAW originals are kept");
         text_at(24,165,.58f,gold,"A: delete       X: cancel");
@@ -1999,7 +1999,7 @@ static u32 roll_controls(u32 keys, u32 held, u32 repeated)
     if (!(keys & KEY_Y)) return keys;
     if (app.roll_jpg) {
         if ((held & KEY_SELECT) || !app.export_count) return keys;
-        app.export_delete_count = app.marked_export_count ? app.marked_export_count : 1;
+        app.roll.deleting = true; /* Modal input freezes the JPEG marks and selection. */
     } else {
         FilmStatus status = app.save.thread ? FILM_STATE :
             film_roll_request_delete(&app.roll, &app.ui, app.photos, app.ui.photos);
@@ -2158,11 +2158,10 @@ int main(int argc, char **argv)
             draw(top,bottom);continue;
         }
         /* ROLL_MODAL_INPUT_BEGIN */
-        if (app.ui.page == FILM_ROLL && app.roll_jpg && app.export_delete_count) {
-            jpeg_delete_input(keys);draw(top,bottom);continue;
-        }
         if (app.ui.page==FILM_ROLL && app.roll.deleting) {
-            roll_delete_input(keys);draw(top,bottom);continue;
+            if (app.roll_jpg) jpeg_delete_input(keys);
+            else roll_delete_input(keys);
+            draw(top,bottom);continue;
         }
         if (keys == KEY_B && app.ui.page == FILM_ROLL && app.roll_jpg && app.export_count && !app.probe_title) {
             mark_jpeg();draw(top,bottom);continue;
