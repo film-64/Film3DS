@@ -15,6 +15,9 @@ bool film_hardware_qa_confirm(FilmHardwareQA *qa);
 void film_hardware_qa_close(FilmHardwareQA *qa);
 bool film_raw_capture_qa(const char *token,const char *recover,bool recover_only);
 void film_hardware_qa_camera(FILE *output, bool send_frames);
+void film_hardware_log_shutter_configuration(FILE *log);
+void film_hardware_qa_run(const char *token, bool frames, FilmCamera *, char rows[6][72],
+                          FILE *log, const char *const sensors[4], void (*show)(const FilmImage *, FilmYuv));
 bool film_app_evidence_serve(const char *run,const char *const paths[4]);
 
 /* Synchronous diagnostic probes; the UI owns rows and the preview callback.

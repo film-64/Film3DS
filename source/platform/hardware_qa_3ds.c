@@ -10,6 +10,7 @@
 #include <malloc.h>
 #include <poll.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 static int send_report(void *context, const char *data, size_t length)
@@ -364,4 +365,90 @@ void film_hardware_qa_camera(FILE *output, bool send_frames)
         film_camera_close(&camera);
     }
     linearFree(raw.pixels);
+}
+
+static void qa_rows(FILE *stream, const char *name, char rows[6][72])
+{
+    fprintf(stream, "SECTION %s\n", name);
+    for (unsigned i = 0; i < 6; ++i)
+        if (rows[i][0]) fprintf(stream, "%s\n", rows[i]);
+    fflush(stream);
+}
+
+void film_hardware_log_shutter_configuration(FILE *log)
+{
+    if (!log) return;
+    bool new_model = false;
+    Result model = APT_CheckNew3DS(&new_model);
+    int model_code = -1;
+    if (R_SUCCEEDED(cfguInit())) {
+        u8 code;
+        if (R_SUCCEEDED(CFGU_GetSystemModel(&code))) model_code = code;
+        cfguExit();
+    }
+    s64 info, mhz = -1, l2 = -1;
+    if (R_SUCCEEDED(model) && new_model && svcGetSystemInfo(&info, 0x20000, 0) == 1) {
+        if (svcGetSystemInfo(&info, 0x10001, 0) == 0) mhz = info;
+        if (svcGetSystemInfo(&info, 0x10001, 2) == 0) l2 = info;
+    }
+    fprintf(log, "SHUTTER_CONFIG model_code=%d new_model=%d kernel=%08" PRIx32
+        " cpu_mhz=%" PRId64 " l2=%" PRId64 " worker_core=0\n",
+        model_code, R_SUCCEEDED(model) ? (int)new_model : -1, osGetKernelVersion(), mhz, l2);
+}
+
+void film_hardware_qa_run(const char *token, bool frames, FilmCamera *camera, char rows[6][72],
+                          FILE *log, const char *const sensors[4], void (*show)(const FilmImage *, FilmYuv))
+{
+    FilmHardwareQA qa = {0};
+    if (!film_hardware_qa_open(&qa)) {
+        snprintf(rows[0], sizeof rows[0], "Host connection failed");
+        return;
+    }
+    FILE *stream = qa.output;
+    bool new_model = false;
+    Result model = APT_CheckNew3DS(&new_model);
+    s64 mhz = -1, l2 = -1, luma = -1, value = 0;
+    if (svcGetSystemInfo(&value, 0x20000, 0) == 1) {
+        if (svcGetSystemInfo(&value, 0x10000, 0) == 0) luma = value;
+        if (new_model && svcGetSystemInfo(&value, 0x10001, 0) == 0) mhz = value;
+        if (new_model && svcGetSystemInfo(&value, 0x10001, 2) == 0) l2 = value;
+    }
+    fprintf(stream, "F3QA1 %s\nSECTION system\n", token);
+    fprintf(stream, "SYSTEM new_model=%d kernel=%08" PRIx32 " app_mem=%" PRIu32
+            " app_free=%" PRIu32 " linear_free=%" PRIu32 " vram_free=%" PRIu32
+            " cpu_mhz=%" PRId64 " l2=%" PRId64 " luma=%" PRId64 " wifi=%u\n",
+            R_SUCCEEDED(model) ? (int)new_model : -1, osGetKernelVersion(),
+            osGetMemRegionSize(MEMREGION_APPLICATION), osGetMemRegionFree(MEMREGION_APPLICATION),
+            linearSpaceFree(), vramSpaceFree(), mhz, l2, luma, osGetWifiStrength());
+    fflush(stream);
+    film_camera_close(camera);
+    memset(rows, 0, 6 * sizeof rows[0]);
+    film_3ds_camera_probe(rows, log, sensors, show);
+    qa_rows(stream, "camera_timing", rows);
+    fputs("SECTION camera_color\n", stream);
+    fflush(stream);
+    film_hardware_qa_camera(stream, frames);
+    for (FilmSensor sensor = FILM_CAMERA_REAR1; sensor <= FILM_CAMERA_FRONT && !ferror(stream); ++sensor) {
+        static const char *const sections[] = {"native_rear1", "native_rear2", "native_front"};
+        film_camera_close(camera);
+        memset(rows, 0, 6 * sizeof rows[0]);
+        film_3ds_native_camera_probe(sensor, rows, log, sensors, show);
+        qa_rows(stream, sections[sensor - FILM_CAMERA_REAR1], rows);
+    }
+    if (!ferror(stream)) {
+        memset(rows, 0, 6 * sizeof rows[0]);
+        film_3ds_acceleration_probe(rows, log);
+        qa_rows(stream, "cpu_lut_and_gpu_tile", rows);
+        memset(rows, 0, 6 * sizeof rows[0]);
+        film_3ds_develop_quality_probe(rows, log);
+        qa_rows(stream, "gpu_full_resize", rows);
+        memset(rows, 0, 6 * sizeof rows[0]);
+        film_3ds_layer_quality_probe(rows, log);
+        qa_rows(stream, "gpu_three_layers", rows);
+    }
+    fputs("DONE\n", stream);
+    bool sent = film_hardware_qa_confirm(&qa);
+    film_hardware_qa_close(&qa);
+    memset(rows, 0, 6 * sizeof rows[0]);
+    snprintf(rows[0], sizeof rows[0], "%s", sent ? "Report sent to host" : "Report interrupted");
 }

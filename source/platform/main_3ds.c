@@ -1840,88 +1840,6 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
     C3D_FrameEnd(0);
 }
 
-static void qa_rows(FILE *stream, const char *name)
-{
-    fprintf(stream, "SECTION %s\n", name);
-    for (unsigned i = 0; i < 6; ++i)
-        if (app.probe_rows[i][0]) fprintf(stream, "%s\n", app.probe_rows[i]);
-    fflush(stream);
-}
-
-static void log_shutter_configuration(FILE *log)
-{
-    if (!log) return;
-    bool new_model = false;
-    Result model = APT_CheckNew3DS(&new_model);
-    int model_code = -1;
-    if (R_SUCCEEDED(cfguInit())) {
-        u8 code;
-        if (R_SUCCEEDED(CFGU_GetSystemModel(&code))) model_code = code;
-        cfguExit();
-    }
-    s64 info, mhz = -1, l2 = -1;
-    if (R_SUCCEEDED(model) && new_model && svcGetSystemInfo(&info, 0x20000, 0) == 1) {
-        if (svcGetSystemInfo(&info, 0x10001, 0) == 0) mhz = info;
-        if (svcGetSystemInfo(&info, 0x10001, 2) == 0) l2 = info;
-    }
-    fprintf(log, "SHUTTER_CONFIG model_code=%d new_model=%d kernel=%08" PRIx32
-        " cpu_mhz=%" PRId64 " l2=%" PRId64 " worker_core=0\n",
-        model_code, R_SUCCEEDED(model) ? (int)new_model : -1, osGetKernelVersion(), mhz, l2);
-}
-
-static void run_hardware_qa(const char *token, bool frames, C3D_RenderTarget *top, C3D_RenderTarget *bottom)
-{
-    FilmHardwareQA qa = {0};
-    app.probe_title = "Remote hardware QA";
-    snprintf(app.probe_rows[0], sizeof app.probe_rows[0], "Connecting to upload host...");
-    draw(top, bottom);
-    if (!film_hardware_qa_open(&qa)) {
-        snprintf(app.probe_rows[0], sizeof app.probe_rows[0], "Host connection failed");
-        return;
-    }
-    FILE *stream = qa.output;
-    bool new_model = false;
-    Result model = APT_CheckNew3DS(&new_model);
-    s64 mhz = -1, l2 = -1, luma = -1, value = 0;
-    if (svcGetSystemInfo(&value, 0x20000, 0) == 1) {
-        if (svcGetSystemInfo(&value, 0x10000, 0) == 0) luma = value;
-        if (new_model && svcGetSystemInfo(&value, 0x10001, 0) == 0) mhz = value;
-        if (new_model && svcGetSystemInfo(&value, 0x10001, 2) == 0) l2 = value;
-    }
-    fprintf(stream, "F3QA1 %s\nSECTION system\n", token);
-    fprintf(stream, "SYSTEM new_model=%d kernel=%08" PRIx32 " app_mem=%" PRIu32
-            " app_free=%" PRIu32 " linear_free=%" PRIu32 " vram_free=%" PRIu32
-            " cpu_mhz=%" PRId64 " l2=%" PRId64 " luma=%" PRId64 " wifi=%u\n",
-            R_SUCCEEDED(model) ? (int)new_model : -1, osGetKernelVersion(),
-            osGetMemRegionSize(MEMREGION_APPLICATION), osGetMemRegionFree(MEMREGION_APPLICATION),
-            linearSpaceFree(), vramSpaceFree(), mhz, l2, luma, osGetWifiStrength());
-    fflush(stream);
-    camera_probe();
-    qa_rows(stream, "camera_timing");
-    fputs("SECTION camera_color\n", stream);
-    fflush(stream);
-    film_hardware_qa_camera(stream, frames);
-    for (FilmSensor sensor = FILM_CAMERA_REAR1; sensor <= FILM_CAMERA_FRONT && !ferror(stream); ++sensor) {
-        static const char *const sections[] = {"native_rear1", "native_rear2", "native_front"};
-        native_camera_probe(sensor);
-        qa_rows(stream, sections[sensor - FILM_CAMERA_REAR1]);
-    }
-    if (!ferror(stream)) {
-        acceleration_probe();
-        qa_rows(stream, "cpu_lut_and_gpu_tile");
-        develop_quality_probe();
-        qa_rows(stream, "gpu_full_resize");
-        layer_quality_probe();
-        qa_rows(stream, "gpu_three_layers");
-    }
-    fputs("DONE\n", stream);
-    bool sent = film_hardware_qa_confirm(&qa);
-    film_hardware_qa_close(&qa);
-    app.probe_title = "Remote hardware QA";
-    memset(app.probe_rows, 0, sizeof app.probe_rows);
-    snprintf(app.probe_rows[0], sizeof app.probe_rows[0], "%s", sent ? "Report sent to host" : "Report interrupted");
-}
-
 #ifdef FILM_AE_PROBE
 #include "ae_probe.h"
 static C3D_RenderTarget *ae_bottom,*ae_top;
@@ -2185,9 +2103,14 @@ int main(int argc, char **argv)
     if (!qa_token) run_commands();
     show_camera_closed();
     update_status("L: camera  Y: settings  X: pages", FILM_OK, 0);
-    if (qa_token) run_hardware_qa(qa_token, qa_frames, top, bottom);
+    if (qa_token) {
+        app.probe_title = "Remote hardware QA";
+        snprintf(app.probe_rows[0], sizeof app.probe_rows[0], "Connecting to upload host...");
+        draw(top, bottom);
+        film_hardware_qa_run(qa_token, qa_frames, &app.camera, app.probe_rows, app.log, sensors, show_image);
+    }
 
-    log_shutter_configuration(app.log);
+    film_hardware_log_shutter_configuration(app.log);
     while (aptMainLoop()) {
         FilmPage previous_page = app.ui.page;
         unsigned previous_photo = app.ui.selection;
