@@ -45,7 +45,7 @@ static void pica_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTarget
     FilmLut lut={0};
     FilmStatus s=film_roll_open_original(ROLLS, PREVIEWS, app.darkroom_id,&frame,&(FilmRollPair){0});
     snprintf(path,sizeof path,"%s/input.dng",dir);
-    FilmStatus saved=s==FILM_OK?film_dng_write("film-dng-write/v1",path,&frame):s;
+    FilmStatus saved=s==FILM_OK?film_dng_write(path,&frame):s;
     if(s==FILM_OK)s=film_raw_frame_scene(&frame,NULL,&scene);
     film_frame_free(&frame);
     for(unsigned i=0;i<app.look_catalog.count;i++)

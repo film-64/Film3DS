@@ -95,7 +95,7 @@ FilmStatus film_render_lab(const char *source,FilmRenderLab *lab,const FilmFrame
     char path[512];
     snprintf(path,sizeof path,"%s/input.dng",lab->dir);
     uint32_t crc=film_roll_source_crc(&frame->source);
-    FilmStatus ds=film_dng_write("film-dng-write/v1",path,frame);
+    FilmStatus ds=film_dng_write(path,frame);
     FilmFrame verify={0};
     if(ds==FILM_OK)ds=film_frame_read(path,&verify);
     if(ds==FILM_OK && film_roll_source_crc(&verify.source)!=crc)ds=FILM_CORRUPT;
