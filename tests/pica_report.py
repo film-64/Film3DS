@@ -19,7 +19,7 @@ class TestPica(TestCase):
         lab=(platform/'pica_lab_3ds.c').read_text()
         for unit in (1,2):
             self.assertIn(f'C3D_TexBind({unit},&app.texture)',entry)
-        self.assertLess(lab.index('p_restore_units();'),lab.index('C3D_TexDelete'))
+        self.assertLess(lab.index('restore_units();'),lab.index('C3D_TexDelete'))
         self.assertNotRegex(lab,r'C3D_TexBind[^;]*NULL')
         self.assertLess(entry.index('strcmp(source,'),entry.index('mkdir('))
 

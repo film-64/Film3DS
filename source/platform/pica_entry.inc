@@ -1,13 +1,13 @@
 #include "pica_suite.h"
 /* Citro3D checks type on units 1 and 2 before storing the pointer.
  * The preview texture outlives the entire lab and remains valid until Fini. */
-void p_restore_units(void)
+static void p_restore_units(void)
 {
     C3D_TexBind(0,NULL);
     C3D_TexBind(1,&app.texture);
     C3D_TexBind(2,&app.texture);
 }
-bool p_progress(const char *name,unsigned done,unsigned total)
+static bool p_progress(const char *name,unsigned done,unsigned total)
 {
     if(!aptMainLoop())return false;
     hidScanInput();
@@ -52,7 +52,7 @@ static void pica_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTarget
         if(!strcasecmp(app.look_catalog.looks[i].name,"01 Classic Chrome.cube")&&
            film_lut_catalog_load(&app.look_catalog.looks[i],&lut,app.log)==FILM_OK)break;
     snprintf(app.probe_rows[2],72,"RAW %s  DNG %s",film_status_name(s),film_status_name(saved));
-    s=p_device(source,dir,&scene,&lut);
+    s=p_device(source,dir,&scene,&lut,p_restore_units,p_progress);
     film_lut_free(&lut);
     film_raw_scene_free(&scene);
     lab_top=lab_bottom=NULL;

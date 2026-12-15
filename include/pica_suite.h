@@ -31,7 +31,6 @@ void p_input(const FilmRawScene *,unsigned,unsigned,FilmRgb *);
 float p_luma(FilmRgb);
 unsigned p_noise(unsigned,unsigned);
 uint8_t p_byte(float);
-void p_restore_units(void);
-bool p_progress(const char *,unsigned,unsigned);
-FilmStatus p_device(const char *,const char *,const FilmRawScene *,const FilmLut *);
+FilmStatus p_device(const char *,const char *,const FilmRawScene *,const FilmLut *,
+                    void (*restore_units)(void),bool (*progress)(const char *,unsigned,unsigned));
 #endif

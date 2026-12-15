@@ -26,11 +26,11 @@ typedef struct {
 } Lab;
 static uint64_t tick(void){return svcGetSystemTick();}
 static uint64_t us(uint64_t t){return t/SYSCLOCK_ARM11*1000000+t%SYSCLOCK_ARM11*1000000/SYSCLOCK_ARM11;}
-static void release(Lab *l)
+static void release(Lab *l,void (*restore_units)(void))
 {
     C2D_Prepare();
     C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO);
-    p_restore_units();
+    restore_units();
     if(l->scratch)C3D_RenderTargetDelete(l->scratch);
     if(l->dest)C3D_RenderTargetDelete(l->dest);
     for(unsigned i=0;i<5;i++)if(l->allocated&(1u<<i))C3D_TexDelete(l->tex+i);
@@ -233,9 +233,11 @@ static FilmStatus tile(Lab *l,const PPlan *plan,const PTable *table,const FilmRg
 }
 /* The sample stream is tile-major, then exact/table/device RGB24. */
 typedef struct {FilmRgb src[PN];uint8_t rgb[3][3*PN];} Work;
-FilmStatus p_device(const char *source,const char *dir,const FilmRawScene *scene,const FilmLut *lut)
+FilmStatus p_device(const char *source,const char *dir,const FilmRawScene *scene,const FilmLut *lut,
+                    void (*restore_units)(void),bool (*progress)(const char *,unsigned,unsigned))
 {
     if(!source||strcmp(source,"film-pica-suite/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!restore_units||!progress)return FILM_INVALID;
     char path[192];
     snprintf(path,sizeof path,"%s/pica.csv",dir);
     FILE *f=fopen(path,"w");
@@ -270,7 +272,7 @@ FilmStatus p_device(const char *source,const char *dir,const FilmRawScene *scene
         uint64_t upload=us(tick()-start);
         for(unsigned q=0;q<3&&!stop;q++)for(unsigned rep=0;rep<3&&!stop;rep++){
             const char *kind=((const char*[]){"stress","preview","full"})[q];
-            if(!p_progress(p_names[m],done,PCOUNT*9)){stop=true;break;}
+            if(!progress(p_names[m],done,PCOUNT*9)){stop=true;break;}
             FilmStatus s=base;
             if(!w)s=FILM_NOMEM;
             if((q==1&&!preview)||(q==2&&!full))s=FILM_INVALID;
@@ -286,7 +288,7 @@ FilmStatus p_device(const char *source,const char *dir,const FilmRawScene *scene
             }
             FilmStatus device=available?FILM_OK:FILM_DEVICE;
             for(unsigned i=0;i<count&&s==FILM_OK;i++){
-                if(!p_progress(NULL,0,0)){stop=true;s=FILM_STATE;break;}
+                if(!progress(NULL,0,0)){stop=true;s=FILM_STATE;break;}
                 p_input(q==2?scene:q?&small:NULL,i%4,i/4,w->src);
                 for(unsigned j=0;j<3;j++){
                     unsigned k=(j+rep)%3;
@@ -330,7 +332,7 @@ FilmStatus p_device(const char *source,const char *dir,const FilmRawScene *scene
         }
         free(table.cube);
     }
-    release(&lab);free(w);film_raw_scene_free(&small);
+    release(&lab,restore_units);free(w);film_raw_scene_free(&small);
     if(fclose(f))io=false;
     return !io?FILM_IO:stop?FILM_STATE:failed?FILM_DEVICE:FILM_OK;
 }
