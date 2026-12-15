@@ -46,6 +46,8 @@ enum { HEADER_X = 10, HEADER_Y = 5, HEADER_HEIGHT = 25,
 typedef struct {
     Thread thread;
     Handle completion;
+    FilmCamera *camera;
+    FILE *log;
     FilmFrame frame;
     const char *capture_mode;
     unsigned id;
@@ -986,16 +988,16 @@ static int64_t shutter_elapsed_us(uint64_t start, uint64_t end)
 static void save_capture(void *argument)
 {
     CaptureSave *save = argument;
-    atomic_store(&app.camera.capture_phase,FILM_CAPTURE_VERIFY);
-    if(app.log&&atomic_load(&app.camera.debug_mode)){fprintf(app.log,"RAW acquisition begin mode=%u expected_step=%d\n",app.camera.exposure_mode,save->expected_step);fflush(app.log);}
-    if (app.camera.exposure_mode == FILM_EXPOSURE_MANUAL && app.camera.exposure.step != save->expected_step)
+    atomic_store(&save->camera->capture_phase,FILM_CAPTURE_VERIFY);
+    if(save->log&&atomic_load(&save->camera->debug_mode)){fprintf(save->log,"RAW acquisition begin mode=%u expected_step=%d\n",save->camera->exposure_mode,save->expected_step);fflush(save->log);}
+    if (save->camera->exposure_mode == FILM_EXPOSURE_MANUAL && save->camera->exposure.step != save->expected_step)
         save->acquisition.capture_status = FILM_STATE;
-    else save->acquisition = film_camera_capture_raw(&app.camera, &save->frame, app.log);
+    else save->acquisition = film_camera_capture_raw(save->camera, &save->frame, save->log);
     if (!save->acquisition.raw_valid) {
-        atomic_store(&app.camera.shutter_phase, FILM_SHUTTER_DONE);
+        atomic_store(&save->camera->shutter_phase, FILM_SHUTTER_DONE);
         return;
     }
-    atomic_store(&app.camera.shutter_phase, FILM_SHUTTER_SAVING);
+    atomic_store(&save->camera->shutter_phase, FILM_SHUTTER_SAVING);
     char path[64];
     snprintf(path, sizeof path, ROLLS "ROLL%04u.DNG", save->id);
     FilmStatus saved = film_roll_capture_save_timed("film-roll-capture-save/v1", &save->frame,
@@ -1006,7 +1008,7 @@ static void save_capture(void *argument)
             save->matrix.source_crc = film_roll_frame_crc(&save->frame);
             save->reference_status = film_exposure_matrix_write("film-exposure-matrix-write/v1",
                 PREVIEWS, &save->matrix);
-            film_log(app.log, "Shot reference", save->reference_status, save->id);
+            film_log(save->log, "Shot reference", save->reference_status, save->id);
         } else if (save->shutter_intent == FILM_SHUTTER_GRAY_PAIR) {
             save->gray_pair.id = save->id;
             save->gray_pair.raw_source_crc = film_roll_frame_crc(&save->frame);
@@ -1014,10 +1016,10 @@ static void save_capture(void *argument)
             if (save->reference_status == FILM_OK)
                 save->reference_status = film_gray_pair_verify("film-gray-pair-verify/v1", PREVIEWS,
                     save->id, save->gray_pair.raw_source_crc);
-            film_log(app.log, "Gray preview YUV / DNG paired evidence", save->reference_status, save->id);
+            film_log(save->log, "Gray preview YUV / DNG paired evidence", save->reference_status, save->id);
         }
     }
-    atomic_store(&app.camera.shutter_phase, FILM_SHUTTER_DONE);
+    atomic_store(&save->camera->shutter_phase, FILM_SHUTTER_DONE);
 }
 
 static bool finish_capture(bool wait)
@@ -1169,6 +1171,8 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
     atomic_store(&app.camera.shutter_phase, FILM_SHUTTER_ACQUIRING);
     snprintf(app.status,sizeof app.status,"Capturing RAW #%04u",save->id);
     s32 priority=0x30;svcGetThreadPriority(&priority,CUR_THREAD_HANDLE);
+    save->camera = &app.camera;
+    save->log = app.log;
     save->thread=threadCreate(save_capture,save,16*1024,priority<0x3f?priority+1:priority,0,false);
     if(save->thread){save->completion=threadGetHandle(save->thread);return true;}
     atomic_store(&app.camera.shutter_phase, FILM_SHUTTER_IDLE);

@@ -349,6 +349,9 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("film_camera_capture_diagnostic",shutter)
         worker=text.split("static void save_capture",1)[1].split("static bool finish_capture",1)[0]
         self.assertIn("film_camera_capture_raw",worker)
+        self.assertNotIn("app.",worker)
+        self.assertLess(shutter.index("save->camera = &app.camera;"),shutter.index("threadCreate("))
+        self.assertLess(shutter.index("save->log = app.log;"),shutter.index("threadCreate("))
         self.assertNotIn("native_capture",worker)
         self.assertNotIn("F3S",worker)
         self.assertIn('ROLL%04u.DNG',worker)
