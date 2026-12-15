@@ -52,7 +52,7 @@ typedef struct {
     unsigned first_row;
     FilmImage preview, composition_view;
     FilmDevelopCanvas canvas;
-    FilmRecipe recipe;
+    FilmRecipe recipe; /* Recipe of the last successful preview, valid with composition_view. */
     bool wb_editor;
     FilmWhiteBalance pending_wb;
     const char *failure_phase;
@@ -71,6 +71,7 @@ void film_darkroom_move(FilmDarkroom *room, int direction);
 bool film_darkroom_adjust_preset(FilmDarkroomPreset *, FilmDarkroomRow, int direction);
 bool film_darkroom_adjust(FilmRecipe *recipe, FilmDarkroomRow row, int direction);
 bool film_darkroom_geometry_row(FilmDarkroomRow row);
+/* Invalidate only the output crop when its geometry differs from the rendered recipe. */
 void film_darkroom_update_geometry(FilmDarkroom *room, const FilmRecipe *recipe);
 FilmStatus film_darkroom_pan(FilmRecipe *recipe, unsigned w, unsigned h, int dx, int dy, bool circle);
 /* A preview owns output pixels plus a full-frame composition view. It never

@@ -130,13 +130,11 @@ void film_darkroom_update_geometry(FilmDarkroom *room, const FilmRecipe *r)
 {
     /* Geometry edits move the frame on the full original view. They never
      * render or allow an outdated final crop to be saved. A or SELECT rebuilds it. */
-    if(room->recipe.aspect!=r->aspect || room->recipe.scale!=r->scale || room->recipe.filter!=r->filter ||
-       room->recipe.crop_percent!=r->crop_percent || room->recipe.crop_x!=r->crop_x ||
-       room->recipe.crop_y!=r->crop_y || room->recipe.crop_positioned!=r->crop_positioned)
+    if(room->preview.pixels &&
+       (room->recipe.aspect!=r->aspect || room->recipe.scale!=r->scale || room->recipe.filter!=r->filter ||
+        room->recipe.crop_percent!=r->crop_percent || room->recipe.crop_x!=r->crop_x ||
+        room->recipe.crop_y!=r->crop_y || room->recipe.crop_positioned!=r->crop_positioned))
         film_image_free(&room->preview);
-    room->recipe.aspect=r->aspect; room->recipe.scale=r->scale; room->recipe.filter=r->filter;
-    room->recipe.crop_percent=r->crop_percent; room->recipe.crop_x=r->crop_x; room->recipe.crop_y=r->crop_y;
-    room->recipe.crop_positioned=r->crop_positioned;
 }
 
 FilmStatus film_darkroom_pan(FilmRecipe *r, unsigned w, unsigned h, int dx, int dy, bool circle)
