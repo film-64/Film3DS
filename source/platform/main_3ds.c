@@ -35,7 +35,6 @@
 #define LUTS ROOT "luts/"
 #define RAWS ROOT "raw/"
 #define PACKED_LUTS "romfs:/luts/"
-#define VIRTUAL_PHOTOS 3u
 #define MAX_PHOTOS FILM_ROLL_MAX_PHOTOS
 
 enum { PREVIEW_TEX_SIDE = 256, PREVIEW_TEX_ROWS = 192 };
@@ -43,8 +42,6 @@ enum { ROLL_TEX_SIDE = 64, ROLL_TEX_ROWS = 48, ROLL_VISIBLE_TEXTURES = FILM_ROLL
 enum { PRESET_COUNT = 3, JPEG_NAME_BYTES = FILM_ROLL_EXPORT_NAME_BYTES };
 enum { HEADER_X = 10, HEADER_Y = 5, HEADER_HEIGHT = 25,
        PRESET_TAB_WIDTH = 40, ROLL_TAB_WIDTH = 61, ROLL_ID_X = 252 };
-
-typedef FilmLook Look;
 
 typedef struct {
     Thread thread;
@@ -79,7 +76,6 @@ typedef struct {
     FilmDarkroomPreset settings, presets[PRESET_COUNT], batch_preset;
     FilmSceneCurve curves[PRESET_COUNT];
     FilmStatus preset_status[PRESET_COUNT];
-    FilmRecipe saved_recipe;
     unsigned darkroom_preset, roll_preset;
     bool preset_confirm, batch_develop;
     bool roll_jpg;
@@ -103,12 +99,11 @@ typedef struct {
     uint16_t photos[MAX_PHOTOS];
     unsigned count, next_number;
     CaptureSave save;
-    Look *luts;
+    FilmLook *luts;
     unsigned lut_count;
     FilmLut preview_lut; /* reusable parsed LUT; no reload for every WB/Color edit */
     char preview_lut_key[64];
     char status[96];
-    char y2r_status[64];
     const char *probe_title;
     char probe_rows[6][72];
     bool preview_failed;
@@ -143,7 +138,7 @@ static const char *const sensors[] = {"SIM", "REAR1", "REAR2", "FRONT"};
 static const char *const grain_names[] = {"Fine", "Medium", "Coarse"};
 static const char *const grain_stock_names[] = {"PAN F+ 50", "Pan 400", "Delta 3200"};
 static const char *const grain_paths[] = {"romfs:/grain/fine.f3g", "romfs:/grain/medium.f3g", "romfs:/grain/coarse.f3g"};
-static const Look legacy_look = {.directory=ROOT,.name="look.cube",.key="look.cube"};
+static const FilmLook legacy_look = {.directory=ROOT,.name="look.cube",.key="look.cube"};
 static void update_status(const char *operation, FilmStatus status, uint32_t result);
 
 static void reset_exposure_tracking(void)
@@ -205,7 +200,7 @@ static const char *const dr_names[]={"DR100","DR200","DR400","AUTO"};
 static void set_view_exposure(int button)
 {
     FilmCamera *c=&app.camera;
-    if(!native_controls_ready()||!film_runtime_source_valid("film-camera-dr/v1"))return;
+    if(!native_controls_ready())return;
     bool unlock=button<0&&c->ae_locked;
     if(!unlock&&(!app.last_native_frame_ms||!c->preview_ready||!app.stability.preview_valid||
         osGetTime()-app.last_native_frame_ms>2500)){
@@ -359,7 +354,7 @@ static unsigned find_look(const char *id)
     return 0;
 }
 
-static FilmStatus load_look_lut(const Look *look, FilmLut *lut)
+static FilmStatus load_look_lut(const FilmLook *look, FilmLut *lut)
 {
     char path[768];
     snprintf(path, sizeof path, "%s%s", look->directory, look->name);
@@ -603,7 +598,6 @@ static void discard_decoded_scene(void)
 static void roll_show_selection(void)
 {
     if (app.ui.page == FILM_ROLL && app.roll_jpg) return;
-    if(!film_runtime_source_valid("film-roll-preview/v1")){update_status("Roll preview",FILM_STATE,0);return;}
     film_roll_sync(&app.roll,&app.ui);
     if(!app.count){app.image_width=app.image_height=app.roll_preview_id=0;app.roll_preview_format=0;app.roll_file_name[0]=0;return;}
     unsigned id=app.photos[app.ui.selection];
@@ -1001,12 +995,11 @@ static void sync_darkroom(void)
     app.darkroom_id = id;
     app.darkroom_ready = status == FILM_OK;
     if (app.darkroom_preset) app.settings = app.presets[0];
-    app.settings.recipe = app.saved_recipe = frame.recipe;
+    app.settings.recipe = frame.recipe;
     app.shot_matrix=film_exposure_matrix_default();
     app.settings.shot_curve_mode=0;
     if (status == FILM_OK && app.roll_preview_format == FILM_RAW10_RGGB) {
         apply_raw_curve_preset(0);
-        app.saved_recipe = app.settings.recipe;
     }
     app.presets[0] = app.settings;
     if (app.darkroom_preset) app.settings = app.presets[app.darkroom_preset];
@@ -1026,11 +1019,11 @@ static unsigned raw_scene_key(const FilmDarkroomPreset *preset)
 static void change_darkroom_look(int direction)
 {
     unsigned index = (app.ui.look + app.ui.looks + direction) % app.ui.looks;
-    const Look *look = index ? &app.luts[index - 1] : NULL;
+    const FilmLook *look = index ? &app.luts[index - 1] : NULL;
     const char *id = look ? look->key : "";
     if (!strcmp(id, app.settings.recipe.lut_id)) return;
     FilmProfile preset = film_default_recipe().profile;
-    film_ui_select_look(&app.settings.recipe, &app.saved_recipe, id, &preset);
+    film_ui_select_look(&app.settings.recipe, NULL, id, &preset);
     app.ui.look = index;
 
 }
@@ -1669,7 +1662,7 @@ static void white_balance_input(u32 keys, u32 repeated)
     } else if (keys&KEY_A) {
         app.settings.recipe.white_balance=app.room.pending_wb;
         app.room.wb_editor=false;
-        if (app.darkroom_ready && film_runtime_source_valid("film-darkroom-wb-preview/v1"))
+        if (app.darkroom_ready)
             preview_darkroom(false);
     }
 }
@@ -1697,7 +1690,6 @@ static FilmStatus save_versioned_jpeg(FilmDarkroom *room, unsigned id)
 
 static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned *calibration)
 {
-    if (!film_runtime_source_valid("film-roll-preset-develop/v1")) return FILM_STATE;
     FilmDarkroom output = {0};
     FilmPixelFormat format = scene->pixels ? FILM_RAW10_RGGB : FILM_YUYV;
     FilmStatus status = render_darkroom(&output, id, format, scene, calibration, app.batch_preset, true,NULL);
@@ -1757,10 +1749,7 @@ static void y2r_check(void)
             film_log(app.log, operation, status, rc);
             film_image_free(&gpu);
         }
-        snprintf(app.y2r_status, sizeof app.y2r_status, "Y2R  2:%s  4:%s  8:%s",
-                 outcomes[0], outcomes[1], outcomes[2]);
     } else {
-        snprintf(app.y2r_status, sizeof app.y2r_status, "Y2R setup: %s", film_status_name(status));
         film_log(app.log, "Y2R setup", status, 0);
     }
     film_frame_free(&frame);

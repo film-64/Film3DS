@@ -193,7 +193,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("if (keys&KEY_X)", edit)
         self.assertNotIn("preview_darkroom(", edit)
         self.assertEqual(wb.count("preview_darkroom("), 1)
-        self.assertIn('film_runtime_source_valid("film-darkroom-wb-preview/v1")', accept)
+        self.assertIn("if (app.darkroom_ready)", accept)
         self.assertLess(accept.index("app.settings.recipe.white_balance=app.room.pending_wb"),
                         accept.index("preview_darkroom(false)"))
         dispatch=text.split("/* DARKROOM_PREVIEW_INPUT_BEGIN */",1)[1]
@@ -589,7 +589,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn('Shot (approx)',main)
         self.assertIn('Neutral',main)
         self.assertIn('app.settings.shot_curve_mode = 2',main)
-        self.assertIn('app.settings.recipe = app.saved_recipe = frame.recipe;',main)
+        self.assertIn('app.settings.recipe = frame.recipe;',main)
         self.assertIn('exp2f(recipe->input_tone.value[FILM_TONE_EV])',raw)
         self.assertIn('scene_gain(y,o)',raw)
         self.assertIn('FILM_RAW10_RGGB',dng)
