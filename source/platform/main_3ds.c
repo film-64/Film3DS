@@ -1162,7 +1162,6 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
 static void draw(C3D_RenderTarget *top,C3D_RenderTarget *bottom);
 static void serve_selected_evidence(C3D_RenderTarget *top,C3D_RenderTarget *bottom)
 {
-    if(!film_runtime_source_valid("film-app-frozen-evidence/v1"))return;
     finish_capture(true);
     if(!app.ui.photos){update_status("No saved photo",FILM_STATE,0);return;}
     film_camera_close(&app.camera);reset_preview_tracking();

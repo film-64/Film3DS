@@ -84,7 +84,6 @@ FilmStatus film_roll_jpeg_preview(const char *source,const char *directory,unsig
 
 static FilmStatus open_roll_export(const char *path, FilmImage *out, bool thumbnail)
 {
-    if (!film_runtime_source_valid("film-roll-export-preview/v1")) return FILM_STATE;
     if (!path || !out || out->pixels) return FILM_INVALID;
     struct stat info;
     if (stat(path, &info) != 0) return FILM_IO;

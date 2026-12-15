@@ -1,6 +1,5 @@
 #include "storage_internal.h"
 #include "darkroom.h"
-#include "film_runtime_contract.h"
 #include <errno.h>
 
 #include <float.h>
@@ -451,7 +450,6 @@ FilmStatus film_darkroom_preset_write(const char *path, const FilmDarkroomPreset
     FilmPresetWriteDetail local;
     FilmPresetWriteDetail *detail = details ? details : &local;
     *detail = (FilmPresetWriteDetail){.preset_write_stage="parameters"};
-    if (!film_runtime_source_valid("film-darkroom-preset/v1")) return FILM_STATE;
     if (!preset) return FILM_INVALID;
     char alternate[512];
     if (preset_slot_paths(path, alternate) != FILM_OK) return FILM_INVALID;
@@ -511,7 +509,6 @@ FilmStatus film_darkroom_preset_write(const char *path, const FilmDarkroomPreset
 
 FilmStatus film_darkroom_preset_read(const char *path, FilmDarkroomPreset *out)
 {
-    if (!film_runtime_source_valid("film-darkroom-preset/v1")) return FILM_STATE;
     char alternate[512];
     if (!out || preset_slot_paths(path, alternate) != FILM_OK) return FILM_INVALID;
     PresetSlot slots[2] = {0};
