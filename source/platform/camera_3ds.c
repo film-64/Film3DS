@@ -90,7 +90,6 @@ void film_camera_abandon(FilmCamera *cam)
 
 FilmStatus film_camera_open(FilmCamera *cam, FilmPixelFormat format, FilmSensor sensor)
 {
-    if (!film_runtime_source_valid("film-camera-native-preview/v1")) return FILM_STATE;
     if (!cam || (format != FILM_YUYV && format != FILM_RGB565_LE) ||
         sensor < FILM_CAMERA_REAR1 || sensor > FILM_CAMERA_FRONT) return FILM_INVALID;
     if (cam->initialized) return cam->format == format && cam->sensor == sensor ? FILM_OK : FILM_STATE;
@@ -174,7 +173,7 @@ FilmStatus film_camera_set_control(FilmCamera *cam, FilmCameraControl control, i
         if (cam->exposure_mode != FILM_EXPOSURE_MANUAL || !cam->exposure_requested ||
             cam->streaming || cam->preview_event || !cam->dma_safe) return FILM_STATE;
         film_camera_raw_invalidate(cam);
-        return film_hardware_step(&cam->exposure, value, "film-camera-exposure/v1");
+        return film_hardware_step(&cam->exposure, value);
     case FILM_CAM_WB:
         if (value < WHITE_BALANCE_AUTO || value > WHITE_BALANCE_7000K) return FILM_INVALID;
         film_camera_raw_invalidate(cam);
@@ -385,7 +384,6 @@ static void copy_capture(FilmCamera *cam, FilmFrame *frame, FilmImage source, co
 static FilmStatus capture(FilmCamera *cam, FilmFrame *frame, uint8_t *linear,
                           bool keep_stream, FilmCaptureTiming *timing)
 {
-    if (!film_runtime_source_valid("film-camera-native-capture/v1")) return FILM_STATE;
     if (!cam->initialized || cam->preview_dma[0]) return FILM_STATE;
     u64 start = timing ? svcGetSystemTick() : 0;
     cam->last_result = 0;
@@ -455,9 +453,8 @@ FilmStatus film_camera_receive(FilmCamera *cam, FilmImage *linear, bool keep_str
     return capture(cam, NULL, linear->pixels, keep_stream, timing);
 }
 
-FilmStatus film_camera_capture_diagnostic(const char *source,FilmCamera *cam,FilmFrame *frame)
+FilmStatus film_camera_capture_diagnostic(FilmCamera *cam,FilmFrame *frame)
 {
-    if(!source||strcmp(source,"film-camera-native-capture/v1")||!film_runtime_source_valid(source))return FILM_STATE;
     return film_camera_measure(cam, frame, false, NULL);
 }
 

@@ -66,11 +66,9 @@ static FilmStatus refresh(FilmHardwareExposure *h, bool restoring)
     return FILM_STATE;
 }
 
-FilmStatus film_hardware_begin(FilmHardwareExposure *h, FilmHardwareIo io, const char *source)
+FilmStatus film_hardware_begin(FilmHardwareExposure *h, FilmHardwareIo io)
 {
-    if (!h || !io.read || !io.write || !io.delay || !source ||
-        (strcmp(source, "film-camera-preview/v1") && strcmp(source, "film-camera-manual-setup/v1")) ||
-        !film_runtime_source_valid(source)) return FILM_INVALID;
+    if (!h || !io.read || !io.write || !io.delay) return FILM_INVALID;
     if (h->active || h->saved_valid) return FILM_STATE;
     *h = (FilmHardwareExposure){.io = io};
     FilmStatus s;
@@ -162,9 +160,9 @@ FilmStatus film_hardware_frame(FilmHardwareExposure *h)
     return FILM_OK;
 }
 
-FilmStatus film_hardware_step(FilmHardwareExposure *h, int step, const char *source)
+FilmStatus film_hardware_step(FilmHardwareExposure *h, int step)
 {
-    if (!h || !film_runtime_source_is(source, "film-camera-exposure/v1") || step < FILM_HW_MIN || step > FILM_HW_MAX) return FILM_INVALID;
+    if (!h || step < FILM_HW_MIN || step > FILM_HW_MAX) return FILM_INVALID;
     if (!h->ready || h->failed) return FILM_STATE;
     FilmStatus s = film_hardware_verify(h);
     if (s != FILM_OK || step == h->step) return s;

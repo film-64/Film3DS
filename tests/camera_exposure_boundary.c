@@ -511,7 +511,7 @@ static void manual(void)
         assert(film_camera_progress_manual_exposure(&cam) == FILM_OK);
     }
     assert(film_camera_verify_manual_capture(&cam) == FILM_OK);
-    assert(film_hardware_step(&cam.exposure, 3, "film-camera-exposure/v1") == FILM_OK);
+    assert(film_hardware_step(&cam.exposure, 3) == FILM_OK);
     assert(!cam.exposure.ready && film_camera_verify_manual_capture(&cam) == FILM_STATE);
     for (unsigned i = 0; i < FILM_HW_GAIN_SETTLE; ++i)
         assert(film_camera_progress_manual_exposure(&cam) == FILM_OK);
@@ -538,7 +538,6 @@ static void manual(void)
 }
 static void rapid_switches(void)
 {
-    const char *source = "film-camera-shutter-raw/v1";
     FilmCamera cam = reset();
     FilmAeRegion full = film_ae_region_default();
     FilmAeRegion center = film_ae_metering_region(FILM_AE_CENTER);
@@ -546,15 +545,15 @@ static void rapid_switches(void)
     assert(trace);
 
     assert(film_camera_select_exposure_mode(&cam, FILM_EXPOSURE_NATIVE_AE, 5, center, trace) == FILM_OK);
-    assert(film_camera_raw_shutter_readiness(source, &cam) == FILM_SHUTTER_PREPARING);
+    assert(film_camera_raw_shutter_readiness(&cam) == FILM_SHUTTER_PREPARING);
     assert(film_camera_set_zoom(&cam, 2) == FILM_OK);
     dma_pending = cam.streaming = true;
     cam.preview_event = 9;
     cam.dma_safe = false;
     assert(film_camera_select_exposure_mode(&cam, FILM_EXPOSURE_MANUAL, 5, center, trace) == FILM_OK);
     assert(cam.zoom == 2 && zoom_writes == 3 && stops == 1 && seed_frames == FILM_HW_SEED_FRAMES);
-    assert(film_camera_raw_shutter_readiness(source, &cam) == FILM_SHUTTER_SETTLING);
-    assert(film_camera_raw_shutter_check(source, &cam) == FILM_STATE);
+    assert(film_camera_raw_shutter_readiness(&cam) == FILM_SHUTTER_SETTLING);
+    assert(film_camera_raw_shutter_check(&cam) == FILM_STATE);
     assert(film_camera_preview_access(&cam) == FILM_OK);
 
     /* Switch back before the manual owner has settled, then immediately
@@ -571,37 +570,32 @@ static void rapid_switches(void)
     assert(film_camera_configure_native_ae(&cam, -5, full) == FILM_OK);
     assert(cam.raw_epoch != previous_epoch && registers[0xa24f] == 42 && observed_window.width == 640);
     for (unsigned i = 0; i < 8; ++i) {
-        assert(film_camera_raw_shutter_readiness(source, &cam) == FILM_SHUTTER_PREPARING);
-        assert(film_camera_raw_shutter_check(source, &cam) == FILM_STATE);
+        assert(film_camera_raw_shutter_readiness(&cam) == FILM_SHUTTER_PREPARING);
+        assert(film_camera_raw_shutter_check(&cam) == FILM_STATE);
         assert(film_camera_preview_access(&cam) == FILM_OK);
     }
     assert(!receives && !closes);
     FilmRawPreparation pending = cam.raw_preparation;
     cam.raw_preparation = (FilmRawPreparation){
         .state = FILM_RAW_READY, .epoch = previous_epoch, .status = FILM_OK};
-    assert(film_camera_raw_shutter_check(source, &cam) == FILM_STATE);
+    assert(film_camera_raw_shutter_check(&cam) == FILM_STATE);
     cam.raw_preparation = pending;
     registers[0x3006] = 487;
     registers[0x3008] = 647;
     registers[0x3040] = 0x25;
     fail_register_address = 0x300a;
     assert(film_camera_prepare_raw(&cam, NULL) == FILM_DEVICE);
-    assert(film_camera_raw_shutter_readiness(source, &cam) == FILM_SHUTTER_RETRYABLE);
-    assert(film_camera_raw_shutter_check(source, &cam) == FILM_STATE);
+    assert(film_camera_raw_shutter_readiness(&cam) == FILM_SHUTTER_RETRYABLE);
+    assert(film_camera_raw_shutter_check(&cam) == FILM_STATE);
     assert(film_camera_preview_access(&cam) == FILM_OK);
-    assert(film_camera_raw_shutter_check(source, NULL) == FILM_INVALID);
-    assert(film_camera_raw_shutter_check(NULL, NULL) == FILM_STATE);
-    assert(film_camera_raw_shutter_check("film-camera-shutter-worker/v1", NULL) == FILM_STATE);
-    assert(film_camera_raw_shutter_readiness("scheduler_decision:admitted", &cam) == FILM_SHUTTER_INVALID);
+    assert(film_camera_raw_shutter_check(NULL) == FILM_INVALID);
     fail_register_address = 0;
     assert(film_camera_prepare_raw(&cam, NULL) == FILM_DEVICE); /* No automatic repeat. */
     assert(film_camera_request_raw_reprepare(&cam) == FILM_OK);
     assert(film_camera_request_raw_reprepare(&cam) == FILM_STATE);
     assert(film_camera_prepare_raw(&cam, NULL) == FILM_OK);
-    assert(film_camera_raw_shutter_check(source, &cam) == FILM_OK);
-    assert(film_camera_raw_shutter_check("film-camera-shutter-worker/v1", &cam) == FILM_STATE);
-    assert(film_camera_raw_shutter_check(NULL, &cam) == FILM_STATE);
-    assert(film_camera_raw_shutter_readiness(source, &cam) == FILM_SHUTTER_READY);
+    assert(film_camera_raw_shutter_check(&cam) == FILM_OK);
+    assert(film_camera_raw_shutter_readiness(&cam) == FILM_SHUTTER_READY);
     assert(!receives && !closes);
     fclose(trace);
 }

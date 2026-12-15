@@ -70,7 +70,7 @@ static FilmHardwareIo reset_device(void)
 static FilmHardwareExposure start(void)
 {
     FilmHardwareExposure h = {0};
-    assert(film_hardware_begin(&h, reset_device(), "film-camera-preview/v1") == FILM_OK);
+    assert(film_hardware_begin(&h, reset_device()) == FILM_OK);
     assert(!h.ready && h.active);
     return h;
 }
@@ -85,7 +85,7 @@ static void settle(FilmHardwareExposure *h, unsigned frames)
 static void lifecycle(void)
 {
     FilmHardwareExposure h = start();
-    assert(film_hardware_step(&h, 1, "film-camera-exposure/v1") == FILM_STATE);
+    assert(film_hardware_step(&h, 1) == FILM_STATE);
     for (unsigned i = 0; i < FILM_HW_NORMALIZE; ++i) {
         assert(device.isp_writes == 0);
         assert(film_hardware_frame(&h) == FILM_OK);
@@ -94,7 +94,7 @@ static void lifecycle(void)
     settle(&h, FILM_HW_GAIN_SETTLE);
     for (int step = FILM_HW_MIN; step <= FILM_HW_MAX; ++step) {
         bool gain = film_hw_core[step - FILM_HW_MIN] != film_hw_core[h.step - FILM_HW_MIN];
-        assert(film_hardware_step(&h, step, "film-camera-exposure/v1") == FILM_OK);
+        assert(film_hardware_step(&h, step) == FILM_OK);
         assert(device.reg[0x3012] == film_hw_coarse[step - FILM_HW_MIN]);
         assert(device.reg[0x3056] == film_hw_core[step - FILM_HW_MIN]);
         settle(&h, gain ? FILM_HW_GAIN_SETTLE : FILM_HW_COARSE_SETTLE);
@@ -109,35 +109,27 @@ static void fail_closed(void)
 {
     FilmHardwareExposure h = {0};
     FilmHardwareIo io = reset_device();
-    assert(film_runtime_source_is("film-camera-preview/v1","film-camera-preview/v1"));
-    assert(!film_runtime_source_is("film-camera-preview/v1","film-camera-exposure/v1"));
-    assert(!film_runtime_source_is("unregistered","unregistered"));
-    assert(!film_runtime_source_is(NULL,"film-camera-preview/v1"));
-    assert(!film_runtime_source_is("film-camera-preview/v1",NULL));
-    assert(!film_runtime_source_valid(NULL) && !film_runtime_source_valid("scheduler_decision:admitted"));
-    assert(film_hardware_begin(&h, io, "startup_warmup") == FILM_INVALID);
-    assert(film_hardware_begin(&h, io, "film-camera-capture/v1") == FILM_INVALID);
+    assert(film_hardware_begin(NULL, io) == FILM_INVALID);
     assert(device.operations == 0);
     device.reg[0x0000] = 0xffff;
-    assert(film_hardware_begin(&h, io, "film-camera-preview/v1") == FILM_STATE);
+    assert(film_hardware_begin(&h, io) == FILM_STATE);
     assert(device.writes == 0);
     h = (FilmHardwareExposure){0}; io = reset_device();
     device.reg[0x300a] = 2114;
-    assert(film_hardware_begin(&h, io, "film-camera-preview/v1") == FILM_STATE);
+    assert(film_hardware_begin(&h, io) == FILM_STATE);
     assert(device.writes == 0 && device.delays == FILM_HW_PROFILE_POLLS);
     h = (FilmHardwareExposure){0}; io = reset_device(); device.stalled_refresh = true;
-    assert(film_hardware_begin(&h, io, "film-camera-preview/v1") == FILM_STATE);
+    assert(film_hardware_begin(&h, io) == FILM_STATE);
     assert(device.refreshes == 1 && h.failed && !h.ready);
     h = start(); settle(&h, FILM_HW_NORMALIZE + FILM_HW_GAIN_SETTLE);
     unsigned before = device.operations;
-    assert(film_hardware_step(&h, 0, "scheduler_decision:admitted") == FILM_INVALID);
-    assert(film_hardware_step(&h, -4, "film-camera-exposure/v1") == FILM_INVALID);
-    assert(film_hardware_step(&h, 4, "film-camera-exposure/v1") == FILM_INVALID);
+    assert(film_hardware_step(&h, -4) == FILM_INVALID);
+    assert(film_hardware_step(&h, 4) == FILM_INVALID);
     assert(device.operations == before);
     unsigned writes = device.writes;
     device.reg[0x32d4] = 133;
     assert(film_hardware_frame(&h) == FILM_STATE && h.failed && !h.ready);
-    assert(film_hardware_step(&h, 1, "film-camera-exposure/v1") == FILM_STATE);
+    assert(film_hardware_step(&h, 1) == FILM_STATE);
     assert(device.writes == writes);
 }
 static void faults(void)
@@ -147,19 +139,19 @@ static void faults(void)
     assert(film_hardware_restore(&reference) == FILM_OK);
     for (unsigned i = 1; i <= begin_operations; ++i) {
         FilmHardwareExposure h = {0}; FilmHardwareIo io = reset_device(); device.fail_at = i;
-        assert(film_hardware_begin(&h, io, "film-camera-preview/v1") == FILM_DEVICE);
+        assert(film_hardware_begin(&h, io) == FILM_DEVICE);
         assert(h.failed && !h.ready);
         assert(film_hardware_frame(&h) == FILM_STATE);
         assert(film_hardware_restore(&h) == FILM_OK);
     }
     reference = start(); settle(&reference, FILM_HW_NORMALIZE + FILM_HW_GAIN_SETTLE);
     unsigned start_count = device.operations;
-    assert(film_hardware_step(&reference, 3, "film-camera-exposure/v1") == FILM_OK);
+    assert(film_hardware_step(&reference, 3) == FILM_OK);
     unsigned transition_operations = device.operations - start_count;
     for (unsigned i = 1; i <= transition_operations; ++i) {
         FilmHardwareExposure h = start(); settle(&h, FILM_HW_NORMALIZE + FILM_HW_GAIN_SETTLE);
         device.fail_at = device.operations + i;
-        assert(film_hardware_step(&h, 3, "film-camera-exposure/v1") == FILM_DEVICE);
+        assert(film_hardware_step(&h, 3) == FILM_DEVICE);
         assert(h.failed && !h.ready);
         assert(film_hardware_restore(&h) == FILM_OK);
     }
@@ -190,7 +182,7 @@ static void original_handoff_contract(void)
     device.dynamic_awb_low = true;
     device.reg[0x221f] = 192; /* Original rebuild pins this observed value. */
     device.reg[0x3012] = 600; /* Native snapshot is not a manual request. */
-    assert(film_hardware_begin(&h, io, "film-camera-preview/v1") == FILM_OK);
+    assert(film_hardware_begin(&h, io) == FILM_OK);
     assert((device.reg[0xa355] & 96) == 32 && h.dgain == 192);
     assert(device.reg[0xa34e] == 128); /* Normalizes only with bit64 cleared. */
     settle(&h, FILM_HW_NORMALIZE + FILM_HW_GAIN_SETTLE);

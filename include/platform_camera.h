@@ -103,11 +103,11 @@ uint32_t film_camera_receive_wait(FilmCamera *,uint32_t event,FILE *trace,bool *
 uint32_t film_camera_stop_port(unsigned port,FILE *log,bool *dma_safe);
 uint32_t film_camera_read_bool(unsigned command,unsigned argument,bool *value,FILE *log);
 FilmStatus film_camera_open(FilmCamera *camera, FilmPixelFormat format, FilmSensor sensor);
-FilmStatus film_camera_capture_diagnostic(const char *source,FilmCamera *camera,FilmFrame *frame);
+FilmStatus film_camera_capture_diagnostic(FilmCamera *camera,FilmFrame *frame);
 FilmShutterIntent film_camera_shutter_intent(bool select, bool accept, bool right_trigger);
 FilmStatus film_camera_preview_access(const FilmCamera *);
-FilmShutterReadiness film_camera_raw_shutter_readiness(const char *source, const FilmCamera *camera);
-FilmStatus film_camera_raw_shutter_check(const char *source,const FilmCamera *camera);
+FilmShutterReadiness film_camera_raw_shutter_readiness(const FilmCamera *camera);
+FilmStatus film_camera_raw_shutter_check(const FilmCamera *camera);
 void film_camera_raw_invalidate(FilmCamera *);
 FilmStatus film_camera_prepare_raw(FilmCamera *,FILE *);
 FilmStatus film_camera_request_raw_reprepare(FilmCamera *);

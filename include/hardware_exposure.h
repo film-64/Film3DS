@@ -19,8 +19,8 @@ typedef struct {
     bool saved_valid, active, ready, failed;
 } FilmHardwareExposure;
 
-FilmStatus film_hardware_begin(FilmHardwareExposure *hw, FilmHardwareIo io, const char *source);
-FilmStatus film_hardware_step(FilmHardwareExposure *hw, int step, const char *source);
+FilmStatus film_hardware_begin(FilmHardwareExposure *hw, FilmHardwareIo io);
+FilmStatus film_hardware_step(FilmHardwareExposure *hw, int step);
 FilmStatus film_hardware_frame(FilmHardwareExposure *hw);
 FilmStatus film_hardware_verify(FilmHardwareExposure *hw);
 FilmStatus film_hardware_restore(FilmHardwareExposure *hw);

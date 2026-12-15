@@ -1069,7 +1069,7 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
     if (save->thread) return false;
     if(intent==FILM_SHUTTER_DNG&&app.dr_mode&&app.camera.exposure_mode==FILM_EXPOSURE_NATIVE_AE)
         intent=FILM_SHUTTER_DR;
-    FilmShutterReadiness ready = film_camera_raw_shutter_readiness("film-camera-shutter-raw/v1", &app.camera);
+    FilmShutterReadiness ready = film_camera_raw_shutter_readiness(&app.camera);
     if (ready == FILM_SHUTTER_READY && app.camera.exposure_mode == FILM_EXPOSURE_MANUAL &&
         app.camera.exposure.step != app.camera_values[FILM_CAM_EXPOSURE]) ready = FILM_SHUTTER_SETTLING;
     if (ready != FILM_SHUTTER_READY) {
@@ -1744,8 +1744,7 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
                       "DMA", app.preview_fps);
         text_at(148, 12, 0.59f, gold, line);
         if (app.camera.initialized) {
-            FilmShutterReadiness readiness = film_camera_raw_shutter_readiness(
-                "film-camera-shutter-raw/v1", &app.camera);
+            FilmShutterReadiness readiness = film_camera_raw_shutter_readiness(&app.camera);
             const char *raw = readiness == FILM_SHUTTER_READY ? "RAW READY" :
                               readiness == FILM_SHUTTER_RETRYABLE ? "RAW RETRY  SELECT+L" :
                               readiness == FILM_SHUTTER_UNSUPPORTED ? "RAW UNSUPPORTED" :

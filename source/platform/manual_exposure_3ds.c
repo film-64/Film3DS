@@ -118,8 +118,7 @@ FilmStatus film_camera_enable_manual_exposure(FilmCamera *cam, FILE *local_trace
     if (status == FILM_OK) {
         cam->preview_stage = "register init";
         status = film_hardware_begin(&cam->exposure,
-        (FilmHardwareIo){cam, hardware_read, hardware_write, hardware_delay},
-        "film-camera-manual-setup/v1");
+        (FilmHardwareIo){cam, hardware_read, hardware_write, hardware_delay});
     }
     if(local_trace){fprintf(local_trace, "MANUAL source=film-camera-manual-setup/v1 begin=%s nominal_EV_only=1\n", film_status_name(status));
     fflush(local_trace);}
@@ -277,8 +276,6 @@ static FilmStatus apply_native_ae_idle(FilmCamera *cam, int level, FilmAeRegion 
 static FilmStatus configure_native_ae(FilmCamera *cam, int level, FilmAeRegion region,
                                        FilmRegisterTransport *borrowed)
 {
-    if (!film_runtime_source_valid("film-camera-native-exposure/v1") ||
-        !film_runtime_source_valid("film-camera-ae-window/v1")) return FILM_STATE;
     if (!cam || !film_ae_region_valid(region) ||
         level < FILM_EXPOSURE_MIN || level > FILM_EXPOSURE_MAX) return FILM_INVALID;
     if (!cam->initialized || cam->exposure_requested ||
@@ -347,7 +344,6 @@ FilmStatus film_camera_verify_native_ae(FilmCamera *cam, FilmRegisterTransport *
 FilmStatus film_camera_select_exposure_mode(FilmCamera *cam, FilmExposureMode mode,
                                             int compensation, FilmAeRegion region, FILE *trace)
 {
-    if (!film_runtime_source_valid("film-camera-exposure-mode/v1")) return FILM_STATE;
     if (!cam || !cam->initialized || cam->ae_locked || (unsigned)mode > FILM_EXPOSURE_MANUAL ||
         compensation < FILM_EXPOSURE_MIN || compensation > FILM_EXPOSURE_MAX ||
         !film_ae_region_valid(region)) return FILM_INVALID;
@@ -415,7 +411,7 @@ static FilmStatus ael_snapshot(FilmCamera *c,FilmRegisterTransport *reg,uint16_t
 
 static bool ael_ready(const FilmCamera *c)
 {
-    return film_runtime_source_valid("film-camera-ael/v1")&&c&&c->initialized&&
+    return c&&c->initialized&&
         c->sensor==FILM_CAMERA_REAR1&&c->exposure_mode==FILM_EXPOSURE_NATIVE_AE&&
         !c->exposure_requested&&c->ae_window_applied&&c->native_ae_level>=FILM_EXPOSURE_MIN&&
         c->native_ae_level<=FILM_EXPOSURE_MAX;

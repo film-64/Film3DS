@@ -23,7 +23,7 @@ typedef struct {
     uint16_t prepared_exposure[5];
     FilmStatus status;
 } FilmRawPreparation;
-FilmStatus film_raw_capture_prepare(const char *,FilmRawCaptureIo,uint32_t,FilmRawPreparation *);
+FilmStatus film_raw_capture_prepare(FilmRawCaptureIo,uint32_t,FilmRawPreparation *);
 typedef enum { FILM_RAW_CAMERA_UNCHANGED, FILM_RAW_CAMERA_RESTORED,
                FILM_RAW_CAMERA_LOST } FilmRawCameraOutcome;
 /* The result records acquisition and recovery separately. Only raw_valid
@@ -36,6 +36,6 @@ typedef struct {
     uint64_t raw_arm_tick, raw_valid_tick, camera_done_tick;
 } FilmRawCaptureResult;
 FilmStatus film_raw_capture_status(FilmRawCaptureResult);
-FilmStatus film_raw_capture_transaction_result(const char *,FilmRawCaptureIo,const FilmRawPreparation *,uint32_t,FilmRawCaptureResult *);
+FilmStatus film_raw_capture_transaction_result(FilmRawCaptureIo,const FilmRawPreparation *,uint32_t,FilmRawCaptureResult *);
 bool film_raw_qa_token_valid(const char *);
 #endif

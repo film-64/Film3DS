@@ -12,7 +12,7 @@ static const uint16_t masks[CONTROL_COUNT] = {
 
 bool film_raw_qa_token_valid(const char *token)
 {
-    return film_runtime_source_valid("film-raw-capture-automation/v1") && token &&
+    return token &&
            strlen(token) == 32 && strspn(token, "0123456789abcdef") == 32;
 }
 
@@ -62,13 +62,11 @@ static FilmStatus preparation_failure(FilmRawPreparation *prepared, FilmStatus s
     return prepared->status = status;
 }
 
-FilmStatus film_raw_capture_prepare(const char *source, FilmRawCaptureIo io, uint32_t epoch,
+FilmStatus film_raw_capture_prepare(FilmRawCaptureIo io, uint32_t epoch,
                                     FilmRawPreparation *prepared)
 {
     if (!prepared) return FILM_INVALID;
     *prepared = (FilmRawPreparation){.epoch=epoch, .state=FILM_RAW_PREPARING, .status=FILM_STATE};
-    if (!film_runtime_source_is(source, "film-camera-raw-prepare/v1"))
-        return preparation_failure(prepared, FILM_STATE, false);
     if (!io.read || !epoch) return preparation_failure(prepared, FILM_INVALID, false);
     trace(&io, "preconditions");
     const uint16_t profile_addresses[] = {0, 0x3002, 0x3004, 0x3006, 0x3008, 0x3040, 0x300a};
@@ -105,13 +103,11 @@ static void restore_write(FilmRawCaptureIo *io, FilmStatus *status, bool mcu, ui
     if (*status == FILM_OK) *status = step;
 }
 
-FilmStatus film_raw_capture_transaction_result(const char *source, FilmRawCaptureIo io,
+FilmStatus film_raw_capture_transaction_result(FilmRawCaptureIo io,
     const FilmRawPreparation *prepared, uint32_t epoch, FilmRawCaptureResult *result)
 {
     if (!result) return FILM_INVALID;
     *result = (FilmRawCaptureResult){.capture_status=FILM_STATE};
-    if (!film_runtime_source_is(source, "film-camera-raw-capture/v1"))
-        return FILM_STATE;
     if (!prepared || prepared->state != FILM_RAW_READY || prepared->status != FILM_OK ||
         !epoch || prepared->epoch != epoch || prepared->native_controls[0] != 487 ||
         prepared->native_controls[1] != 647 || (prepared->native_controls[3] & 0x40)) return FILM_STATE;

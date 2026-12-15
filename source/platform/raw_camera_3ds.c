@@ -182,8 +182,7 @@ FilmStatus film_camera_prepare_raw(FilmCamera *camera, FILE *local_trace)
         camera->last_result = raw.reg->native_result;
     }
     if (status == FILM_OK) {
-        status = film_raw_capture_prepare("film-camera-raw-prepare/v1",
-            (FilmRawCaptureIo){.context=&raw,.read=read_reg,.trace=trace},camera->raw_epoch,prepared);
+        status = film_raw_capture_prepare((FilmRawCaptureIo){.context=&raw,.read=read_reg,.trace=trace},camera->raw_epoch,prepared);
         camera->last_result = raw.reg->native_result;
     }
     if (status == FILM_OK && manual) {
@@ -223,7 +222,7 @@ FilmRawCaptureResult film_camera_capture_raw(FilmCamera *camera, FilmFrame *out,
     memset(out->exposure_words,0,sizeof out->exposure_words);
     memset(out->shot_wb,0,sizeof out->shot_wb);
     memset(out->shot_ccm,0,sizeof out->shot_ccm);
-    result.capture_status = film_camera_raw_shutter_check("film-camera-shutter-raw/v1", camera);
+    result.capture_status = film_camera_raw_shutter_check(camera);
     if (result.capture_status != FILM_OK) return result;
 
     FilmRawPreparation prepared = camera->raw_preparation;
@@ -282,8 +281,7 @@ FilmRawCaptureResult film_camera_capture_raw(FilmCamera *camera, FilmFrame *out,
         result.capture_status = FILM_NOMEM;
         goto finish;
     }
-    film_raw_capture_transaction_result("film-camera-raw-capture/v1",
-        (FilmRawCaptureIo){&raw,read_reg,write_reg,lock,frame,idle,restore_auto,trace},
+    film_raw_capture_transaction_result((FilmRawCaptureIo){&raw,read_reg,write_reg,lock,frame,idle,restore_auto,trace},
         &prepared,camera->raw_epoch,&result);
     if(camera->ae_locked && result.camera_outcome==FILM_RAW_CAMERA_RESTORED){
         FilmStatus held=film_camera_check_ael(camera,raw.reg);

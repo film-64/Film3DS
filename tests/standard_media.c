@@ -151,31 +151,29 @@ static void safe_stop(void)
 static void raw_only_shutter(void)
 {
     FilmCamera camera={.initialized=true,.sensor=FILM_CAMERA_REAR1,.exposure_mode=FILM_EXPOSURE_NATIVE_AE};
-    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
+    assert(film_camera_raw_shutter_check(&camera)==FILM_STATE);
     film_camera_raw_invalidate(&camera);
     camera.raw_preparation.state=FILM_RAW_READY;camera.raw_preparation.status=FILM_OK;
-    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
+    assert(film_camera_raw_shutter_check(&camera)==FILM_STATE);
     camera.ae_window_applied = true;
     camera.native_ae_level = FILM_EXPOSURE_MAX + 1;
-    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
+    assert(film_camera_raw_shutter_check(&camera)==FILM_STATE);
     camera.native_ae_level = 0;
-    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_OK);
-    assert(film_camera_raw_shutter_check("scheduler_decision:admitted",&camera)==FILM_STATE);
-    assert(film_camera_raw_shutter_check("film-camera-shutter-pair/v1",&camera)==FILM_STATE);
-    camera.initialized=false;assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
+    assert(film_camera_raw_shutter_check(&camera)==FILM_OK);
+    camera.initialized=false;assert(film_camera_raw_shutter_check(&camera)==FILM_STATE);
     camera.initialized=true;camera.sensor=FILM_CAMERA_FRONT;
-    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_UNSUPPORTED);
-    camera.sensor=FILM_CAMERA_REAR2;assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_UNSUPPORTED);
+    assert(film_camera_raw_shutter_check(&camera)==FILM_UNSUPPORTED);
+    camera.sensor=FILM_CAMERA_REAR2;assert(film_camera_raw_shutter_check(&camera)==FILM_UNSUPPORTED);
     camera.sensor=FILM_CAMERA_REAR1;camera.exposure_mode=FILM_EXPOSURE_MANUAL;
-    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
+    assert(film_camera_raw_shutter_check(&camera)==FILM_STATE);
     camera.exposure_requested=true;camera.exposure.active=camera.exposure.saved_valid=camera.exposure.ready=true;
-    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_OK);
+    assert(film_camera_raw_shutter_check(&camera)==FILM_OK);
     uint32_t epoch=camera.raw_epoch;film_camera_raw_invalidate(&camera);
     assert(camera.raw_epoch!=epoch&&camera.raw_preparation.state==FILM_RAW_UNPREPARED);
-    assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
+    assert(film_camera_raw_shutter_check(&camera)==FILM_STATE);
     camera.raw_preparation.state=FILM_RAW_READY;camera.raw_preparation.status=FILM_OK;
-    camera.exposure.failed=true;assert(film_camera_raw_shutter_check("film-camera-shutter-raw/v1",&camera)==FILM_STATE);
-    puts("PASS RAW-only shutter: closed camera, unsupported sensors, unready/failed Manual and retired/fake sources reject without native fallback");
+    camera.exposure.failed=true;assert(film_camera_raw_shutter_check(&camera)==FILM_STATE);
+    puts("PASS RAW-only shutter: closed camera, unsupported sensors, unready/failed Manual reject without native fallback");
 }
 typedef struct {unsigned waits,polls,delays;uint64_t clock;bool never,wait_error,read_error,immediate;} Receive;
 static FilmStatus event_wait(void *v,unsigned ms){Receive *r=v;++r->waits;assert(ms==1500);return r->wait_error?FILM_DEVICE:FILM_OK;}

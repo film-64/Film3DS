@@ -40,67 +40,65 @@ static void transaction(void)
     FilmRawPreparation prepared={0};FilmRawCaptureResult result;
     assert(!film_raw_qa_token_valid(NULL)&&!film_raw_qa_token_valid("bad")&&!film_raw_qa_token_valid("0123456789abcdef0123456789abcdeg"));
     assert(film_raw_qa_token_valid("0123456789abcdef0123456789abcdef"));
-    assert(film_raw_capture_prepare("scheduler_decision:admitted",io,1,&prepared)==FILM_STATE&&prepared.state!=FILM_RAW_READY&&!s->fixed_reads);
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,1,&result)==FILM_STATE&&!s->writes&&!s->frames);
-    assert(film_raw_capture_prepare("film-camera-raw-prepare/v1",io,1,&prepared)==FILM_OK&&prepared.state==FILM_RAW_READY);
+    assert(film_raw_capture_transaction_result(io,&prepared,1,&result)==FILM_STATE&&!s->writes&&!s->frames);
+    assert(film_raw_capture_prepare(io,1,&prepared)==FILM_OK&&prepared.state==FILM_RAW_READY);
     unsigned fixed=s->fixed_reads;
-    assert(film_raw_capture_transaction_result("unknown",io,&prepared,1,&result)==FILM_STATE&&!s->writes);
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,2,&result)==FILM_STATE&&!s->writes);
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,1,&result)==FILM_OK);
+    assert(film_raw_capture_transaction_result(io,&prepared,2,&result)==FILM_STATE&&!s->writes);
+    assert(film_raw_capture_transaction_result(io,&prepared,1,&result)==FILM_OK);
     assert(s->frames==3&&s->raw_frames==1&&s->retained==1&&s->retained_frame==2&&!s->settle_events);
     assert(s->fixed_reads==fixed&&s->locks==1&&s->unlocks==1);
     assert(!memcmp(s->reg,before.reg,sizeof s->reg)&&s->seq==before.seq);
     for(int fail=1;fail<=3;++fail){setup(s);s->fail_frame=fail;
-        assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,1,&result)==FILM_DEVICE);
+        assert(film_raw_capture_transaction_result(io,&prepared,1,&result)==FILM_DEVICE);
         assert(s->raw_frames<=1&&!memcmp(s->reg,before.reg,sizeof s->reg)&&s->seq==before.seq);
     }
     for (unsigned attempted = 1; attempted <= 5; ++attempted) {
         setup(s);
         s->fail_write_at = attempted + 1; /* Reply fails after applying this geometry write. */
-        assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,1,&result)==FILM_DEVICE);
+        assert(film_raw_capture_transaction_result(io,&prepared,1,&result)==FILM_DEVICE);
         assert(result.camera_outcome==FILM_RAW_CAMERA_RESTORED && !result.raw_valid && !s->raw_frames);
         assert(s->geometry_writes == 2 * attempted && s->frames == 2);
         assert(!memcmp(s->reg,before.reg,sizeof s->reg) && s->seq == before.seq);
     }
     setup(s);s->fail_read_address=0x300a;
-    assert(film_raw_capture_prepare("film-camera-raw-prepare/v1",io,2,&prepared)==FILM_DEVICE);
+    assert(film_raw_capture_prepare(io,2,&prepared)==FILM_DEVICE);
     assert(prepared.state==FILM_RAW_RETRYABLE && !s->writes && !s->frames);
     setup(s);s->reg[0]=0;
-    assert(film_raw_capture_prepare("film-camera-raw-prepare/v1",io,2,&prepared)==FILM_STATE&&prepared.state==FILM_RAW_UNSUPPORTED&&!s->writes&&!s->frames);
+    assert(film_raw_capture_prepare(io,2,&prepared)==FILM_STATE&&prepared.state==FILM_RAW_UNSUPPORTED&&!s->writes&&!s->frames);
     assert(s->failed_address==0&&s->failed_expected==8832&&s->failed_observed==0);
     setup(s);s->reg[0x3330]=0x40;
-    assert(film_raw_capture_prepare("film-camera-raw-prepare/v1",io,2,&prepared)==FILM_STATE&&prepared.state==FILM_RAW_LOST&&!s->writes);
-    setup(s);assert(film_raw_capture_prepare("film-camera-raw-prepare/v1",io,3,&prepared)==FILM_OK);
-    s->wrong_hold=true;assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,3,&result)==FILM_STATE&&!s->retained);
+    assert(film_raw_capture_prepare(io,2,&prepared)==FILM_STATE&&prepared.state==FILM_RAW_LOST&&!s->writes);
+    setup(s);assert(film_raw_capture_prepare(io,3,&prepared)==FILM_OK);
+    s->wrong_hold=true;assert(film_raw_capture_transaction_result(io,&prepared,3,&result)==FILM_STATE&&!s->retained);
     setup(s);s->fail_restore=true;
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,3,&result)!=FILM_OK);
+    assert(film_raw_capture_transaction_result(io,&prepared,3,&result)!=FILM_OK);
     assert(result.raw_received&&result.raw_valid&&result.camera_outcome==FILM_RAW_CAMERA_LOST&&result.capture_status==FILM_OK);
     setup(s);s->fail_frame=2;
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,3,&result)==FILM_DEVICE);
+    assert(film_raw_capture_transaction_result(io,&prepared,3,&result)==FILM_DEVICE);
     assert(!result.raw_received&&!result.raw_valid&&result.camera_outcome==FILM_RAW_CAMERA_RESTORED&&s->raw_frames==1);
     setup(s);s->fail_post_hold=true;
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,3,&result)!=FILM_OK);
+    assert(film_raw_capture_transaction_result(io,&prepared,3,&result)!=FILM_OK);
     assert(result.raw_received&&!result.raw_valid&&s->raw_frames==1);
     setup(s);s->fail_idle=true;
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,3,&result)==FILM_DEVICE);
+    assert(film_raw_capture_transaction_result(io,&prepared,3,&result)==FILM_DEVICE);
     assert(result.raw_valid&&result.camera_outcome==FILM_RAW_CAMERA_LOST&&result.restore_status==FILM_DEVICE);
     setup(s);s->fail_read_address=0x3058;
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,3,&result)==FILM_DEVICE);
+    assert(film_raw_capture_transaction_result(io,&prepared,3,&result)==FILM_DEVICE);
     assert(!s->writes&&!s->frames&&s->unlocks==1&&result.camera_outcome==FILM_RAW_CAMERA_RESTORED);
     for(int step=FILM_HW_MIN;step<=FILM_HW_MAX;++step){setup(s);unsigned i=(unsigned)(step-FILM_HW_MIN);
         s->reg[0x3012]=s->expected_coarse=film_hw_coarse[i];s->expected_gain=film_hw_core[i];
         s->reg[0x3056]=s->reg[0x3058]=s->reg[0x305a]=s->reg[0x305c]=s->expected_gain;
-        assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,3,&result)==FILM_OK);
+        assert(film_raw_capture_transaction_result(io,&prepared,3,&result)==FILM_OK);
     }
     setup(s);prepared.prepared_manual=true;prepared.prepared_exposure[0]=128;
     for(unsigned i=1;i<5;++i)prepared.prepared_exposure[i]=528;
     s->reg[0x3012]=117;
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,3,&result)==FILM_STATE);
+    assert(film_raw_capture_transaction_result(io,&prepared,3,&result)==FILM_STATE);
     assert(!s->writes&&!s->frames&&result.manual_drift&&result.camera_outcome==FILM_RAW_CAMERA_RESTORED);
     prepared.prepared_manual=false;
     setup(s);s->lock_coarse=117;s->native_channels=true;s->expected_gain=s->reg[0x3056]=530;
     s->reg[0x3058]=537;s->reg[0x305a]=544;s->reg[0x305c]=555;
-    assert(film_raw_capture_transaction_result("film-camera-raw-capture/v1",io,&prepared,3,&result)==FILM_OK&&s->reg[0x3012]==117);
+    assert(film_raw_capture_transaction_result(io,&prepared,3,&result)==FILM_OK&&s->reg[0x3012]==117);
     free(s);puts("PASS prepared-epoch shutter, zero fixed probes per shot, first RAW retention, no discarded RAW/retry, reverse restore and failure safety");
 }
 
