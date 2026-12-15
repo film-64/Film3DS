@@ -1373,25 +1373,16 @@ static void white_balance_input(u32 keys, u32 repeated)
     }
 }
 
-static FilmStatus save_versioned_jpeg(FilmDarkroom *room, unsigned id)
+static FilmStatus save_versioned_jpeg(FilmDarkroom *room, unsigned id, bool interactive)
 {
-    if (!id || id > MAX_PHOTOS) return FILM_INVALID;
-    char filename[JPEG_NAME_BYTES], path[96];
-    struct stat existing;
-    for (unsigned revision = 1; revision <= MAX_PHOTOS; ++revision) {
-        snprintf(filename, sizeof filename, "R%04u-%04u.JPG", id, revision);
-        snprintf(path, sizeof path, EXPORTS "%s", filename);
-        if (stat(path, &existing) == 0) continue;
-        if (errno != ENOENT) return FILM_IO;
-        FilmStatus status = film_darkroom_finish(room, true, path);
-        if (status == FILM_OK) {
-            if (room == &app.room) memcpy(app.pending_export_name, filename, sizeof filename);
-            snprintf(app.status, sizeof app.status, "JPEG saved %s", filename);
-            film_log(app.log, app.status, status, 0);
-        }
-        return status;
+    char filename[JPEG_NAME_BYTES];
+    FilmStatus status = film_darkroom_finish_versioned(room, EXPORTS, id, filename, sizeof filename);
+    if (status == FILM_OK) {
+        if (interactive) memcpy(app.pending_export_name, filename, sizeof filename);
+        snprintf(app.status, sizeof app.status, "JPEG saved %s", filename);
+        film_log(app.log, app.status, status, 0);
     }
-    return FILM_STATE;
+    return status;
 }
 
 static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned *calibration)
@@ -1399,7 +1390,7 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
     FilmDarkroom output = {0};
     FilmPixelFormat format = scene->pixels ? FILM_RAW10_RGGB : FILM_YUYV;
     FilmStatus status = render_darkroom(&output, id, format, scene, calibration, app.batch_preset, true,NULL);
-    if (status == FILM_OK) status = save_versioned_jpeg(&output, id);
+    if (status == FILM_OK) status = save_versioned_jpeg(&output, id, false);
     film_darkroom_discard(&output);
     if (app.log) fprintf(app.log, "source=film-roll-preset-develop/v1 id=%04u preset=%u status=%s\n",
                         id, app.roll_preset + 1, film_status_name(status));
@@ -1416,7 +1407,7 @@ static void save_darkroom_preview(void)
         preview_darkroom(true);
         if (!app.room.preview.pixels) return;
     }
-    FilmStatus status = save_versioned_jpeg(&app.room, app.darkroom_id);
+    FilmStatus status = save_versioned_jpeg(&app.room, app.darkroom_id, true);
     film_darkroom_discard(&app.room);
     if (status != FILM_OK) update_status("Save preview", status, 0);
 }

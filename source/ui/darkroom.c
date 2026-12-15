@@ -365,3 +365,25 @@ FilmStatus film_darkroom_prepare_original(const char *originals, const char *pre
             pair.source_crc, id);
     return status;
 }
+
+FilmStatus film_darkroom_finish_versioned(FilmDarkroom *room, const char *directory,
+                                           unsigned id, char *saved_name, size_t capacity)
+{
+    if (!room || !directory || !*directory || !id || id > FILM_ROLL_MAX_PHOTOS ||
+        !saved_name || capacity < FILM_ROLL_EXPORT_NAME_BYTES) return FILM_INVALID;
+    char filename[FILM_ROLL_EXPORT_NAME_BYTES], path[512];
+    size_t n = strlen(directory);
+    const char *separator = directory[n-1] == '/' ? "" : "/";
+    struct stat existing;
+    for (unsigned revision = 1; revision <= FILM_ROLL_MAX_PHOTOS; ++revision) {
+        snprintf(filename, sizeof filename, "R%04u-%04u.JPG", id, revision);
+        int length = snprintf(path, sizeof path, "%s%s%s", directory, separator, filename);
+        if (length < 0 || (size_t)length >= sizeof path) return FILM_INVALID;
+        if (stat(path, &existing) == 0) continue;
+        if (errno != ENOENT) return FILM_IO;
+        FilmStatus status = film_darkroom_finish(room, true, path);
+        if (status == FILM_OK) memcpy(saved_name, filename, sizeof filename);
+        return status;
+    }
+    return FILM_STATE;
+}

@@ -89,4 +89,8 @@ FilmDarkroomInput film_darkroom_input(FilmDarkroom *room, uint32_t keys, uint32_
 /* Only SELECT alone saves. Any other key discards, then retains its normal action.
  * The preview is released after either result, including a failed save. */
 FilmStatus film_darkroom_finish(FilmDarkroom *room, bool select_only, const char *path);
+/* Encode the current preview to the first unused Rxxxx-yyyy.JPG revision.
+ * The original and existing JPEGs are never replaced. Return the name on success only. */
+FilmStatus film_darkroom_finish_versioned(FilmDarkroom *, const char *directory, unsigned id,
+                                           char *saved_name, size_t capacity);
 #endif

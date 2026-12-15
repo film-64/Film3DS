@@ -303,6 +303,19 @@ static void preview_and_storage(void)
     assert(film_darkroom_preview(&room, &frame, NULL, NULL) == FILM_OK);
     assert(film_darkroom_finish(&room, true, saved) == FILM_STATE);
     equal_files(saved, expected); /* Existing file must not be overwritten. */
+    char first[160], second[160], name[15]={0};
+    snprintf(first, sizeof first, "%s/R0001-0001.JPG", directory);
+    snprintf(second, sizeof second, "%s/R0001-0002.JPG", directory);
+    assert(rename(saved,first)==0);
+    assert(film_darkroom_preview(&room,&frame,NULL,NULL)==FILM_OK);
+    assert(film_jpeg_write_darkroom(saved,&room.preview)==FILM_OK);
+    assert(film_darkroom_finish_versioned(&room,directory,1,name,sizeof name)==FILM_OK);
+    assert(!strcmp(name,"R0001-0002.JPG") && !room.preview.pixels);
+    equal_files(first,expected);
+    equal_files(second,saved);
+    assert(unlink(first)==0 && unlink(second)==0);
+    assert(film_darkroom_finish_versioned(&room,directory,0,name,sizeof name)==FILM_INVALID);
+    assert(!strcmp(name,"R0001-0002.JPG"));
     assert(film_darkroom_preview(&room, &frame, NULL, NULL) == FILM_OK);
     strcpy(frame.recipe.lut_id, "missing.cube");
     assert(film_darkroom_preview(&room, &frame, NULL, NULL) == FILM_STATE);

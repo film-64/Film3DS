@@ -218,6 +218,9 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("app.pending_export_name[0] = 0", catalog)
         publish = text.split("static FilmStatus save_versioned_jpeg", 1)[1].split("static FilmStatus develop_roll_preset", 1)[0]
         self.assertIn("memcpy(app.pending_export_name, filename, sizeof filename)", publish)
+        self.assertIn("film_darkroom_finish_versioned(room, EXPORTS, id, filename, sizeof filename)", publish)
+        versioned=(ROOT/"source/ui/darkroom.c").read_text().split("FilmStatus film_darkroom_finish_versioned",1)[1]
+        self.assertLess(versioned.index("stat(path, &existing)"),versioned.index("film_darkroom_finish(room, true, path)"))
         render=text.split("static FilmStatus render_darkroom",1)[1].split("static void preview_darkroom",1)[0]
         self.assertIn('film_darkroom_render_output("film-darkroom-output-render/v1"',render)
         self.assertNotIn("show_image(",render)
