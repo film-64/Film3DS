@@ -1,5 +1,4 @@
 #include "lut_catalog.h"
-#include "film_runtime_contract.h"
 #include "storage_internal.h"
 #include <dirent.h>
 #include <errno.h>
@@ -14,9 +13,8 @@ static bool path(char out[768],const char *directory,const char *name)
 {int n=snprintf(out,768,"%s%s%s",directory,directory[strlen(directory)-1]=='/'?"":"/",name);return n>0&&n<768;}
 static int order(const void *a,const void *b){return strcasecmp(((const FilmLook *)a)->name,((const FilmLook *)b)->name);}
 void film_lut_catalog_free(FilmLookCatalog *c){if(c){free(c->looks);*c=(FilmLookCatalog){0};}}
-FilmStatus film_lut_catalog_scan(const char *source,const char *directory,FilmLookCatalog *out)
+FilmStatus film_lut_catalog_scan(const char *directory,FilmLookCatalog *out)
 {
-    if(!film_runtime_source_is(source,"film-lut-catalog/v1"))return FILM_STATE;
     if(!directory||!*directory||!out||out->looks||out->count)return FILM_INVALID;
     DIR *d=opendir(directory);if(!d)return FILM_IO;FilmLookCatalog result={0};FilmStatus s=FILM_OK;struct dirent *e;
     while((e=readdir(d))){if(!cube(e->d_name))continue;char name[768];struct stat st;
@@ -34,14 +32,13 @@ FilmStatus film_lut_catalog_scan(const char *source,const char *directory,FilmLo
     if(s!=FILM_OK){film_lut_catalog_free(&result);return s;}
     if(result.count)qsort(result.looks,result.count,sizeof *result.looks,order);*out=result;return FILM_OK;
 }
-FilmStatus film_lut_install_missing(const char *source,const char *bundled,const char *directory,unsigned *installed)
+FilmStatus film_lut_install_missing(const char *bundled,const char *directory,unsigned *installed)
 {
-    if(!film_runtime_source_is(source,"film-lut-install/v1"))return FILM_STATE;
     if(!installed)return FILM_INVALID;
     *installed=0;
     if(!bundled||!*bundled||!directory||!*directory)return FILM_INVALID;
     FilmLookCatalog catalog={0};
-    FilmStatus s=film_lut_catalog_scan("film-lut-catalog/v1",bundled,&catalog);
+    FilmStatus s=film_lut_catalog_scan(bundled,&catalog);
     /* An intentionally LUT-free ROMFS has no luts/ directory. It must not
      * report an import failure or touch existing user-managed SD LUTs. */
     if(s==FILM_IO){

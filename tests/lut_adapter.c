@@ -248,7 +248,7 @@ static void catalog_cache(void)
     write_file(first,cube); write_file(second,cube);
     metadata(sidecar,cube,"FLOG2C","SRGB","bypass","");
     FilmLookCatalog catalog = {0};
-    assert(film_lut_catalog_scan("film-lut-catalog/v1",dir,&catalog)==FILM_OK && catalog.count==2);
+    assert(film_lut_catalog_scan(dir,&catalog)==FILM_OK && catalog.count==2);
     assert(film_lut_catalog_find(&catalog,"first.cube")==1);
     assert(film_lut_catalog_find(&catalog,"missing.cube")==0);
     FilmLut cache = {0};

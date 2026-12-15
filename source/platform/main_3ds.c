@@ -2065,14 +2065,14 @@ int main(int argc, char **argv)
     if(app.log){setvbuf(app.log,NULL,_IOLBF,0);fprintf(app.log,"APP startup ms=%llu\n",(unsigned long long)osGetTime());fflush(app.log);}
     bool romfs_mounted = R_SUCCEEDED(romfsInit());
     if (romfs_mounted) {
-        unsigned installed=0;FilmStatus installed_status=film_lut_install_missing("film-lut-install/v1",PACKED_LUTS,LUTS,&installed);
+        unsigned installed=0;FilmStatus installed_status=film_lut_install_missing(PACKED_LUTS,LUTS,&installed);
         film_log(app.log,"film-lut-install/v1",installed_status,installed);
         for (unsigned i = 0; i < FILM_GRAIN_COUNT; ++i) {
             struct stat profile;
             app.grain_reference[i] = stat(grain_paths[i], &profile) == 0 && S_ISREG(profile.st_mode);
         }
     }
-    FilmStatus lut_status = film_lut_catalog_scan("film-lut-catalog/v1", LUTS, &app.look_catalog);
+    FilmStatus lut_status = film_lut_catalog_scan(LUTS, &app.look_catalog);
     film_log(app.log,"film-lut-catalog/v1",lut_status,0);
     if (lut_status != FILM_OK) update_status("LUT directory",lut_status,0);
     load_roll();
