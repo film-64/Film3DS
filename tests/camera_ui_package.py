@@ -489,7 +489,7 @@ class UiPackageTests(unittest.TestCase):
     def test_roll_to_darkroom_uses_the_resident_scene(self):
         text=(ROOT/"source/platform/main_3ds.c").read_text()
         sync=text.split("static void sync_darkroom",1)[1].split("static void change_darkroom_look",1)[0]
-        self.assertIn("film_roll_scene_load(ROLLS, PREVIEWS, id, &app.decoded, &app.roll_preview_format, &frame)", sync)
+        self.assertIn("film_roll_scene_load(ROLLS, PREVIEWS, id, &app.decoded, &app.darkroom_format, &frame)", sync)
         step=text.split("static void decode_roll_step",1)[1].split("static void sync_darkroom",1)[0]
         self.assertIn("selected ? &app.decoded.scene : &temporary",step)
         refresh=text.split("/* ROLL_REFRESH_BEGIN */",1)[1].split("/* ROLL_REFRESH_END */",1)[0]
@@ -567,7 +567,7 @@ class UiPackageTests(unittest.TestCase):
             self.assertLess(guard.index(check), guard.index("film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 1)"))
         self.assertLess(edit.index("film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 1)"),edit.index("film_darkroom_adjust_preset("))
         self.assertLess(edit.index("film_darkroom_adjust_preset("),edit.index("if (curve_edit && app.settings.shot_curve_mode != 3)"))
-        self.assertIn("app.roll_preview_format == FILM_RAW10_RGGB && app.settings.shot_curve_mode == 1)\n        film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 1);", main)
+        self.assertIn("app.darkroom_format == FILM_RAW10_RGGB && app.settings.shot_curve_mode == 1)\n        film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 1);", main)
         prepare=darkroom.split("FilmStatus film_darkroom_prepare_original",1)[1]
         self.assertEqual(prepare.count("film_roll_pair_index("),1)
         self.assertIn('Shot (approx)',main)

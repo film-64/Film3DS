@@ -28,7 +28,7 @@ static void pica_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTarget
     app.probe_title="PICA LAB";
     memset(app.probe_rows,0,sizeof app.probe_rows);
     char *msg=app.probe_rows[0];
-    if(!app.darkroom_ready||app.roll_preview_format!=FILM_RAW10_RGGB||app.decoded.id!=app.darkroom_id){
+    if(!app.darkroom_ready||app.darkroom_format!=FILM_RAW10_RGGB||app.decoded.id!=app.darkroom_id){
         strcpy(msg,"Preview RAW with A first");return;
     }
     char dir[112],path[144];

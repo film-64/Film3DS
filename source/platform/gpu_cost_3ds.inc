@@ -28,7 +28,7 @@ static void gpu_cost_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTa
     app.probe_title="RENDER LAB   /   Color + GPU";
     memset(app.probe_rows,0,sizeof app.probe_rows);
     char *msg=app.probe_rows[0];
-    if(!app.darkroom_ready || app.roll_preview_format!=FILM_RAW10_RGGB ||
+    if(!app.darkroom_ready || app.darkroom_format!=FILM_RAW10_RGGB ||
        app.decoded.id!=app.darkroom_id || !app.decoded.scene.pixels){
         strcpy(msg,"Preview a RAW with A first");return;
     }
