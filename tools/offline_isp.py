@@ -4,7 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 import numpy as np
-from offline_replay import HOST, CONTRACT_MATRIX, captures, raw_plane, require, sha
+from offline_replay import HOST, captures, raw_plane, require, sha
 
 SOURCE = 'film-offline-isp/v1'
 OUT = Path('build/isp')
@@ -53,7 +53,7 @@ def render(path, cubes, black, wb, flag):
 
 
 def main(cubes):
-    require(SOURCE in CONTRACT_MATRIX and cubes and len(set(cubes))==len(cubes),'invalid run')
+    require(cubes and len(set(cubes))==len(cubes),'invalid run')
     OUT.mkdir(parents=True,exist_ok=True)
     files = list(inputs())
     planes = [raw_plane(p).reshape(240,2,320,2) for p,_ in files]

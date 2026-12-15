@@ -95,14 +95,12 @@ static inline bool film_runtime_source_valid(const char *source)
         "film-camera-ui-receiver-reset-deploy/v1", "film-color-encoding/v1", "film-darkroom-save/v1",
         "film-darkroom-wb-preview/v1", "film-darkroom/v1", "film-ev-grid/v1",
         "film-full-replay/v1", "film-grain-gpu-compose/v1", "film-grain-texture-build/v1",
-        "film-lut-adapter/v1", "film-lut-limits/v1", "film-native-jpeg-decode/v1",
-        "film-native-media-inspect/v1", "film-native-pair/v2", "film-offline-isp/v1",
-        "film-offline-looks/v1", "film-offline-replay/v1", "film-online-evidence-send/v1",
-        "film-pica-suite/v1", "film-raw-bad-pixel/v1", "film-raw-capture-automation-deploy/v1",
-        "film-raw-capture-automation/v1", "film-raw-capture-trace-recover/v1", "film-raw-ccm-trial/v1",
-        "film-raw-darkroom-comparison/v1", "film-raw-darkroom-export/v1", "film-raw-isp/v1",
-        "film-roll-decode/v1", "film-roll-delete/v1", "film-roll-export-delete/v1",
-        "film-roll-export-preview/v1", "film-roll-preview/v1",
+        "film-lut-adapter/v1", "film-native-jpeg-decode/v1", "film-native-media-inspect/v1",
+        "film-native-pair/v2", "film-online-evidence-send/v1", "film-pica-suite/v1",
+        "film-raw-bad-pixel/v1", "film-raw-capture-automation-deploy/v1", "film-raw-capture-automation/v1",
+        "film-raw-capture-trace-recover/v1", "film-raw-ccm-trial/v1", "film-raw-darkroom-comparison/v1",
+        "film-raw-darkroom-export/v1", "film-raw-isp/v1", "film-roll-decode/v1",
+        "film-roll-delete/v1", "film-roll-export-preview/v1", "film-roll-preview/v1",
     };
     size_t first = 0, end = sizeof names / sizeof names[0];
     while (first < end) {

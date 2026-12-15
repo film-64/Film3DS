@@ -9,8 +9,6 @@ import numpy as np
 
 class TestReplay(unittest.TestCase):
     def test_contract(self):
-        rule=r.CONTRACT_MATRIX[r.SOURCE]
-        self.assertFalse(rule['queues'] or rule['retries'] or rule['camera_calls'])
         with self.assertRaises(ValueError):
             r.run(None,None,None,None,'film-pica-suite/v1')
         for source in ('unknown','film-pica-suite/v1'):

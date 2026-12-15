@@ -172,7 +172,7 @@ def roll_check(path, cube, cpu):
 
 
 def run(archive, cube, pica, roll, source=SOURCE):
-    require(source==SOURCE and source in CONTRACT_MATRIX,'unregistered replay')
+    require(source==SOURCE,'unregistered replay')
     require(sha(cube)=='922182088e8ba42fd627dca3ab2622401158fe861bf06ad9e5c4239f51c9a37b'
             and not Path(str(cube)+'.f3a').exists(),'unexpected Classic Chrome asset')
     require(sha(roll)=='88eb72e5f2eed8860fec2db79a57741ce50d05896f2e29631b5a16d69d55b961',

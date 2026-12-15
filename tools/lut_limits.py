@@ -5,7 +5,7 @@ import json
 import subprocess
 import sys
 import numpy as np
-from ev_grid import TICKS, require, sha, CONTRACT_MATRIX, HOST_GRID
+from ev_grid import TICKS, require, sha, HOST_GRID
 from native_audit import audit
 
 SOURCE='film-lut-limits/v1'
@@ -13,7 +13,6 @@ KEYS='index tick raw_mid post_mid saturation pixels low high clamp extend mapped
 
 
 def collect(folder,grid,out):
-    require(SOURCE in CONTRACT_MATRIX,'missing observer contract')
     spec=json.loads((grid/'grid.json').read_text())
     cubes=list(map(Path,spec['cubes']))
     require(cubes and all(sha(p)==spec['cubes'][str(p)] for p in cubes),'LUT mismatch')

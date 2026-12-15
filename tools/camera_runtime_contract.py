@@ -3,11 +3,6 @@ from pathlib import Path
 import argparse
 
 CONTRACT_MATRIX = {
-    "film-lut-limits/v1": dict(
-        entry="host_only_instrumented_grade_DNG_grid_and_LUT_catalog",
-        input="verified_natural_frames_57_exposure_points_RAW_and_output_curve_saturation",
-        output="local_counts_before_sampling_after_mapping_and_RGB16_no_device_hooks",
-        failure="reject_incomplete_or_wrong_source",camera_calls=False,queues=False,retries=0),
     "film-ev-grid/v1": dict(
         entry="host_only_verified_RAW_fixed_grid_plus_neutral_and_distinct_LUTs",
         ticks=tuple(i for i in range(-60,61) if i%3==0 or (abs(i)<=48 and i%4==0)),
@@ -155,11 +150,6 @@ CONTRACT_MATRIX = {
         after_darkroom_save="next_successful_JPG_catalog_load_selects_exact_saved_filename_once",
         thumbnail_reuse="shared_Roll_textures_invalidated_on_tab_or_export_catalog_change",
         writes=False,queues=False,retries=0),
-    "film-roll-export-delete/v1": dict(
-        entry="Roll_JPG_B_toggles_marks_Y_opens_confirmation_A_deletes_X_cancels",
-        target="marked_export_filenames_or_current_if_none_verified_R_or_V_id_revision_JPG_under_exports",
-        confirm_keys="same_as_RAW_delete", writes="only_confirmed_export_files_no_RAW_or_sidecars",
-        failure="retain_failed_items_and_marks_report_partial_failure", retries=0, queues=False),
     "film-camera-ui-receiver-reset-deploy/v1": dict(
         entry="explicit_user_confirms_restarted_NetLoader_after_payload_failure",
         prerequisite="prior_failed_payload_transfer_and_identical_binary_and_manifest",
@@ -232,22 +222,6 @@ CONTRACT_MATRIX = {
         compare="exposure_WB_signed_CCM_six_stage_fusion_split_VRAM_and_readback_cache_multi_texture_grain_raw_post_FLog2C_atlas_and_stacked_EV_curves_shaped_HDR",
         timing="CPU_reference_CPU_table_packing_flush_submit_transfer_sync_layout_end_to_end_memory_local_only",
         failure="record_each_failed_case_continue_independent_cases_no_backend_substitution_B_stops_at_tile",
-        camera_calls=False,queues=False,retries=0),
-    "film-offline-isp/v1": dict(
-        entry="host_only_isp_grid",input="DNG_RGGB_offsets_RGB_gains_CCM_flag_and_cubes",
-        downstream=("film-dng-read/v1","film-raw-ccm-trial/v1","film-app-raw-canvas/v1","film-lut-adapter/v1","film-raw-scene-grade/v1"),
-        output="local_sampled_scene_and_RGB16",failure="reject_invalid_parameters_or_failed_render",
-        camera_calls=False,queues=False,retries=0),
-    "film-offline-looks/v1": dict(
-        entry="explicit_host_DNG_and_cube_catalog_identity_or_CCM_trial",input="original_RAW_and_default_recipe_optional_film-raw-ccm-trial/v1",
-        downstream=("film-dng-read/v1","film-app-raw-canvas/v1","film-lut-adapter/v1","film-raw-scene-grade/v1"),
-        output="local_RGB16_and_pairwise_summary",failure="reject_unknown_source_or_failed_look",
-        camera_calls=False,queues=False,retries=0),
-    "film-offline-replay/v1": dict(
-        entry="explicit_host_only_archive5_roll0138_and_pica",input="original_DNG_registers_and_vendor_cube_no_manual_profiles",
-        downstream=("film-dng-read/v1","film-app-raw-canvas/v1","film-raw-scene-grade/v1","film-pica-suite/v1","film-pica-report/v1"),
-        sweep="immutable_scene_EV_mid_output_color_and_return_to_baseline",
-        output="local_diagnostics_only",failure="reject_unknown_unpaired_or_invalid_evidence",
         camera_calls=False,queues=False,retries=0),
     "film-grain-texture-build/v1": dict(
         input="explicit_1536_square_nine_patch_reference_and_matching_F3G1",

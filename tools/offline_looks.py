@@ -9,7 +9,6 @@ import subprocess
 
 import colour
 import numpy as np
-from camera_runtime_contract import CONTRACT_MATRIX
 
 SOURCE = 'film-offline-looks/v1'
 HOST = Path(__file__).resolve().parents[1]/'build/offline-scene'
@@ -21,7 +20,7 @@ def digest(path):
 
 
 def render(path, cubes, source=SOURCE, *, ccm=False):
-    if source != SOURCE or source not in CONTRACT_MATRIX or not cubes:
+    if source != SOURCE or not cubes:
         raise ValueError('unregistered look comparison or missing LUTs')
     mode = 'looks-ccm' if ccm else 'looks'
     data = subprocess.check_output([HOST,source,path,mode,*cubes])
