@@ -791,7 +791,7 @@ static void sync_darkroom(void)
     draft->recipe = frame.recipe;
     app.shot_matrix=film_exposure_matrix_default();
     draft->shot_curve_mode=0;
-    if (status == FILM_OK && app.darkroom_format == FILM_RAW10_RGGB)
+    if (app.darkroom_format == FILM_RAW10_RGGB)
         film_darkroom_apply_raw_curve_preset(draft, &app.shot_matrix, 0);
     if (app.darkroom_preset) app.settings = app.presets[app.darkroom_preset];
     if (status != FILM_OK)

@@ -99,6 +99,10 @@ static void deletion(void)
     FilmUi ui=film_ui_new(count);ui.page=FILM_ROLL;ui.selection=1;FilmRoll roll={0};
     create(directory,1);create(directory,2);create(directory,4);
     assert(film_roll_confirm_delete(&roll,&ui,ids,&count,directory,directory)==FILM_STATE);
+    /* A JPEG confirmation shares the modal flag, but has no original target. */
+    roll.deleting=true;
+    assert(film_roll_confirm_delete(&roll,&ui,ids,&count,directory,directory)==FILM_STATE);
+    assert(!roll.deleting && count==3 && exists(directory,1) && exists(directory,2) && exists(directory,4));
     assert(film_roll_request_delete(&roll,&ui,ids,count)==FILM_OK && roll.pending_id==2);
     film_roll_move(&roll,&ui,1,0);assert(ui.selection==1);
     assert(!film_roll_touch(&roll,&ui,10,87));

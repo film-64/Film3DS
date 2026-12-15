@@ -249,6 +249,11 @@ static void preview(void)
     FILE *cache_file=fopen(cache,"r+b");assert(cache_file&&fseek(cache_file,80,SEEK_SET)==0);
     int byte=fgetc(cache_file);assert(byte!=EOF&&fseek(cache_file,80,SEEK_SET)==0);fputc(byte^1,cache_file);fclose(cache_file);
     assert(film_roll_decode_load("film-roll-decode-load/v1",directory,directory,1,&scene)==FILM_CORRUPT&&!scene.pixels);
+    source=(FilmFrame){.recipe=film_default_recipe()};
+    format=FILM_RAW10_RGGB;
+    assert(film_roll_scene_load(directory,directory,1,&resident_cache,&format,&source)==FILM_CORRUPT);
+    assert(!format && !resident_cache.id && !resident_cache.scene.pixels && !source.source.pixels);
+    film_frame_free(&source);
     assert(film_roll_decode("film-roll-decode/v1",directory,directory,1,NULL,NULL)==FILM_OK);
     assert(film_roll_decode_load("film-roll-decode-load/v1",directory,directory,1,&scene)==FILM_OK);film_raw_scene_free(&scene);
     struct stat original_info;assert(stat(original,&original_info)==0);
