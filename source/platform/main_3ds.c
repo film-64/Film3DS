@@ -1408,14 +1408,12 @@ static void save_darkroom_preview(void)
 static void camera_probe(void)
 {
     film_camera_close(&app.camera);
-    memset(app.probe_rows, 0, sizeof app.probe_rows);
     app.probe_title = "CAM timing, milliseconds";
     film_3ds_camera_probe(app.probe_rows, app.log, sensors, show_image);
 }
 
 static void acceleration_probe(void)
 {
-    memset(app.probe_rows, 0, sizeof app.probe_rows);
     app.probe_title = "CPU LUT / GPU resize";
     film_3ds_acceleration_probe(app.probe_rows, app.log);
 }
@@ -1423,21 +1421,18 @@ static void acceleration_probe(void)
 static void develop_quality_probe(void)
 {
     app.probe_title = "Develop quality";
-    memset(app.probe_rows, 0, sizeof app.probe_rows);
     film_3ds_develop_quality_probe(app.probe_rows, app.log);
 }
 
 static void layer_quality_probe(void)
 {
     app.probe_title = "PICA three-layer blend";
-    memset(app.probe_rows, 0, sizeof app.probe_rows);
     film_3ds_layer_quality_probe(app.probe_rows, app.log);
 }
 
 static void native_camera_probe(FilmSensor sensor)
 {
     film_camera_close(&app.camera);
-    memset(app.probe_rows, 0, sizeof app.probe_rows);
     app.probe_title = "Native CAM / direct Y2R";
     film_3ds_native_camera_probe(sensor, app.probe_rows, app.log, sensors, show_image);
 }

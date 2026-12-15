@@ -20,7 +20,7 @@ void film_hardware_qa_run(const char *token, bool frames, FilmCamera *, char row
                           FILE *log, const char *const sensors[4], void (*show)(const FilmImage *, FilmYuv));
 bool film_app_evidence_serve(const char *run,const char *const paths[4]);
 
-/* Synchronous diagnostic probes; the UI owns rows and the preview callback.
+/* Synchronous diagnostic probes initialize their output rows; the UI owns the buffer and preview callback.
  * Images passed to show are valid only for the duration of the callback. */
 uint64_t film_3ds_debug_microseconds(void *context);
 void film_3ds_y2r_check(FILE *log);

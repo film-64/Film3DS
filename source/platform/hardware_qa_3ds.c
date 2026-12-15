@@ -422,7 +422,6 @@ void film_hardware_qa_run(const char *token, bool frames, FilmCamera *camera, ch
             linearSpaceFree(), vramSpaceFree(), mhz, l2, luma, osGetWifiStrength());
     fflush(stream);
     film_camera_close(camera);
-    memset(rows, 0, 6 * sizeof rows[0]);
     film_3ds_camera_probe(rows, log, sensors, show);
     qa_rows(stream, "camera_timing", rows);
     fputs("SECTION camera_color\n", stream);
@@ -431,18 +430,14 @@ void film_hardware_qa_run(const char *token, bool frames, FilmCamera *camera, ch
     for (FilmSensor sensor = FILM_CAMERA_REAR1; sensor <= FILM_CAMERA_FRONT && !ferror(stream); ++sensor) {
         static const char *const sections[] = {"native_rear1", "native_rear2", "native_front"};
         film_camera_close(camera);
-        memset(rows, 0, 6 * sizeof rows[0]);
         film_3ds_native_camera_probe(sensor, rows, log, sensors, show);
         qa_rows(stream, sections[sensor - FILM_CAMERA_REAR1], rows);
     }
     if (!ferror(stream)) {
-        memset(rows, 0, 6 * sizeof rows[0]);
         film_3ds_acceleration_probe(rows, log);
         qa_rows(stream, "cpu_lut_and_gpu_tile", rows);
-        memset(rows, 0, 6 * sizeof rows[0]);
         film_3ds_develop_quality_probe(rows, log);
         qa_rows(stream, "gpu_full_resize", rows);
-        memset(rows, 0, 6 * sizeof rows[0]);
         film_3ds_layer_quality_probe(rows, log);
         qa_rows(stream, "gpu_three_layers", rows);
     }

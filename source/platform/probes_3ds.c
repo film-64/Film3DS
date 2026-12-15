@@ -86,6 +86,7 @@ static unsigned median_index(const FilmCaptureTiming times[3])
 void film_3ds_camera_probe(char rows[6][72], FILE *log, const char *const sensors[4],
                            void (*show)(const FilmImage *, FilmYuv))
 {
+    memset(rows, 0, 6 * sizeof rows[0]);
     for (FilmSensor sensor = FILM_CAMERA_REAR1; sensor <= FILM_CAMERA_FRONT; ++sensor) {
         unsigned row = 2 * (sensor - FILM_CAMERA_REAR1);
         FilmCamera camera = {0};
@@ -229,6 +230,7 @@ cleanup:
 
 void film_3ds_acceleration_probe(char rows[6][72], FILE *log)
 {
+    memset(rows, 0, 6 * sizeof rows[0]);
     FilmFrame frame = {.recipe = film_default_recipe()};
     FilmStatus setup = film_mock_capture(&frame);
     static const unsigned sizes[] = {0, 33, 65};
@@ -248,6 +250,7 @@ void film_3ds_acceleration_probe(char rows[6][72], FILE *log)
 
 void film_3ds_develop_quality_probe(char rows[6][72], FILE *log)
 {
+    memset(rows, 0, 6 * sizeof rows[0]);
     FilmImage fixture = {0};
     FilmStatus status = film_image_alloc(&fixture, 640, 480, FILM_RGB24);
     if (status != FILM_OK) {
@@ -288,6 +291,7 @@ void film_3ds_develop_quality_probe(char rows[6][72], FILE *log)
 
 void film_3ds_layer_quality_probe(char rows[6][72], FILE *log)
 {
+    memset(rows, 0, 6 * sizeof rows[0]);
     for (unsigned i = 0; i < 2; ++i) {
         FilmLayerQuality q;
         unsigned side = 256u << i, row = i * 3;
@@ -379,6 +383,7 @@ static void native_color_probe(const FilmImage *raw, FilmYuv matrix, bool recomm
 void film_3ds_native_camera_probe(FilmSensor sensor, char rows[6][72], FILE *log,
                                   const char *const sensors[4], void (*show)(const FilmImage *, FilmYuv))
 {
+    memset(rows, 0, 6 * sizeof rows[0]);
     FilmImage raw = {640, 480, FILM_YUYV, linearMemAlign(640 * 480 * 2, 0x80)};
     if (!raw.pixels) {
         snprintf(rows[0], sizeof rows[0], "CAM DMA allocation failed");
