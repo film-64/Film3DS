@@ -14,7 +14,7 @@ FilmStatus film_jpeg_write_roll(const char *, const FilmImage *, unsigned, FilmR
 FilmStatus film_dng_write_new(const char *, const FilmFrame *);
 FilmStatus film_dng_verify_original(const char *, const FilmFrame *);
 uint32_t film_roll_source_crc(const FilmImage *);
-FilmStatus film_roll_pair_publish_with_crc(const char *,const FilmFrame *,const FilmRawScene *,
+FilmStatus film_roll_pair_publish_with_crc(const FilmFrame *,const FilmRawScene *,
     const char *,unsigned,const uint32_t *,FilmRollWriteDetail *);
 
 #endif

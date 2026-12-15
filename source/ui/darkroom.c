@@ -208,11 +208,9 @@ FilmStatus film_darkroom_scene_preview(FilmDarkroom *room,const FilmRawScene *sc
     return render_preview(room,recipe,options,s);
 }
 
-FilmStatus film_darkroom_render_output(const char *source, FilmDarkroom *room, const FilmFrame *frame,
+FilmStatus film_darkroom_render_output(FilmDarkroom *room, const FilmFrame *frame,
                                       const FilmRawScene *scene, const FilmLut *lut, const FilmDevelopOptions *options)
 {
-    if (!film_runtime_source_is(source, "film-darkroom-output-render/v1"))
-        return FILM_STATE;
     if (!room || !frame) return FILM_INVALID;
     film_darkroom_discard(room);
     if (scene && options && (options->raw_isp||options->raw_denoise)) return FILM_STATE;
@@ -342,7 +340,7 @@ FilmStatus film_darkroom_prepare_original(const char *originals, const char *pre
     bool shot = raw && settings->shot_curve_mode == 1;
     bool grain = settings->recipe.grain_amount > 0;
     if (status == FILM_OK && raw && pair.id != id && (grain || (shot && !reference.fitted))) {
-        status = film_roll_pair_index("film-roll-pair-index/v1", previews, id, &pair);
+        status = film_roll_pair_index(previews, id, &pair);
         if (status != FILM_OK && !grain) {
             room->failure_phase = "Shot reference";
             status = FILM_STATE;

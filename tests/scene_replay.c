@@ -53,7 +53,7 @@ int main(int argc,char **argv)
         if(getenv("FILM_TEST_FULL")){
             FilmDarkroom view={0},out={0};
             assert(film_darkroom_scene_preview(&view,&scene,&f.recipe,&lut,&o)==FILM_OK);
-            assert(film_darkroom_render_output("film-darkroom-output-render/v1",&out,&f,&scene,&lut,&o)==FILM_OK);
+            assert(film_darkroom_render_output(&out,&f,&scene,&lut,&o)==FILM_OK);
             assert(view.preview.width==640&&view.preview.height==480&&out.preview.width==640&&out.preview.height==480);
             assert(!memcmp(view.preview.pixels,out.preview.pixels,640*480*3));
             film_darkroom_discard(&out);
@@ -67,7 +67,7 @@ int main(int argc,char **argv)
             cold.raw_isp=&reread;
             cold.raw_denoise=decode.raw_denoise;
             fresh.recipe=f.recipe;
-            assert(film_darkroom_render_output("film-darkroom-output-render/v1",&out,&fresh,NULL,&lut,&cold)==FILM_OK);
+            assert(film_darkroom_render_output(&out,&fresh,NULL,&lut,&cold)==FILM_OK);
             assert(out.preview.width==640&&out.preview.height==480);
             assert(!memcmp(view.preview.pixels,out.preview.pixels,640*480*3));
             film_frame_free(&fresh);

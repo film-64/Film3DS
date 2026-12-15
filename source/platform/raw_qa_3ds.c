@@ -77,7 +77,7 @@ bool film_raw_capture_qa(const char *token,const char *recover,bool recover_only
     if (capture.raw_valid) {
         snprintf(path, sizeof path, "%s/capture.dng", directory);
         FilmRollSaveResult original;
-        saved = film_roll_capture_save("film-roll-capture-save/v1", &raw, path, directory, 1, &original);
+        saved = film_roll_capture_save(&raw, path, directory, 1, &original);
         fprintf(raw_trace, "QA stage=source_roundtrip status=%s written=%u write=%s verify=%s\n",
             film_status_name(saved), original.written, film_status_name(original.write_status),
             film_status_name(original.verification_status));

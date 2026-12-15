@@ -86,7 +86,7 @@ static void interrupted_dng(void)
         if (film_image_alloc(&raw.source, 640, 480, FILM_RAW10_RGGB) != FILM_OK) _exit(3);
         memset(raw.source.pixels, 0, 614400);
         FilmRollSaveResult result;
-        FilmStatus status = film_roll_capture_save("film-roll-capture-save/v1", &raw, path, directory, 1, &result);
+        FilmStatus status = film_roll_capture_save(&raw, path, directory, 1, &result);
         film_frame_free(&raw);
         _exit(status == FILM_IO && !result.written && result.verification_status != FILM_OK ? 0 : 4);
     }
@@ -370,12 +370,12 @@ static void export_current_color_without_preview(void)
     FilmDarkroom room = {0};
     assert(film_darkroom_adjust(&frame.recipe, DARKROOM_SATURATION, 1));
     assert(film_darkroom_adjust(&frame.recipe, DARKROOM_SATURATION, 1));
-    assert(film_darkroom_render_output("film-darkroom-output-render/v1", &room, &frame, &scene, NULL, NULL) == FILM_OK);
+    assert(film_darkroom_render_output(&room, &frame, &scene, NULL, NULL) == FILM_OK);
     assert(film_darkroom_finish(&room, true, plus) == FILM_OK);
     assert(film_darkroom_adjust(&frame.recipe, DARKROOM_SATURATION, -1));
     assert(film_darkroom_adjust(&frame.recipe, DARKROOM_SATURATION, -1));
     assert(!room.preview.pixels && frame.recipe.tone.value[FILM_TONE_SATURATION] == 0);
-    assert(film_darkroom_render_output("film-darkroom-output-render/v1", &room, &frame, &scene, NULL, NULL) == FILM_OK);
+    assert(film_darkroom_render_output(&room, &frame, &scene, NULL, NULL) == FILM_OK);
     assert(film_darkroom_finish(&room, true, neutral) == FILM_OK);
     verify_darkroom_jpeg(plus);
     verify_darkroom_jpeg(neutral);

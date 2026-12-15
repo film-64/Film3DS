@@ -190,7 +190,7 @@ static void grain_and_pair(void)
     assert(film_darkroom_finish(&room,true,saved)==FILM_OK&&grain_calls==1);
     FILE *a=fopen(expected,"rb"),*b=fopen(saved,"rb");assert(a&&b);int x,y;
     do{x=fgetc(a);y=fgetc(b);assert(x==y);}while(x!=EOF);fclose(a);fclose(b);unlink(saved);
-    assert(film_darkroom_render_output("film-darkroom-output-render/v1",&room,&frame,NULL,NULL,&options)==FILM_OK);
+    assert(film_darkroom_render_output(&room,&frame,NULL,NULL,&options)==FILM_OK);
     assert(grain_calls==2&&!room.composition_view.pixels&&!room.canvas.pixels);
     assert(film_darkroom_finish(&room,true,saved)==FILM_OK&&grain_calls==2);
     a=fopen(expected,"rb");b=fopen(saved,"rb");assert(a&&b);

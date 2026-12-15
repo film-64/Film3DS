@@ -34,7 +34,7 @@ int main(int argc,char **argv)
         for(int j=0;j<3;j++){
             FilmDarkroom room={0};
             if(j==2)frame.recipe.grain_seed++;
-            assert(film_darkroom_render_output("film-darkroom-output-render/v1",&room,&frame,
+            assert(film_darkroom_render_output(&room,&frame,
                 j?&scene:NULL,&lut,&opts)==FILM_OK);
             char path[512];
             int n=snprintf(path,sizeof path,"%s/%02d-%d.jpg",argv[2],i-4,j);

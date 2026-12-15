@@ -351,7 +351,6 @@ static FilmStatus warm_lut(FilmLut *lut)
 static FilmStatus develop(const FilmFrame *frame, const FilmLut *lut,
                           const FilmDevelopOptions *options, FilmImage *out, FilmDevelopCanvas *canvas)
 {
-    if (!film_runtime_source_valid("film-darkroom/v1")) return FILM_STATE;
     if (!frame || !valid_image(&frame->source) || (!out && !canvas) || out == &frame->source) return FILM_INVALID;
     const FilmRecipe *p = &frame->recipe;
     FilmStatus status = film_recipe_validate(p);
@@ -470,7 +469,6 @@ static FilmStatus develop(const FilmFrame *frame, const FilmLut *lut,
 
 FilmStatus film_raw_prepared_halation(FilmRawPrepared *prepared)
 {
-    if(!film_runtime_source_valid("film-app-raw-canvas/v1"))return FILM_STATE;
     if(!prepared||!prepared->pixels)return FILM_INVALID;
     FilmImage mask={0};FilmStatus status=film_image_alloc(&mask,prepared->width,prepared->height,FILM_RGB24);
     if(status!=FILM_OK)return status;
@@ -515,7 +513,6 @@ void film_develop_canvas_free(FilmDevelopCanvas *canvas)
 FilmStatus film_develop_canvas_render(const FilmDevelopCanvas *canvas, const FilmRecipe *p,
                                       const FilmDevelopOptions *options, bool full_preview, FilmImage *out)
 {
-    if (!film_runtime_source_valid(full_preview ? "film-darkroom/v1" : "film-darkroom-save/v1")) return FILM_STATE;
     if (!canvas || !canvas->pixels || !out || !film_image_bytes(canvas->width,canvas->height,FILM_RGB24) ||
         film_recipe_validate(p)!=FILM_OK || (options && options->adaptive_grain && (unsigned)options->grain>=FILM_GRAIN_COUNT))
         return FILM_INVALID;
@@ -559,7 +556,6 @@ FilmStatus film_develop_canvas_render(const FilmDevelopCanvas *canvas, const Fil
 FilmStatus film_develop_canvas_render_pair(const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
     const FilmDevelopOptions *options,FilmImage *context,FilmImage *output)
 {
-    if(!film_runtime_source_valid("film-darkroom-render-pair/v1"))return FILM_STATE;
     if(!canvas||!context||!output||context==output||context->pixels||output->pixels)return FILM_INVALID;
     FilmImage final={0},view={0},inset={0};
     FilmStatus s=film_develop_canvas_render(canvas,recipe,options,false,&final);

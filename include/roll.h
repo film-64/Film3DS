@@ -32,10 +32,10 @@ typedef struct {
     FilmStatus write_status, verification_status, preview_status;
     uint64_t write_finished_tick, verify_finished_tick;
 } FilmRollSaveResult;
-FilmStatus film_roll_capture_save(const char *,const FilmFrame *,const char *,const char *,unsigned,FilmRollSaveResult *);
-FilmStatus film_roll_capture_save_timed(const char *, const FilmFrame *, const char *, const char *,
+FilmStatus film_roll_capture_save(const FilmFrame *,const char *,const char *,unsigned,FilmRollSaveResult *);
+FilmStatus film_roll_capture_save_timed(const FilmFrame *, const char *, const char *,
                                         unsigned, FilmRollSaveResult *, uint64_t (*clock)(void));
-FilmStatus film_roll_pair_publish(const char *,const FilmFrame *,const FilmRawScene *,const char *,unsigned);
+FilmStatus film_roll_pair_publish(const FilmFrame *,const FilmRawScene *,const char *,unsigned);
 /* Explicit preparation only. F3C is a disposable local linear scene cache,
  * not an original or a JPEG-derived darkroom input. No background repair. */
 /* Optional outputs take ownership of the just-decoded scene and its recipe.
@@ -44,8 +44,8 @@ FilmStatus film_roll_pair_publish(const char *,const FilmFrame *,const FilmRawSc
 const char *film_roll_decode_last_stage(void);
 int film_roll_decode_last_errno(void);
 const char *film_roll_pair_publish_last_stage(void);
-FilmStatus film_roll_decode(const char *,const char *,const char *,unsigned,FilmRawScene *,FilmRecipe *);
-FilmStatus film_roll_decode_load(const char *,const char *,const char *,unsigned,FilmRawScene *);
+FilmStatus film_roll_decode(const char *,const char *,unsigned,FilmRawScene *,FilmRecipe *);
+FilmStatus film_roll_decode_load(const char *,const char *,unsigned,FilmRawScene *);
 /* Resident decoded RAW scene. Its calibration key belongs to these pixels.
  * The caller initializes the cache to zero and discards it when leaving a photo. */
 typedef struct {
@@ -59,11 +59,11 @@ void film_roll_scene_discard(FilmRollScene *);
  * and format zero; a nonzero format denotes a successfully loaded original. */
 FilmStatus film_roll_scene_load(const char *originals, const char *previews, unsigned id,
                                 FilmRollScene *, FilmPixelFormat *, FilmFrame *);
-FilmStatus film_roll_pair_index(const char *,const char *,unsigned,FilmRollPair *);
+FilmStatus film_roll_pair_index(const char *,unsigned,FilmRollPair *);
 /* Stable source binding used by F3I and the optional F3EM RAW look record. */
 uint32_t film_roll_frame_crc(const FilmFrame *);
 uint32_t film_roll_source_crc(const FilmImage *);
-FilmStatus film_roll_jpeg_preview(const char *,const char *,unsigned,FilmRollPair *,FilmImage *);
+FilmStatus film_roll_jpeg_preview(const char *,unsigned,FilmRollPair *,FilmImage *);
 FilmStatus film_roll_export_preview(const char *,FilmImage *);
 FilmStatus film_roll_export_thumbnail(const char *,FilmImage *);
 enum { FILM_ROLL_EXPORT_NAME_BYTES = 15 };
@@ -82,10 +82,10 @@ size_t film_roll_marked_exports(const FilmRollExport *, size_t count);
 size_t film_roll_delete_exports(const char *, FilmRollExport *, size_t *, size_t *, FILE *);
 bool film_roll_export_name_valid(const char *);
 FilmStatus film_roll_delete_export(const char *directory, const char *name);
-FilmStatus film_roll_pair_verify(const char *,const FilmFrame *,const FilmRollPair *);
+FilmStatus film_roll_pair_verify(const FilmFrame *,const FilmRollPair *);
 FilmStatus film_roll_read_paired_frame(const char *, const FilmRollPair *, FilmFrame *);
 FilmStatus film_roll_open_original(const char *, const char *, unsigned, FilmFrame *, FilmRollPair *);
-FilmStatus film_roll_prepare_catalog(const char *,const char *,const char *,const uint16_t *,unsigned,
+FilmStatus film_roll_prepare_catalog(const char *,const char *,const uint16_t *,unsigned,
     bool (*)(unsigned,unsigned,unsigned));
 size_t film_roll_grid_first(size_t first, size_t selection, size_t count);
 size_t film_roll_grid_move(size_t selection, size_t count, int dx, int dy);

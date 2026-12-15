@@ -535,7 +535,7 @@ static bool roll_prepare_grid(void)
         changed=true;thumb->id=id;thumb->ready=false;if(!id||!thumb->allocated)continue;
         FilmImage image={0};
         FilmStatus status = app.roll_jpg ? roll_load_jpeg(index, true, &image) :
-            film_roll_jpeg_preview("film-roll-jpeg-preview/v1",PREVIEWS,(unsigned)id,NULL,&image);
+            film_roll_jpeg_preview(PREVIEWS,(unsigned)id,NULL,&image);
         if(status==FILM_OK){
             C3D_FrameSync();
             roll_upload_thumbnail(thumb,id,&image);
@@ -558,7 +558,7 @@ static void roll_show_selection(void)
     const char *basename = strrchr(original, '/');
     snprintf(app.roll_file_name, sizeof app.roll_file_name, "%s", basename ? basename + 1 : original);
     FilmImage image={0};
-    FilmStatus status=film_roll_jpeg_preview("film-roll-jpeg-preview/v1",PREVIEWS,id,NULL,&image);
+    FilmStatus status=film_roll_jpeg_preview(PREVIEWS,id,NULL,&image);
     if(status==FILM_OK){
         show_image(&image,FILM_601_FULL);
         roll_show_thumbnail(app.ui.selection, app.roll.first, id, &image);
@@ -735,7 +735,7 @@ static void decode_roll_step(void)
     bool selected=id==app.photos[app.ui.selection];
     FilmRawScene temporary = {0};
     FilmRawScene *scene = selected ? &app.decoded.scene : &temporary;
-    FilmStatus status=film_roll_decode("film-roll-decode/v1",ROLLS,PREVIEWS,id,
+    FilmStatus status=film_roll_decode(ROLLS,PREVIEWS,id,
         selected || batch_develop ? scene : NULL,selected?&app.decoded.recipe:NULL);
     bool decoded = status == FILM_OK;
     if(decoded&&app.decoded.scene.pixels){app.decoded.id=id;}
@@ -984,7 +984,7 @@ static void save_capture(void *argument)
     atomic_store(&save->camera->shutter_phase, FILM_SHUTTER_SAVING);
     char path[64];
     snprintf(path, sizeof path, ROLLS "ROLL%04u.DNG", save->id);
-    FilmStatus saved = film_roll_capture_save_timed("film-roll-capture-save/v1", &save->frame,
+    FilmStatus saved = film_roll_capture_save_timed(&save->frame,
                                            path, PREVIEWS, save->id, &save->result, shutter_ticks);
     if (saved == FILM_OK && save->acquisition.camera_outcome != FILM_RAW_CAMERA_LOST) {
         if (save->shutter_intent == FILM_SHUTTER_SHOT_REFERENCE || save->shutter_intent==FILM_SHUTTER_DR) {
@@ -1265,7 +1265,7 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
     }
     if (status == FILM_OK) {
         if (output_only)
-            status = film_darkroom_render_output("film-darkroom-output-render/v1", room, &frame,
+            status = film_darkroom_render_output(room, &frame,
                                                 raw ? scene : NULL, lut, &options);
         else if (raw)
             status = film_darkroom_scene_preview(room, use_half?&half:scene, &frame.recipe, lut, &options);

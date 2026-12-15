@@ -51,9 +51,8 @@ static FilmStatus encoded(const char *name,uint8_t **data,size_t *bytes)
     size_t n=fread(p,1,JPEG_LIMIT,f);bool ok=!ferror(f)&&fgetc(f)==EOF;if(fclose(f))ok=false;
     if(!ok){free(p);return FILM_CORRUPT;}*data=p;*bytes=n;return FILM_OK;
 }
-FilmStatus film_roll_pair_index(const char *source,const char *directory,unsigned id,FilmRollPair *out)
+FilmStatus film_roll_pair_index(const char *directory,unsigned id,FilmRollPair *out)
 {
-    if(!film_runtime_source_is(source,"film-roll-pair-index/v1"))return FILM_STATE;
     char name[512];if(!out||path(name,sizeof name,directory,id,"F3I")!=FILM_OK)return FILM_INVALID;
     FILE *f=fopen(name,"rb");if(!f)return FILM_IO;uint8_t b[INDEX_BYTES];
     bool ok=fread(b,1,sizeof b,f)==sizeof b&&fgetc(f)==EOF&&!ferror(f);if(fclose(f))ok=false;
@@ -62,11 +61,10 @@ FilmStatus film_roll_pair_index(const char *source,const char *directory,unsigne
     if(!shape(pair.width,pair.height,pair.format))return FILM_CORRUPT;
     *out=pair;return FILM_OK;
 }
-FilmStatus film_roll_jpeg_preview(const char *source,const char *directory,unsigned id,FilmRollPair *pair_out,FilmImage *out)
+FilmStatus film_roll_jpeg_preview(const char *directory,unsigned id,FilmRollPair *pair_out,FilmImage *out)
 {
-    if(!film_runtime_source_is(source,"film-roll-jpeg-preview/v1"))return FILM_STATE;
     if(!out||out->pixels)return FILM_INVALID;
-    FilmRollPair pair={0};FilmStatus s=film_roll_pair_index("film-roll-pair-index/v1",directory,id,&pair);
+    FilmRollPair pair={0};FilmStatus s=film_roll_pair_index(directory,id,&pair);
     if(s!=FILM_OK)return s;
     char name[512];s=path(name,sizeof name,directory,id,"JPG");uint8_t *data=NULL;size_t bytes=0;
     if(s==FILM_OK)s=encoded(name,&data,&bytes);
@@ -112,11 +110,9 @@ FilmStatus film_roll_export_thumbnail(const char *path, FilmImage *out)
 {
     return open_roll_export(path, out, true);
 }
-FilmStatus film_roll_pair_publish_with_crc(const char *source,const FilmFrame *frame,const FilmRawScene *scene,
+FilmStatus film_roll_pair_publish_with_crc(const FilmFrame *frame,const FilmRawScene *scene,
     const char *directory,unsigned id,const uint32_t *known_crc,FilmRollWriteDetail *detail)
 {
-    if (!film_runtime_source_is(source, "film-roll-pair-publish/v1") &&
-        !film_runtime_source_is(source, "film-roll-decode/v1")) return FILM_STATE;
     if(!frame||!frame->source.pixels||!shape(frame->source.width,frame->source.height,frame->source.format))return FILM_INVALID;
     if(scene&&(!scene->pixels||frame->source.format!=FILM_RAW10_RGGB||scene->width!=frame->source.width||scene->height!=frame->source.height))return FILM_INVALID;
     uint32_t source_crc = known_crc ? *known_crc : film_roll_frame_crc(frame);
@@ -155,22 +151,20 @@ FilmStatus film_roll_pair_publish_with_crc(const char *source,const FilmFrame *f
     if(s==FILM_OK)publish_stage="complete";
     return s;
 }
-FilmStatus film_roll_pair_publish(const char *source,const FilmFrame *frame,const FilmRawScene *scene,const char *directory,unsigned id)
+FilmStatus film_roll_pair_publish(const FilmFrame *frame,const FilmRawScene *scene,const char *directory,unsigned id)
 {
-    return film_roll_pair_publish_with_crc(source,frame,scene,directory,id,NULL,NULL);
+    return film_roll_pair_publish_with_crc(frame,scene,directory,id,NULL,NULL);
 }
-FilmStatus film_roll_pair_verify(const char *source,const FilmFrame *frame,const FilmRollPair *pair)
+FilmStatus film_roll_pair_verify(const FilmFrame *frame,const FilmRollPair *pair)
 {
-    if(!film_runtime_source_is(source,"film-roll-original-open/v1"))return FILM_STATE;
     if(!frame||!pair||!frame->source.pixels||!shape(frame->source.width,frame->source.height,frame->source.format))return FILM_INVALID;
     return pair->format==frame->source.format&&pair->width==frame->source.width&&pair->height==frame->source.height&&
         pair->source_crc==film_roll_frame_crc(frame)?FILM_OK:FILM_CORRUPT;
 }
 
-FilmStatus film_roll_prepare_catalog(const char *source,const char *originals,const char *previews,const uint16_t *ids,unsigned count,
+FilmStatus film_roll_prepare_catalog(const char *originals,const char *previews,const uint16_t *ids,unsigned count,
     bool (*notify)(unsigned,unsigned,unsigned))
 {
-    if(!film_runtime_source_is(source,"film-preview-catalog-prepare/v1"))return FILM_STATE;
     if(!originals||!previews||(!ids&&count)||count>9999)return FILM_INVALID;
     for(unsigned i=0;i<count;++i){
         if(!ids[i]||ids[i]>9999||(i&&ids[i]<=ids[i-1]))return FILM_INVALID;
@@ -182,25 +176,24 @@ FilmStatus film_roll_prepare_catalog(const char *source,const char *originals,co
         if(status==FILM_OK)status=film_frame_read(name,&frame);
         if(status!=FILM_OK){film_frame_free(&frame);return status;}
         FilmRollPair pair={0};FilmImage image={0};
-        status=film_roll_jpeg_preview("film-roll-jpeg-preview/v1",previews,ids[i],&pair,&image);
+        status=film_roll_jpeg_preview(previews,ids[i],&pair,&image);
         film_image_free(&image);
-        if(status==FILM_OK)status=film_roll_pair_verify("film-roll-original-open/v1",&frame,&pair);
+        if(status==FILM_OK)status=film_roll_pair_verify(&frame,&pair);
         /* Only missing/corrupt derived data is repairable; allocation and
          * other errors are surfaced without a second compute attempt. */
         if(status==FILM_CORRUPT||status==FILM_IO)
-            status=film_roll_pair_publish("film-roll-pair-publish/v1",&frame,NULL,previews,ids[i]);
+            status=film_roll_pair_publish(&frame,NULL,previews,ids[i]);
         film_frame_free(&frame);if(status!=FILM_OK)return status;
     }
     return FILM_OK;
 }
 
-FilmStatus film_roll_capture_save_timed(const char *source,const FilmFrame *frame,
+FilmStatus film_roll_capture_save_timed(const FilmFrame *frame,
     const char *original,const char *previews,unsigned id,FilmRollSaveResult *result,
     uint64_t (*clock)(void))
 {
     if(!result)return FILM_INVALID;
     *result=(FilmRollSaveResult){.write_status=FILM_STATE,.verification_status=FILM_STATE,.preview_status=FILM_STATE};
-    if(!film_runtime_source_is(source,"film-roll-capture-save/v1"))return FILM_STATE;
     if(!frame||!original||!previews||!id||id>9999)return FILM_INVALID;
     if(frame->source.format!=FILM_RAW10_RGGB)return result->write_status=FILM_UNSUPPORTED;
     size_t length=strlen(original);
@@ -220,16 +213,16 @@ FilmStatus film_roll_capture_save_timed(const char *source,const FilmFrame *fram
 }
 
 
-FilmStatus film_roll_capture_save(const char *source, const FilmFrame *frame, const char *original,
+FilmStatus film_roll_capture_save(const FilmFrame *frame, const char *original,
     const char *previews, unsigned id, FilmRollSaveResult *result)
 {
-    return film_roll_capture_save_timed(source, frame, original, previews, id, result, NULL);
+    return film_roll_capture_save_timed(frame, original, previews, id, result, NULL);
 }
 
 FilmStatus film_roll_read_paired_frame(const char *path, const FilmRollPair *pair, FilmFrame *frame)
 {
     FilmStatus status = film_frame_read(path, frame);
-    if (status == FILM_OK) status = film_roll_pair_verify("film-roll-original-open/v1", frame, pair);
+    if (status == FILM_OK) status = film_roll_pair_verify(frame, pair);
     if (status != FILM_OK) film_frame_free(frame);
     return status;
 }
@@ -237,7 +230,7 @@ FilmStatus film_roll_read_paired_frame(const char *path, const FilmRollPair *pai
 FilmStatus film_roll_open_original(const char *directory, const char *previews, unsigned id,
                                   FilmFrame *frame, FilmRollPair *pair)
 {
-    FilmStatus status = film_roll_pair_index("film-roll-pair-index/v1", previews, id, pair);
+    FilmStatus status = film_roll_pair_index(previews, id, pair);
     char path[512];
     if (status == FILM_OK) status = film_roll_original_path(path, sizeof path, directory, id);
     return status == FILM_OK ? film_roll_read_paired_frame(path, pair, frame) : status;

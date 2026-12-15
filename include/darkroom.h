@@ -82,7 +82,7 @@ FilmStatus film_darkroom_preview(FilmDarkroom *room, const FilmFrame *frame,
 FilmStatus film_darkroom_scene_preview(FilmDarkroom *,const FilmRawScene *,const FilmRecipe *,
                                       const FilmLut *,const FilmDevelopOptions *);
 /* Build only the full-quality output crop for the caller to encode. */
-FilmStatus film_darkroom_render_output(const char *, FilmDarkroom *, const FilmFrame *,
+FilmStatus film_darkroom_render_output(FilmDarkroom *, const FilmFrame *,
                                       const FilmRawScene *, const FilmLut *, const FilmDevelopOptions *);
 void film_darkroom_discard(FilmDarkroom *room);
 /* Non-SELECT input releases the preview and continues normal key dispatch. */

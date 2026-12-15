@@ -220,7 +220,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("memcpy(app.pending_export_name, filename, sizeof filename)", publish)
         self.assertIn("film_darkroom_finish_versioned(room, EXPORTS, id, filename, sizeof filename)", publish)
         render=text.split("static FilmStatus render_darkroom",1)[1].split("static void preview_darkroom",1)[0]
-        self.assertIn('film_darkroom_render_output("film-darkroom-output-render/v1"',render)
+        self.assertIn('film_darkroom_render_output(',render)
         self.assertNotIn("show_image(",render)
         display=text.split("static void preview_darkroom(bool output_only)\n{",1)[1].split("static void white_balance_input",1)[0]
         self.assertLess(display.index("if (output_only) return;"),display.index("show_image(&app.room.composition_view"))

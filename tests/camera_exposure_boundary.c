@@ -325,10 +325,10 @@ static void shutter(bool fail_recovery, bool corrupt_raw, bool timeout, unsigned
         FilmRollSaveResult save;
         char missing[128];
         snprintf(missing, sizeof missing, "%s/no-directory/ROLL0001.DNG", dir);
-        assert(film_roll_capture_save("film-roll-capture-save/v1", &frame, missing, dir, 1, &save) == FILM_IO);
+        assert(film_roll_capture_save(&frame, missing, dir, 1, &save) == FILM_IO);
         assert(!save.written && save.write_status == FILM_IO && save.verification_status != FILM_OK &&
                frame.source.pixels && cam.initialized == !fail_recovery);
-        assert(film_roll_capture_save_timed("film-roll-capture-save/v1", &frame, path, dir, 1, &save,
+        assert(film_roll_capture_save_timed(&frame, path, dir, 1, &save,
                                            svcGetSystemTick) == FILM_OK);
         assert(result.camera_done_tick < save.write_finished_tick && save.write_finished_tick < save.verify_finished_tick);
         assert(save.written && save.verification_status == FILM_OK && save.preview_status == FILM_STATE);
