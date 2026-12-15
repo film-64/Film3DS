@@ -1,3 +1,4 @@
+#include "darkroom.h"
 #include "exposure_matrix.h"
 #include "camera_dr.h"
 #include <assert.h>
@@ -55,6 +56,28 @@ static void exercise(void)
     assert(fabsf(options.raw_shadows-m.shot.shadows)<1e-7f);
     assert(options.raw_local==0);
     assert(recipe.output_tone.value[FILM_TONE_MID]==.2f);
+    FilmDarkroomPreset preset = film_darkroom_preset_default();
+    preset.shot_curve_mode = 1;
+    preset.raw_local = .4f;
+    preset.chroma_denoise = .6f;
+    FilmRecipe resolved;
+    FilmDevelopOptions resolved_options;
+    assert(film_darkroom_prepare(&preset,&scene,NULL,&resolved,&resolved_options)==FILM_STATE);
+    assert(film_darkroom_prepare(&preset,&scene,&m,&resolved,&resolved_options)==FILM_OK);
+    assert(resolved.input_tone.value[FILM_TONE_EV]==m.shot.ev);
+    assert(resolved_options.raw_midtones==m.shot.midtones && resolved_options.raw_shoulder==m.shot.shoulder);
+    assert(!resolved_options.raw_local && !resolved_options.chroma_denoise && !resolved_options.raw_denoise);
+    assert(preset.raw_local==.4f && preset.chroma_denoise==.6f);
+    assert(film_darkroom_prepare(&preset,NULL,NULL,&resolved,&resolved_options)==FILM_OK);
+    assert(resolved_options.chroma_denoise==.6f && resolved_options.raw_local==.4f);
+    assert(resolved_options.grain_size==preset.grain_size && resolved_options.grain==preset.grain);
+    preset.shot_curve_mode = 3;
+    float metered;
+    assert(film_scene_meter(&scene,&metered)==FILM_OK);
+    assert(film_darkroom_prepare(&preset,&scene,NULL,&resolved,&resolved_options)==FILM_OK);
+    assert(resolved_options.meter_ev==metered && !resolved_options.chroma_denoise);
+    preset.grain=FILM_GRAIN_COUNT;
+    assert(film_darkroom_prepare(&preset,&scene,NULL,&resolved,&resolved_options)==FILM_INVALID);
     assert(film_exposure_curve_apply(&m.neutral,&recipe,&options)==FILM_OK);
     assert(recipe.input_tone.value[FILM_TONE_EV]==0);
     assert(options.raw_shadows==0&&options.raw_midtones==0&&options.raw_highlights==0&&options.raw_shoulder==0);

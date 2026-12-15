@@ -7,7 +7,7 @@
 
 FilmStatus film_raw_import(const char *source,const char *input,const char *output)
 {
-    if(!source||strcmp(source,"film-app-raw-import/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!film_runtime_source_is(source, "film-app-raw-import/v1"))return FILM_STATE;
     if(!input||!output)return FILM_INVALID;
     struct stat st;if(!stat(output,&st)||errno!=ENOENT)return FILM_STATE;
     FilmFrame frame={.recipe=film_default_recipe(),.camera=1};

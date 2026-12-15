@@ -95,12 +95,21 @@ class NativeTests(unittest.TestCase):
         self.assertFalse(decode['lane_admission'] or decode['camera_calls'] or decode['writes'])
         self.assertIsNone(decode['override']);self.assertEqual(decode['proof'],'none')
 
-    def test_frozen_legacy_header_does_not_admit_native_sources(self):
-        legacy={k:v for k,v in CONTRACT_MATRIX.items() if not k.startswith('film-native-')}
-        generated=header(legacy)
-        for source in CONTRACT_MATRIX:
-            if source.startswith('film-native-'):
-                self.assertNotIn('!strcmp(source, "'+source+'")',generated)
+    def test_generated_source_lookup(self):
+        legacy = {k:v for k,v in CONTRACT_MATRIX.items() if not k.startswith('film-native-')}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, matrix in [('current', CONTRACT_MATRIX), ('legacy', legacy)]:
+                source = Path(tmp) / (name + '.c')
+                library = source.with_suffix('.so')
+                source.write_text(header(matrix) +
+                    'int accepts(const char *s) { return film_runtime_source_valid(s); }\n')
+                subprocess.run(['cc', '-std=c11', '-shared', '-fPIC', str(source), '-o', str(library)], check=True)
+                accepts = ctypes.CDLL(str(library)).accepts
+                accepts.argtypes = [ctypes.c_char_p]
+                self.assertFalse(accepts(None))
+                for key in [*CONTRACT_MATRIX, '', 'unknown', 'scheduler_decision:admitted']:
+                    self.assertEqual(bool(accepts(key.encode())), key in matrix, (name, key))
+                    self.assertFalse(accepts((key + '-invalid').encode()))
 
     def test_actual_baseline_and_progressive_jpeg(self):
         for progressive in (False,True):

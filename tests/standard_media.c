@@ -213,6 +213,17 @@ static void gesture(void)
     assert(!film_debug_mode_key(&state,0));assert(!film_debug_mode_key(NULL,1));
     puts("PASS AABB up-up down-down debug ON/OFF and malformed gesture rejection");
 }
+static void write_checked_preset(const char *path, unsigned char *record, size_t n)
+{
+    uint32_t crc=UINT32_MAX;
+    for (size_t i=0;i<n-4;i++) {
+        crc^=record[i];
+        for (unsigned j=0;j<8;j++) crc=(crc>>1)^((crc&1)?0xedb88320u:0);
+    }
+    for (unsigned i=0;i<4;i++) record[n-4+i]=(unsigned char)(~crc>>(8*i));
+    FILE *file=fopen(path,"wb");assert(file && fwrite(record,1,n,file)==n && !fclose(file));
+}
+
 static void retired_isp_presets(const char *path)
 {
     FilmDarkroomPreset preset=film_darkroom_preset_default(), readback={0};
@@ -229,18 +240,25 @@ static void retired_isp_presets(const char *path)
         assert(film_darkroom_preset_write(path,&preset,&detail)==FILM_INVALID);
         /* F3DP has a 48-byte options trailer including its CRC. */
         record[n-48+2]=id;
-        uint32_t crc=UINT32_MAX;
-        for (size_t i=0;i<n-4;i++) {
-            crc^=record[i];
-            for (unsigned j=0;j<8;j++) crc=(crc>>1)^((crc&1)?0xedb88320u:0);
-        }
-        for (unsigned i=0;i<4;i++) record[n-4+i]=(unsigned char)(~crc>>(8*i));
-        file=fopen(path,"wb");assert(file && fwrite(record,1,n,file)==n && !fclose(file));
+        write_checked_preset(path, record, n);
         FilmStatus status=film_darkroom_preset_read(path,&readback);
         if (id==4) assert(status==FILM_CORRUPT);
         else assert(status==FILM_OK && readback.raw_calibration==0 &&
                     readback.recipe.white_balance.kelvin==4200);
     }
+    record[n-48+2]=0;
+    /* A valid checksum cannot make out-of-range or NaN options valid. */
+    for (unsigned field=0;field<10;field++) {
+        unsigned char *value=record+n-44+4*field, saved[4];
+        memcpy(saved,value,4);
+        memset(value,0xff,4);
+        write_checked_preset(path,record,n);
+        assert(film_darkroom_preset_read(path,&readback)==FILM_CORRUPT);
+        memcpy(value,saved,4);
+    }
+    memset(record+n-44,0,4);
+    write_checked_preset(path,record,n);
+    assert(film_darkroom_preset_read(path,&readback)==FILM_CORRUPT);
     assert(!unlink(path));
 }
 

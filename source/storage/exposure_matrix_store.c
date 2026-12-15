@@ -50,7 +50,7 @@ static FilmExposureCurve get_curve(const uint8_t *p)
                             get_float(p+12),get_float(p+16)};}
 FilmStatus film_exposure_matrix_write(const char *source,const char *directory,const FilmExposureMatrix *m)
 {
-    if(!source||strcmp(source,"film-exposure-matrix-write/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!film_runtime_source_is(source, "film-exposure-matrix-write/v1"))return FILM_STATE;
     char path[512];FilmStatus s=matrix_path(path,sizeof path,directory,m?m->id:0);
     if(s!=FILM_OK||!valid(m))return FILM_INVALID;
     uint8_t b[MATRIX_BYTES]={'F','3','E','M'};
@@ -68,7 +68,7 @@ FilmStatus film_exposure_matrix_write(const char *source,const char *directory,c
 FilmStatus film_exposure_matrix_read(const char *source,const char *directory,unsigned id,
                                     uint32_t source_crc,FilmExposureMatrix *out)
 {
-    if(!source||strcmp(source,"film-exposure-matrix-read/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!film_runtime_source_is(source, "film-exposure-matrix-read/v1"))return FILM_STATE;
     char path[512];FilmStatus s=matrix_path(path,sizeof path,directory,id);
     if(s!=FILM_OK||!out)return FILM_INVALID;
     FILE *f=fopen(path,"rb");if(!f)return errno==ENOENT?FILM_IO:FILM_IO;

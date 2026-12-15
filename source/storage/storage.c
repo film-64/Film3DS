@@ -318,19 +318,28 @@ void film_darkroom_preset_normalize(FilmDarkroomPreset *preset)
     }
 }
 
+static bool preset_options_valid(const FilmDarkroomPreset *preset)
+{
+    return (unsigned)preset->grain < FILM_GRAIN_COUNT &&
+        film_darkroom_isp_valid(preset->raw_calibration) && preset->shot_curve_mode <= 3;
+}
+
+static bool preset_value_valid(unsigned index, float value)
+{
+    static const float minima[] = {.25f,0,0,0,0,-2.5f,-2.5f,-2.5f,0,0};
+    static const float maxima[] = {4,2,2,2,1,2.5f,2.5f,2.5f,.95f,1};
+    return isfinite(value) && value >= minima[index] && value <= maxima[index];
+}
+
 static FilmStatus preset_record(uint8_t data[PRESET_BYTES], const FilmDarkroomPreset *preset)
 {
     if (!preset || film_recipe_validate(&preset->recipe) != FILM_OK ||
-        (unsigned)preset->grain >= FILM_GRAIN_COUNT || !film_darkroom_isp_valid(preset->raw_calibration) ||
-        preset->shot_curve_mode > 3) return FILM_INVALID;
+        !preset_options_valid(preset)) return FILM_INVALID;
     const float values[] = {preset->grain_size, preset->grain_shadow, preset->grain_mid,
         preset->grain_highlight, preset->chroma_denoise, preset->raw_shadows,
         preset->raw_midtones, preset->raw_highlights, preset->raw_shoulder, preset->raw_local};
-    const float minima[] = {.25f,0,0,0,0,-2.5f,-2.5f,-2.5f,0,0};
-    const float maxima[] = {4,2,2,2,1,2.5f,2.5f,2.5f,.95f,1};
     memset(data, 0, PRESET_BYTES);
     memcpy(data, "F3DP", 4);
-    put32(data + 4, 1);
     pack_recipe(data, 6, &preset->recipe);
     uint8_t *options = data + PRESET_OPTIONS;
     options[0] = preset->grain;
@@ -338,10 +347,9 @@ static FilmStatus preset_record(uint8_t data[PRESET_BYTES], const FilmDarkroomPr
     options[2] = preset->raw_calibration;
     options[3] = preset->shot_curve_mode;
     for (unsigned i = 0; i < sizeof values / sizeof *values; ++i) {
-        if (!isfinite(values[i]) || values[i] < minima[i] || values[i] > maxima[i]) return FILM_INVALID;
+        if (!preset_value_valid(i, values[i])) return FILM_INVALID;
         put_float(options + 4 + i * 4, values[i] == 0 ? 0 : values[i]);
     }
-    put32(data + PRESET_BYTES - 4, ~crc32(UINT32_MAX, data, PRESET_BYTES - 4));
     return FILM_OK;
 }
 
@@ -365,7 +373,7 @@ typedef struct {
     int error;
 } PresetSlot;
 
-static FilmStatus decode_preset_record(uint8_t data[PRESET_BYTES], PresetSlot *slot)
+static FilmStatus decode_preset_record(const uint8_t data[PRESET_BYTES], PresetSlot *slot)
 {
     uint32_t version = get32(data + 4), generation = get32(data + 8);
     if (memcmp(data, "F3DP", 4) || (version != 1 && version != 2) ||
@@ -384,8 +392,11 @@ static FilmStatus decode_preset_record(uint8_t data[PRESET_BYTES], PresetSlot *s
     float *values[] = {&preset.grain_size, &preset.grain_shadow, &preset.grain_mid,
         &preset.grain_highlight, &preset.chroma_denoise, &preset.raw_shadows,
         &preset.raw_midtones, &preset.raw_highlights, &preset.raw_shoulder, &preset.raw_local};
-    for (unsigned i = 0; i < sizeof values / sizeof *values; ++i) *values[i] = get_float(options + 4 + 4 * i);
-    if (preset_record(data, &preset) != FILM_OK) return FILM_CORRUPT;
+    if (!preset_options_valid(&preset)) return FILM_CORRUPT;
+    for (unsigned i = 0; i < sizeof values / sizeof *values; ++i) {
+        *values[i] = get_float(options + 4 + 4 * i);
+        if (!preset_value_valid(i, *values[i])) return FILM_CORRUPT;
+    }
     film_darkroom_preset_normalize(&preset);
     slot->generation = version == 2 ? generation : 0;
     slot->preset = preset;

@@ -114,6 +114,17 @@ static void isp(void)
     p=film_raw_isp_default();
     memcpy(before,raw,sizeof raw);
     assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,(FilmRawPrepared *)raw)==FILM_INVALID);
+    FilmRawScene linear={0};
+    assert(film_raw_scene_prepare("film-raw-isp/v1",&view,&p,&linear)==FILM_STATE);
+    assert(film_raw_isp_prepare("film-raw-scene/v1",&view,&p,&image)==FILM_STATE);
+    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,NULL)==FILM_INVALID);
+    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,(FilmRawScene *)raw)==FILM_INVALID);
+    union { FilmRawScene scene; FilmRawBadPixel defect[2]; } alias={0};
+    p.bad_pixels=alias.defect;
+    p.bad_pixel_count=1;
+    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,&alias.scene)==FILM_INVALID);
+    assert(!alias.scene.pixels);
+    p=film_raw_isp_default();
     assert(!memcmp(before,raw,sizeof raw));
     raw[0]=1024;assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_CORRUPT);
 }

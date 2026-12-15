@@ -64,6 +64,28 @@ static void switching(void)
     assert(!memcmp(&current.output_tone, &before.output_tone, sizeof(FilmTone)));
 }
 
+static void preset_controls(void)
+{
+    FilmDarkroomPreset p = film_darkroom_preset_default();
+    const FilmDarkroomRow rows[] = {DARKROOM_GRAIN_SIZE, DARKROOM_GRAIN_SHADOW,
+        DARKROOM_GRAIN_MID, DARKROOM_GRAIN_HIGH, DARKROOM_DENOISE, DARKROOM_RAW_SHADOWS,
+        DARKROOM_RAW_MIDTONES, DARKROOM_RAW_HIGHLIGHTS, DARKROOM_RAW_SHOULDER, DARKROOM_RAW_LOCAL};
+    for (int step = -1; step <= 1; step += 2) {
+        for (unsigned j = 0; j < 32; ++j)
+            for (unsigned i = 0; i < sizeof rows / sizeof *rows; ++i)
+                assert(film_darkroom_adjust_preset(&p, rows[i], step));
+        assert(p.grain_size == (step > 0 ? 4 : .25f));
+        assert(p.grain_shadow == (step > 0 ? 2 : 0) && p.grain_mid == p.grain_shadow && p.grain_highlight == p.grain_shadow);
+        assert(p.chroma_denoise == (step > 0 ? 1 : 0) && p.raw_local == p.chroma_denoise);
+        assert(p.raw_shadows == step*2.5f && p.raw_midtones == p.raw_shadows && p.raw_highlights == p.raw_shadows);
+        assert(p.raw_shoulder == (step > 0 ? .95f : 0));
+    }
+    assert(film_darkroom_adjust_preset(&p, DARKROOM_SIZE, 1) && p.recipe.scale == FILM_150);
+    assert(film_darkroom_adjust_preset(&p, DARKROOM_GRAIN_BACKEND, 1) && p.grain_gpu);
+    assert(film_darkroom_adjust_preset(&p, DARKROOM_HALATION, -1) && p.halation);
+    assert(!film_darkroom_adjust_preset(&p, DARKROOM_SAVE_PRESET, 1));
+}
+
 static void controls(void)
 {
     FilmDarkroom room = {0};
@@ -302,6 +324,7 @@ int main(void)
     assert(!film_darkroom_preset_confirm_right(dpad_right | 1u, right));
     puts("PASS separate physical right-key masks confirm a preset, other keys cancel");
     switching(); puts("PASS film simulation preserves current controls, including explicit zero and return to saved look");
+    preset_controls();
     controls(); puts("PASS one-list navigation and 11 curve levels, separate exposure, crop and output size");
     input_tone(); puts("PASS 1331 monotonic output curves, zero identity, and nonlinear pre-LUT exposure order");
     output_curve_response(); puts("PASS post-LUT H/M/S survive a constant LUT, 11 distinct levels, C1 joins and adjustable endpoints");

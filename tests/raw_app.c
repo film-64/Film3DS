@@ -122,6 +122,14 @@ static void denoise(void)
     for (unsigned x = 0; x < 16; x += 2) f.source.pixels[2*(4*16+x)] = 250;
     uint8_t raw[384];memcpy(raw,f.source.pixels,sizeof raw);
     FilmRawPrepared base={0},zero={0},clean={0};FilmDevelopOptions options={0};
+    FilmRawScene scene = {0};
+    f.source.pixels[1] = 4; /* bits above RAW10 */
+    assert(film_raw_frame_prepare(&f,NULL,&base)==FILM_CORRUPT && !base.pixels);
+    assert(film_raw_frame_scene(&f,NULL,&scene)==FILM_CORRUPT && !scene.pixels);
+    f.source.pixels[1] = raw[1];
+    assert(film_raw_frame_scene(&f,NULL,&scene)==FILM_OK);
+    assert(!memcmp(raw,f.source.pixels,sizeof raw));
+    film_raw_scene_free(&scene);
     assert(film_raw_frame_prepare(&f,NULL,&base)==FILM_OK);
     assert(film_raw_frame_prepare(&f,&options,&zero)==FILM_OK&&!memcmp(base.pixels,zero.pixels,192*sizeof(FilmRgb)));
     options.chroma_denoise=1;assert(film_raw_frame_prepare(&f,&options,&clean)==FILM_OK);

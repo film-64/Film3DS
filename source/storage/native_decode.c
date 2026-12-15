@@ -44,7 +44,7 @@ static FilmStatus decode_jpeg(const char *source, const uint8_t *data, size_t by
         (height && (overlaps(data,bytes,height,sizeof *height) || overlaps(pixels,capacity,height,sizeof *height)))) return FILM_INVALID;
     if (width) *width = 0;
     if (height) *height = 0;
-    if (!source || strcmp(source,"film-native-jpeg-decode/v1") || !film_runtime_source_valid(source)) return FILM_STATE;
+    if (!film_runtime_source_is(source, "film-native-jpeg-decode/v1")) return FILM_STATE;
     if (!pixels || !width || !height || width == height) return FILM_INVALID;
     FilmNativeMedia media;
     FilmStatus status = film_native_media_inspect("film-native-media-inspect/v1",data,bytes,&media);

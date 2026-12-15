@@ -38,7 +38,6 @@ static void md5_add(Md5 *m,const uint8_t *p,size_t n)
 {m->bytes+=n;while(n){unsigned take=64-m->used;if(take>n)take=n;memcpy(m->block+m->used,p,take);m->used+=take;p+=take;n-=take;if(m->used==64){md5_block(m,m->block);m->used=0;}}}
 static void md5_end(Md5 *m,uint8_t digest[16])
 {uint64_t bits=m->bytes*8;uint8_t pad[72]={0x80};unsigned n=m->used<56?56-m->used:120-m->used;md5_add(m,pad,n);for(unsigned i=0;i<8;++i)pad[i]=bits>>(8*i);md5_add(m,pad,8);for(unsigned i=0;i<4;++i)p32(digest+4*i,m->h[i]);}
-static bool source_is(const char *s,const char *expected){return s&&!strcmp(s,expected)&&film_runtime_source_valid(s);}
 
 typedef struct {uint8_t data[2048];unsigned entries,end;} Tiff;
 static void tag(Tiff *t,unsigned id,unsigned type,unsigned count,const void *data)
@@ -167,7 +166,7 @@ static FilmStatus dng_write(const char *path, const FilmFrame *frame, bool new_o
 
 FilmStatus film_dng_write(const char *source, const char *path, const FilmFrame *frame)
 {
-    if (!source_is(source, "film-dng-write/v1")) return FILM_STATE;
+    if (!film_runtime_source_is(source, "film-dng-write/v1")) return FILM_STATE;
     return dng_write(path, frame, false);
 }
 
@@ -297,7 +296,7 @@ static FilmStatus dng_read(FILE *file, FilmFrame *out, const FilmFrame *original
 
 FilmStatus film_dng_read(const char *source, FILE *file, FilmFrame *out)
 {
-    if (!source_is(source, "film-dng-read/v1")) return FILM_STATE;
+    if (!film_runtime_source_is(source, "film-dng-read/v1")) return FILM_STATE;
     return dng_read(file, out, NULL);
 }
 

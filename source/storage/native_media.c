@@ -143,7 +143,7 @@ FilmStatus film_native_media_inspect(const char *source, const uint8_t *data,
                                     size_t bytes, FilmNativeMedia *out)
 {
     if (out) *out = (FilmNativeMedia){0};
-    if (!source || strcmp(source,"film-native-media-inspect/v1") || !film_runtime_source_valid(source)) return FILM_STATE;
+    if (!film_runtime_source_is(source, "film-native-media-inspect/v1")) return FILM_STATE;
     if (!data || !out || bytes > FILM_NATIVE_MEDIA_MAX_BYTES) return FILM_INVALID;
     Jpeg first;
     if (!jpeg(data,bytes,&first)) return FILM_CORRUPT;

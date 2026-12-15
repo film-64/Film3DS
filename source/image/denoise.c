@@ -9,7 +9,7 @@ static float median(float *v)
 {for(unsigned i=1;i<9;++i){float t=v[i];unsigned j=i;while(j&&v[j-1]>t){v[j]=v[j-1];--j;}v[j]=t;}return v[4];}
 FilmStatus film_darkroom_denoise(const char *source,FilmRgb *pixels,unsigned w,unsigned h,float amount)
 {
-    if(!source||strcmp(source,"film-darkroom-denoise/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!film_runtime_source_is(source, "film-darkroom-denoise/v1"))return FILM_STATE;
     if(!pixels||!w||!h||(size_t)w>FILM_RAW_MAX_PIXELS/h||!isfinite(amount)||amount<0||amount>1)return FILM_INVALID;
     if(!amount)return FILM_OK;
     size_t n=(size_t)w*h;

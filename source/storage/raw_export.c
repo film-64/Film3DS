@@ -19,7 +19,7 @@ static FilmRawIsp frame_isp(const FilmFrame *frame,const FilmDevelopOptions *opt
     return isp;
 }
 
-FilmStatus film_raw_frame_prepare(const FilmFrame *frame,const FilmDevelopOptions *options,FilmRawPrepared *out)
+static FilmStatus unpack_frame(const FilmFrame *frame, uint16_t **out)
 {
     if(!film_runtime_source_valid("film-app-raw-canvas/v1"))return FILM_STATE;
     if(!frame||frame->source.format!=FILM_RAW10_RGGB||!frame->source.pixels||film_recipe_validate(&frame->recipe)!=FILM_OK)return FILM_INVALID;
@@ -27,9 +27,19 @@ FilmStatus film_raw_frame_prepare(const FilmFrame *frame,const FilmDevelopOption
     uint16_t *samples=malloc(bytes);if(!samples)return FILM_NOMEM;
     FilmStatus s=film_raw10_unpack("film-raw10-unpack/v1",im->pixels,bytes,im->width,im->height,samples,bytes/2);
     if(s==FILM_OK)s=film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",samples,im->width,im->height);
+    if (s == FILM_OK) *out = samples;
+    else free(samples);
+    return s;
+}
+
+FilmStatus film_raw_frame_prepare(const FilmFrame *frame,const FilmDevelopOptions *options,FilmRawPrepared *out)
+{
+    uint16_t *samples = NULL;
+    FilmStatus s = unpack_frame(frame, &samples);
+    if (s != FILM_OK) return s;
+    FilmRaw10View raw = {frame->source.width, frame->source.height, samples};
     FilmRawIsp isp=frame_isp(frame,options);isp.exposure_ev=frame->recipe.input_tone.value[FILM_TONE_EV];isp.shoulder=.75f;
-    FilmRaw10View view={im->width,im->height,samples};
-    if(s==FILM_OK)s=film_raw_isp_prepare("film-raw-isp/v1",&view,&isp,out);
+    s=film_raw_isp_prepare("film-raw-isp/v1",&raw,&isp,out);
     free(samples);
     if(s==FILM_OK&&options&&options->halation)s=film_raw_prepared_halation(out);
     if(s==FILM_OK&&options)s=film_darkroom_denoise("film-darkroom-denoise/v1",out->pixels,out->width,out->height,options->chroma_denoise);
@@ -38,16 +48,13 @@ FilmStatus film_raw_frame_prepare(const FilmFrame *frame,const FilmDevelopOption
 }
 FilmStatus film_raw_frame_scene(const FilmFrame *frame,const FilmDevelopOptions *o,FilmRawScene *out)
 {
-    if(!film_runtime_source_valid("film-app-raw-canvas/v1"))return FILM_STATE;
-    if(!frame||frame->source.format!=FILM_RAW10_RGGB||!frame->source.pixels||film_recipe_validate(&frame->recipe)!=FILM_OK)return FILM_INVALID;
-    const FilmImage *im=&frame->source;size_t bytes=film_image_bytes(im->width,im->height,im->format);if(!bytes)return FILM_INVALID;
-    uint16_t *samples=malloc(bytes);if(!samples)return FILM_NOMEM;
-    FilmStatus s=film_raw10_unpack("film-raw10-unpack/v1",im->pixels,bytes,im->width,im->height,samples,bytes/2);
-    if(s==FILM_OK)s=film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",samples,im->width,im->height);
+    uint16_t *samples = NULL;
+    FilmStatus s = unpack_frame(frame, &samples);
+    if (s != FILM_OK) return s;
+    FilmRaw10View raw = {frame->source.width, frame->source.height, samples};
     FilmRawIsp isp=frame_isp(frame,o);
     isp.exposure_ev=0;isp.shoulder=0;isp.local_strength=0;
-    FilmRaw10View raw={im->width,im->height,samples};
-    if(s==FILM_OK)s=film_raw_scene_prepare("film-raw-scene/v1",&raw,&isp,out);
+    s=film_raw_scene_prepare("film-raw-scene/v1",&raw,&isp,out);
     free(samples);return s;
 }
 FilmStatus film_raw_export_pair(const FilmFrame *frame,const FilmLut *lut,const FilmDevelopOptions *options,const char *plain,const char *look)

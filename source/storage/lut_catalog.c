@@ -10,14 +10,13 @@
 #include <sys/stat.h>
 
 static bool cube(const char *name){size_t n=strlen(name);return n>5&&n<256&&!strcasecmp(name+n-5,".cube");}
-static bool source_is(const char *s,const char *expected){return s&&!strcmp(s,expected)&&film_runtime_source_valid(s);}
 static bool path(char out[768],const char *directory,const char *name)
 {int n=snprintf(out,768,"%s%s%s",directory,directory[strlen(directory)-1]=='/'?"":"/",name);return n>0&&n<768;}
 static int order(const void *a,const void *b){return strcasecmp(((const FilmLook *)a)->name,((const FilmLook *)b)->name);}
 void film_lut_catalog_free(FilmLookCatalog *c){if(c){free(c->looks);*c=(FilmLookCatalog){0};}}
 FilmStatus film_lut_catalog_scan(const char *source,const char *directory,FilmLookCatalog *out)
 {
-    if(!source_is(source,"film-lut-catalog/v1"))return FILM_STATE;
+    if(!film_runtime_source_is(source,"film-lut-catalog/v1"))return FILM_STATE;
     if(!directory||!*directory||!out||out->looks||out->count)return FILM_INVALID;
     DIR *d=opendir(directory);if(!d)return FILM_IO;FilmLookCatalog result={0};FilmStatus s=FILM_OK;struct dirent *e;
     while((e=readdir(d))){if(!cube(e->d_name))continue;char name[768];struct stat st;
@@ -37,7 +36,7 @@ FilmStatus film_lut_catalog_scan(const char *source,const char *directory,FilmLo
 }
 FilmStatus film_lut_install_missing(const char *source,const char *bundled,const char *directory,unsigned *installed)
 {
-    if(!source_is(source,"film-lut-install/v1"))return FILM_STATE;
+    if(!film_runtime_source_is(source,"film-lut-install/v1"))return FILM_STATE;
     if(!installed)return FILM_INVALID;
     *installed=0;
     if(!bundled||!*bundled||!directory||!*directory)return FILM_INVALID;

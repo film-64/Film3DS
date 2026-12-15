@@ -18,8 +18,6 @@ const char *film_roll_decode_last_stage(void){return last_stage;}
 int film_roll_decode_last_errno(void){return last_errno;}
 
 _Static_assert(sizeof(float)==4&&FLT_RADIX==2&&FLT_MANT_DIG==24,"scene cache requires binary32");
-static bool source_is(const char *source,const char *expected)
-{return source&&!strcmp(source,expected)&&film_runtime_source_valid(source);}
 static uint32_t crc(uint32_t c,const uint8_t *p,size_t n)
 {for(size_t i=0;i<n;++i){c^=p[i];for(unsigned b=0;b<8;++b)c=(c>>1)^((c&1)?UINT32_C(0xedb88320):0);}return c;}
 static void put(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;++i)p[i]=(uint8_t)(v>>(8*i));}
@@ -74,7 +72,7 @@ static FilmStatus write_cache(const FilmRawScene *scene,
 
 FilmStatus film_roll_decode(const char *source,const char *originals,const char *previews,unsigned id,FilmRawScene *out,FilmRecipe *recipe)
 {
-    if(!source_is(source,"film-roll-decode/v1"))return FILM_STATE;
+    if(!film_runtime_source_is(source,"film-roll-decode/v1"))return FILM_STATE;
     if((out&&out->pixels)||(recipe&&!out))return FILM_INVALID;
     last_stage="DNG original path";last_errno=0;
     char name[512];struct stat before,after;
@@ -91,13 +89,13 @@ FilmStatus film_roll_decode(const char *source,const char *originals,const char 
         if(s==FILM_OK){last_stage="F3C scene cache";s=write_cache(&scene,&before,previews,id,source_crc,&detail);}
         if(s==FILM_OK){
             last_stage="JPG/F3I preview publish";
-            s=film_roll_pair_publish_with_crc(source,&frame,&scene,previews,id,source_crc,&detail);
+            s=film_roll_pair_publish_with_crc(source,&frame,&scene,previews,id,&source_crc,&detail);
             if(s!=FILM_OK)last_stage=film_roll_pair_publish_last_stage();
         }
     }else if(s==FILM_OK){
         /* Legacy native originals retain their established decode path. */
         last_stage="JPG/F3I legacy publish";
-        s=film_roll_pair_publish_with_crc(source,&frame,NULL,previews,id,film_roll_frame_crc(&frame),&detail);
+        s=film_roll_pair_publish_with_crc(source,&frame,NULL,previews,id,NULL,&detail);
         if(s!=FILM_OK)last_stage=film_roll_pair_publish_last_stage();
     }
     if(s==FILM_OK&&out){*out=scene;scene=(FilmRawScene){0};if(recipe)*recipe=frame.recipe;}
@@ -114,7 +112,7 @@ FilmStatus film_roll_decode(const char *source,const char *originals,const char 
 
 FilmStatus film_roll_decode_load(const char *source,const char *originals,const char *previews,unsigned id,FilmRawScene *out)
 {
-    if(!source_is(source,"film-roll-decode-load/v1"))return FILM_STATE;
+    if(!film_runtime_source_is(source,"film-roll-decode-load/v1"))return FILM_STATE;
     if(!out||out->pixels)return FILM_INVALID;
     char name[512];struct stat st;FilmRollPair pair={0};
     FilmStatus s=original_stat(originals,id,&st,name);

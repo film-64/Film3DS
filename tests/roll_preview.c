@@ -157,6 +157,9 @@ static void preview(void)
     assert(film_roll_decode_load("film-roll-decode-load/v1",directory,directory,1,&scene)==FILM_CORRUPT&&!scene.pixels);
     assert(truncate(original,original_info.st_size)==0);
     assert(film_roll_capture_save("film-roll-capture-save/v1",&raw,original,directory,1,&save)==FILM_STATE&&!save.written);
+    assert(film_roll_pair_publish("film-roll-pair-index/v1",NULL,NULL,directory,1)==FILM_STATE);
+    assert(film_roll_pair_publish("film-roll-pair-publish/v1",NULL,NULL,directory,1)==FILM_INVALID);
+    assert(film_roll_pair_publish("film-roll-decode/v1",NULL,NULL,directory,1)==FILM_INVALID);
     assert(film_roll_pair_publish("scheduler_decision:admitted",&raw,NULL,directory,1)==FILM_STATE);
     assert(!film_runtime_source_valid("film-roll-native-raw-pair/v1"));
     char refused[512];snprintf(refused,sizeof refused,"%s/ROLL0002.DNG",directory);

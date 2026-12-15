@@ -1,7 +1,7 @@
 #ifndef FILM_DARKROOM_H
 #define FILM_DARKROOM_H
 #include "film.h"
-#include "raw_darkroom.h"
+#include "exposure_matrix.h"
 
 typedef enum {
     DARKROOM_ASPECT, DARKROOM_COMPOSITION, DARKROOM_SIZE, DARKROOM_WB, DARKROOM_WB_SHIFT, DARKROOM_LOOK, DARKROOM_EXPOSURE,
@@ -27,6 +27,10 @@ typedef struct {
     float raw_shadows, raw_midtones, raw_highlights, raw_shoulder, raw_local;
 } FilmDarkroomPreset;
 
+/* Resolve a preset without borrowing UI state. A NULL scene denotes native RGB/YUV.
+ * Backend callbacks and file-backed resources are supplied by the caller afterwards. */
+FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *, const FilmRawScene *,
+                                 const FilmExposureMatrix *, FilmRecipe *, FilmDevelopOptions *);
 FilmDarkroomPreset film_darkroom_preset_default(void);
 void film_darkroom_preset_normalize(FilmDarkroomPreset *);
 bool film_darkroom_preset_is_default(const FilmDarkroomPreset *);
@@ -47,9 +51,7 @@ typedef struct {
     FilmImage preview, composition_view;
     FilmDevelopCanvas canvas;
     FilmRecipe recipe;
-    FilmDevelopOptions options;
-    FilmGrainProfile grain_profile;
-    bool has_grain_profile, wb_editor;
+    bool wb_editor;
     FilmWhiteBalance pending_wb;
     const char *failure_phase;
 } FilmDarkroom;
@@ -58,6 +60,7 @@ typedef enum { DARKROOM_INPUT_NONE, DARKROOM_INPUT_SAVE, DARKROOM_INPUT_CONTINUE
 const char *film_darkroom_label(FilmDarkroomRow row);
 void film_darkroom_select(FilmDarkroom *room, FilmDarkroomRow row);
 void film_darkroom_move(FilmDarkroom *room, int direction);
+bool film_darkroom_adjust_preset(FilmDarkroomPreset *, FilmDarkroomRow, int direction);
 bool film_darkroom_adjust(FilmRecipe *recipe, FilmDarkroomRow row, int direction);
 bool film_darkroom_geometry_row(FilmDarkroomRow row);
 void film_darkroom_update_geometry(FilmDarkroom *room, const FilmRecipe *recipe);

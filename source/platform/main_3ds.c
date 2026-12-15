@@ -91,18 +91,13 @@ typedef struct {
     unsigned darkroom_id;
     bool darkroom_ready;
     FilmDebugMode debug;
-    const Look *capture_look;
-    float capture_strength;
     FilmCamera camera;
-    FilmCameraAutoState camera_auto;
     FilmAeMetering metering;
-    FilmAeRegion ae_region; /* requested native VGA metering rectangle */
     FilmYuv camera_yuv;
     C3D_Tex texture;
     RollThumbnail thumbnails[ROLL_VISIBLE_TEXTURES];
     unsigned image_width, image_height,roll_preview_id;
     FilmPixelFormat roll_preview_format;
-    FilmAspect saved_aspect;
     C2D_TextBuf text;
     FILE *log;
     uint16_t photos[MAX_PHOTOS];
@@ -112,15 +107,12 @@ typedef struct {
     unsigned lut_count;
     FilmLut preview_lut; /* reusable parsed LUT; no reload for every WB/Color edit */
     char preview_lut_key[64];
-    bool darkroom_preview_fast;
     char status[96];
     char y2r_status[64];
     const char *probe_title;
     char probe_rows[6][72];
-    bool live;
     bool preview_failed;
     bool camera_controls;
-    bool camera_toolbar;
     FilmDarkroom room;
     FilmRoll roll;
     FilmRollDecode roll_decode;
@@ -131,7 +123,7 @@ typedef struct {
     unsigned source_width, source_height;
     FilmGrainTexture grain_texture;
     bool grain_reference[FILM_GRAIN_COUNT];
-    unsigned control;
+    unsigned control_row;
     int camera_values[FILM_CAM_CONTROL_COUNT];
     FilmCameraStability stability;
     unsigned dr_mode;
@@ -152,12 +144,6 @@ static const char *const grain_names[] = {"Fine", "Medium", "Coarse"};
 static const char *const grain_stock_names[] = {"PAN F+ 50", "Pan 400", "Delta 3200"};
 static const char *const grain_paths[] = {"romfs:/grain/fine.f3g", "romfs:/grain/medium.f3g", "romfs:/grain/coarse.f3g"};
 static const Look legacy_look = {.directory=ROOT,.name="look.cube",.key="look.cube"};
-static const char *const control_names[] = {
-    [FILM_CAM_EXPOSURE] = "Manual exposure", [FILM_CAM_EXPOSURE_MODE] = "Exposure mode",
-    [FILM_CAM_EV_COMP] = "Exposure compensation", [FILM_CAM_WB] = "White balance",
-    [FILM_CAM_CONTRAST] = "Contrast", [FILM_CAM_SATURATION] = "Saturation",
-    [FILM_CAM_SHARPNESS] = "Sharpness step"
-};
 static void update_status(const char *operation, FilmStatus status, uint32_t result);
 
 static void reset_exposure_tracking(void)
@@ -187,8 +173,16 @@ static FilmStatus load_camera_color(uint32_t sensor, FilmCameraColor *color, con
 
 enum { CAMERA_METERING = FILM_CAM_CONTROL_COUNT };
 static const char *const metering_names[] = {"Global", "Center"};
-static const unsigned camera_options[] = {
-    FILM_CAM_EXPOSURE_MODE, FILM_CAM_EV_COMP, FILM_CAM_EXPOSURE, CAMERA_METERING
+enum { ROW_MODE, ROW_EV, ROW_MANUAL, ROW_METERING, CAMERA_ROWS };
+static const struct {
+    unsigned control;
+    const char *label;
+    int min, max;
+} camera_options[CAMERA_ROWS] = {
+    [ROW_MODE] = {FILM_CAM_EXPOSURE_MODE, "Exposure mode", 0, FILM_EXPOSURE_MANUAL},
+    [ROW_EV] = {FILM_CAM_EV_COMP, "Exposure compensation", FILM_EXPOSURE_MIN, FILM_EXPOSURE_MAX},
+    [ROW_MANUAL] = {FILM_CAM_EXPOSURE, "Manual exposure", FILM_MANUAL_EXPOSURE_MIN, FILM_MANUAL_EXPOSURE_MAX},
+    [ROW_METERING] = {CAMERA_METERING, "Metering", 0, FILM_AE_METER_COUNT - 1}
 };
 
 static FilmStatus apply_exposure(int step)
@@ -202,8 +196,8 @@ static FilmStatus apply_exposure(int step)
 
 static bool native_controls_ready(void)
 {
-    return app.live && app.camera.sensor == FILM_CAMERA_REAR1 &&
-           app.camera.exposure_mode == FILM_EXPOSURE_NATIVE_AE && !app.save.thread;
+    return !app.save.thread && app.camera.initialized && app.camera.sensor == FILM_CAMERA_REAR1 &&
+           app.camera.exposure_mode == FILM_EXPOSURE_NATIVE_AE;
 }
 
 static const char *const dr_names[]={"DR100","DR200","DR400","AUTO"};
@@ -220,17 +214,16 @@ static void set_view_exposure(int button)
     }
     FilmStatus s;
     if(button<0){
-        s=film_camera_set_ael(c,!unlock,app.ae_region);
+        s=film_camera_set_ael(c,!unlock,film_ae_metering_region(app.metering));
     }else{
         if(c->ae_locked){snprintf(app.status,sizeof app.status,"Unlock AE first");return;}
         if(button>3)return;
         unsigned strength=film_dr_select((unsigned)button,app.preview_highlights);
         int level=film_dr_level(app.camera_values[FILM_CAM_EV_COMP],strength);
-        s=film_camera_configure_native_ae(c,level,app.ae_region);
+        s=film_camera_configure_native_ae(c,level,film_ae_metering_region(app.metering));
         if(s==FILM_OK)app.dr_mode=(unsigned)button;
     }
-    app.live=c->initialized;
-    app.preview_failed=!app.live;
+    app.preview_failed=!app.camera.initialized;
     reset_preview_tracking();
     if(s!=FILM_OK)update_status(button<0?"AE lock":"DR",s,c->last_result);
     else snprintf(app.status,sizeof app.status,"%s   %s   Native %+d",
@@ -250,7 +243,6 @@ static void select_metering(FilmAeMetering metering)
     }
     FilmAeRegion region = film_ae_metering_region(metering);
     if(app.camera.ae_locked){
-        app.ae_region=region;
         app.metering=metering;
         snprintf(app.status,sizeof app.status,"Metering applies on unlock");
         return;
@@ -258,33 +250,31 @@ static void select_metering(FilmAeMetering metering)
     FilmStatus status = film_camera_configure_native_ae(&app.camera,
         app.camera.native_ae_level, region);
     if (status == FILM_OK) {
-        app.ae_region = region;
         app.metering = metering;
         reset_preview_tracking();
     }
-    app.live = app.camera.initialized;
-    app.preview_failed = !app.live;
+    app.preview_failed = !app.camera.initialized;
     if (status != FILM_OK) {
         snprintf(app.status, sizeof app.status, "%s metering rejected (%s)%s", metering_names[metering],
-                 film_status_name(status), app.live ? "" : "; camera unavailable");
+                 film_status_name(status), app.camera.initialized ? "" : "; camera unavailable");
         film_log(app.log, app.status, status, app.camera.last_result);
     } else update_status("Metering", status, app.camera.last_result);
 }
 
 static void adjust_camera(int change)
 {
-    if (!change) return;
-    if (app.control == CAMERA_METERING) {
+    const unsigned control = camera_options[app.control_row].control;
+    if (control == CAMERA_METERING) {
         select_metering((app.metering + FILM_AE_METER_COUNT + change) % FILM_AE_METER_COUNT);
         return;
     }
     FilmExposureMode mode = (FilmExposureMode)app.camera_values[FILM_CAM_EXPOSURE_MODE];
-    if (!app.live || app.save.thread || app.camera.sensor != FILM_CAMERA_REAR1) {
+    if (app.save.thread || !app.camera.initialized || app.camera.sensor != FILM_CAMERA_REAR1) {
         snprintf(app.status, sizeof app.status, "Exposure controls require REAR1");
         return;
     }
-    if ((app.control == FILM_CAM_EXPOSURE && mode != FILM_EXPOSURE_MANUAL) ||
-        (app.control == FILM_CAM_EV_COMP && mode != FILM_EXPOSURE_NATIVE_AE)) {
+    if ((control == FILM_CAM_EXPOSURE && mode != FILM_EXPOSURE_MANUAL) ||
+        (control == FILM_CAM_EV_COMP && mode != FILM_EXPOSURE_NATIVE_AE)) {
         snprintf(app.status, sizeof app.status, "Select the matching exposure mode");
         return;
     }
@@ -292,19 +282,15 @@ static void adjust_camera(int change)
         snprintf(app.status,sizeof app.status,"%s",app.camera.ae_locked?"Unlock AE first":"Select DR100 first");
         return;
     }
-    int value = app.camera_values[app.control] + change;
-    int low = app.control == FILM_CAM_EXPOSURE_MODE ? 0 :
-        app.control == FILM_CAM_EXPOSURE ? FILM_MANUAL_EXPOSURE_MIN : FILM_EXPOSURE_MIN;
-    int high = app.control == FILM_CAM_EXPOSURE_MODE ? FILM_EXPOSURE_MANUAL :
-        app.control == FILM_CAM_EXPOSURE ? FILM_MANUAL_EXPOSURE_MAX : FILM_EXPOSURE_MAX;
-    if (value < low || value > high) return;
+    int value = app.camera_values[control] + change;
+    if (value < camera_options[app.control_row].min || value > camera_options[app.control_row].max) return;
 
     FilmStatus status;
-    if (app.control == FILM_CAM_EXPOSURE_MODE) {
+    if (control == FILM_CAM_EXPOSURE_MODE) {
         status = film_camera_select_exposure_mode(&app.camera, (FilmExposureMode)value,
-            app.camera_values[FILM_CAM_EV_COMP], app.ae_region, app.log);
-    } else if (app.control == FILM_CAM_EV_COMP) {
-        status = film_camera_configure_native_ae(&app.camera, value, app.ae_region);
+            app.camera_values[FILM_CAM_EV_COMP], film_ae_metering_region(app.metering), app.log);
+    } else if (control == FILM_CAM_EV_COMP) {
+        status = film_camera_configure_native_ae(&app.camera, value, film_ae_metering_region(app.metering));
     } else {
         if (!app.camera.exposure.ready) {
             snprintf(app.status, sizeof app.status, "%s", app.camera.exposure.failed ?
@@ -313,19 +299,17 @@ static void adjust_camera(int change)
         }
         status = apply_exposure(value);
     }
-    app.live = app.camera.initialized;
-    app.preview_failed = !app.live;
+    app.preview_failed = !app.camera.initialized;
     if (status == FILM_OK) {
-        app.camera_values[app.control] = value;
-        reset_preview_tracking();
-        app.camera_auto = film_camera_auto_state(&app.camera);
-        update_status(app.control == FILM_CAM_EXPOSURE ? "Manual SETTLING" : control_names[app.control],
+        app.camera_values[control] = value;
+        if (control != FILM_CAM_EXPOSURE) reset_preview_tracking();
+        update_status(control == FILM_CAM_EXPOSURE ? "Manual SETTLING" : camera_options[app.control_row].label,
                       status, app.camera.last_result);
-    } else if (app.control == FILM_CAM_EV_COMP) {
+    } else if (control == FILM_CAM_EV_COMP) {
         snprintf(app.status, sizeof app.status, "%s AE %+d rejected (%s)%s", metering_names[app.metering],
-                 value, film_status_name(status), app.live ? "" : "; camera unavailable");
+                 value, film_status_name(status), app.camera.initialized ? "" : "; camera unavailable");
         film_log(app.log, app.status, status, app.camera.last_result);
-    } else update_status(control_names[app.control], status, app.camera.last_result);
+    } else update_status(camera_options[app.control_row].label, status, app.camera.last_result);
 }
 
 static void update_status(const char *operation, FilmStatus status, uint32_t result)
@@ -509,9 +493,43 @@ static void show_camera_closed(void)
     uint8_t black[3]={0};FilmImage image={1,1,FILM_RGB24,black};show_image(&image,FILM_601_FULL);
 }
 
-static void roll_path(char path[64], unsigned id)
+static void toggle_camera(void)
 {
-    film_roll_original_path(path,64,ROLLS,id);
+    static bool calibration_logged;
+    FilmCamera *camera = &app.camera;
+    app.dr_mode = 0;
+    app.preview_highlights = 0;
+    reset_preview_tracking();
+    if (camera->initialized) {
+        film_camera_close(camera);
+        app.preview_failed = false;
+        show_camera_closed();
+        update_status("Camera closed; L opens RAW", FILM_OK, 0);
+        return;
+    }
+
+    FilmStatus status = film_camera_open(camera, FILM_YUYV, FILM_CAMERA_REAR1);
+    update_status("CAM init", status, camera->last_result);
+    if (status == FILM_OK) {
+        status = film_camera_request_15fps(camera);
+        film_log(app.log, "film-camera-native-preview/v1 15fps", status, camera->last_result);
+        if (status != FILM_OK) update_status("Native camera 15fps", status, camera->last_result);
+    }
+    if (status == FILM_OK) {
+        app.camera_yuv = FILM_601_FULL;
+        FilmStatus matrix = film_camera_yuv_matrix(camera, &app.camera_yuv);
+        film_log(app.log, "CAM color matrix", matrix, camera->last_result);
+        if (!calibration_logged) {
+            film_camera_log_calibration(app.log);
+            calibration_logged = true;
+        }
+        status = film_camera_select_exposure_mode(camera,
+            (FilmExposureMode)app.camera_values[FILM_CAM_EXPOSURE_MODE],
+            app.camera_values[FILM_CAM_EV_COMP], film_ae_metering_region(app.metering), app.log);
+        if (status != FILM_OK) update_status("Exposure mode/AE window", status, camera->last_result);
+    }
+    app.preview_failed = status != FILM_OK;
+    if (app.preview_failed && camera->initialized) film_camera_close(camera);
 }
 
 /* ROLL_PREVIEW_BEGIN */
@@ -575,6 +593,13 @@ static bool roll_prepare_grid(void)
     }
     return changed;
 }
+static void discard_decoded_scene(void)
+{
+    film_raw_scene_free(&app.decoded_scene);
+    app.decoded_id = 0;
+    app.decoded_calibration = 0;
+}
+
 static void roll_show_selection(void)
 {
     if (app.ui.page == FILM_ROLL && app.roll_jpg) return;
@@ -582,10 +607,10 @@ static void roll_show_selection(void)
     film_roll_sync(&app.roll,&app.ui);
     if(!app.count){app.image_width=app.image_height=app.roll_preview_id=0;app.roll_preview_format=0;app.roll_file_name[0]=0;return;}
     unsigned id=app.photos[app.ui.selection];
-    if(app.decoded_id&&app.decoded_id!=id){film_raw_scene_free(&app.decoded_scene);app.decoded_id=app.darkroom_id=0;}
+    if(app.decoded_id&&app.decoded_id!=id){discard_decoded_scene();app.darkroom_id=0;}
     if(app.roll_preview_id==id)return;
     char original[64] = {0};
-    roll_path(original, id);
+    if (film_roll_original_path(original, sizeof original, ROLLS, id) != FILM_OK) original[0] = 0;
     const char *basename = strrchr(original, '/');
     snprintf(app.roll_file_name, sizeof app.roll_file_name, "%s", basename ? basename + 1 : original);
     FilmImage image={0};FilmRollPair pair={0};
@@ -756,7 +781,7 @@ static void roll_delete_input(u32 keys)
     int delete_errno=status==FILM_IO?errno:0;
     if (status==FILM_OK) {
         app.roll_preview_id=0;app.roll_decode.decode_selection[id]=false;
-        film_raw_scene_free(&app.decoded_scene);app.decoded_id=0;
+        discard_decoded_scene();
         film_darkroom_discard(&app.room);app.darkroom_id=0;app.darkroom_ready=false;
         roll_show_selection();
         snprintf(app.status,sizeof app.status,"Original deleted; %u photos",app.count);
@@ -791,8 +816,6 @@ static void load_roll(void)
     }
     app.ui = film_ui_new(app.count);
     app.ui.looks = app.lut_count + 1;
-    app.capture_strength = 1;
-    if (app.lut_count) app.capture_look=&app.luts[0];
 }
 
 static void import_raw_on_device(void)
@@ -803,8 +826,11 @@ static void import_raw_on_device(void)
     while((e=readdir(dir))) {
         unsigned id;char tail;
         if(strlen(e->d_name)!=11||sscanf(e->d_name,"RAW%4u.BIN%c",&id,&tail)!=1||!id||id>MAX_PHOTOS||strcmp(e->d_name+7,".BIN"))continue;
-        char output[64],input[96];roll_path(output,id);struct stat st;
-        if(!stat(output,&st))continue;
+        char output[64],input[96];struct stat st;
+        FilmStatus path_status = film_roll_original_path(output, sizeof output, ROLLS, id);
+        if (path_status != FILM_OK) { status = path_status; break; }
+        if (!stat(output,&st)) continue;
+        if (errno != ENOENT) { status = FILM_IO; break; }
         snprintf(input,sizeof input,RAWS "%s",e->d_name);
         status=film_raw_import("film-app-raw-import/v1",input,output);
         film_log(app.log,"film-app-raw-import/v1",status,0);
@@ -816,21 +842,20 @@ static void import_raw_on_device(void)
     update_status(imported?"RAW imported; SELECT decodes":"RAW import (RAWnnnn.BIN)",status,0);
 }
 
-static FilmStatus open_darkroom_original(unsigned id, FilmFrame *frame)
+static FilmStatus read_paired_frame(const char *path, const FilmRollPair *pair, FilmFrame *frame)
 {
-    FilmRollPair pair={0};
-    FilmStatus status=film_roll_pair_index("film-roll-pair-index/v1",PREVIEWS,id,&pair);
-    char name[64];roll_path(name,id);
-    if(status==FILM_OK)status=film_frame_read(name,frame);
-    if(status==FILM_OK)status=film_roll_pair_verify("film-roll-original-open/v1",frame,&pair);
-    if(status!=FILM_OK)film_frame_free(frame);
+    FilmStatus status = film_frame_read(path, frame);
+    if (status == FILM_OK) status = film_roll_pair_verify("film-roll-original-open/v1", frame, pair);
+    if (status != FILM_OK) film_frame_free(frame);
     return status;
 }
 
-static FilmStatus open_selected_original(FilmFrame *frame)
+static FilmStatus open_darkroom_original(unsigned id, FilmFrame *frame, FilmRollPair *pair)
 {
-    if (!app.count || app.ui.selection >= app.count) return FILM_STATE;
-    return open_darkroom_original(app.photos[app.ui.selection], frame);
+    FilmStatus status = film_roll_pair_index("film-roll-pair-index/v1", PREVIEWS, id, pair);
+    char path[64];
+    if (status == FILM_OK) status = film_roll_original_path(path, sizeof path, ROLLS, id);
+    return status == FILM_OK ? read_paired_frame(path, pair, frame) : status;
 }
 
 static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned *calibration);
@@ -857,14 +882,14 @@ static void decode_roll_step(void)
 {
     FilmRollDecode *batch=&app.roll_decode;
     unsigned id=batch->decode_ids[batch->decode_position];
-    film_raw_scene_free(&app.decoded_scene);app.decoded_id=0;
+    discard_decoded_scene();
     bool selected=id==app.photos[app.ui.selection];
     FilmRawScene temporary = {0};
     FilmRawScene *scene = selected ? &app.decoded_scene : &temporary;
     FilmStatus status=film_roll_decode("film-roll-decode/v1",ROLLS,PREVIEWS,id,
         selected || app.batch_develop ? scene : NULL,selected?&app.decoded_recipe:NULL);
     bool decoded = status == FILM_OK;
-    if(decoded&&app.decoded_scene.pixels){app.decoded_id=id;app.decoded_calibration=0;}
+    if(decoded&&app.decoded_scene.pixels){app.decoded_id=id;}
     if (decoded && app.batch_develop) {
         unsigned calibration = 0;
         status = develop_roll_preset(id, scene, selected ? &app.decoded_calibration : &calibration);
@@ -872,7 +897,7 @@ static void decode_roll_step(void)
     film_raw_scene_free(&temporary);
     film_roll_decode_advance(batch,status==FILM_OK);
     app.darkroom_id=0;
-    if(app.photos[app.ui.selection]==id)app.roll_preview_id=0;
+    if(selected)app.roll_preview_id=0;
     for(unsigned i=0;i<ROLL_VISIBLE_TEXTURES;++i)if(app.thumbnails[i].id==id)app.thumbnails[i].id=0;
     roll_show_selection();
     if (!decoded) {
@@ -903,18 +928,15 @@ static void apply_raw_curve_preset(unsigned selected)
     app.settings.shot_curve_mode=selected;
 }
 
-static FilmStatus read_shot_reference(unsigned id, const FilmRawScene *scene, FilmExposureMatrix *out)
+static FilmStatus read_shot_reference(const FilmRollPair *pair, const FilmRawScene *scene, FilmExposureMatrix *out)
 {
-    FilmRollPair pair = {0};
-    FilmStatus status = film_roll_pair_index("film-roll-pair-index/v1", PREVIEWS, id, &pair);
-    if (status != FILM_OK || pair.format != FILM_RAW10_RGGB) return FILM_STATE;
-
+    if (pair->format != FILM_RAW10_RGGB) return FILM_STATE;
     FilmExposureMatrix reference = {0};
-    status = film_exposure_matrix_read("film-exposure-matrix-read/v1", PREVIEWS,
-        id, pair.source_crc, &reference);
+    FilmStatus status = film_exposure_matrix_read("film-exposure-matrix-read/v1", PREVIEWS,
+        pair->id, pair->source_crc, &reference);
     if (status == FILM_OK && !reference.fitted) {
         FilmStatus gray = film_gray_pair_verify("film-gray-pair-verify/v1", PREVIEWS,
-                                               id, pair.source_crc);
+                                               pair->id, pair->source_crc);
         if (gray != FILM_IO) return FILM_STATE;
         status = film_exposure_matrix_fit("film-exposure-matrix-fit/v1", &reference, scene);
     }
@@ -922,44 +944,57 @@ static FilmStatus read_shot_reference(unsigned id, const FilmRawScene *scene, Fi
     return status;
 }
 
+static FilmStatus load_darkroom_source(unsigned id, FilmFrame *frame)
+{
+    if (app.decoded_id == id && app.decoded_scene.pixels) {
+        app.roll_preview_format = FILM_RAW10_RGGB;
+        frame->recipe = app.decoded_recipe;
+        frame->source.width = app.decoded_scene.width;
+        frame->source.height = app.decoded_scene.height;
+        return FILM_OK;
+    }
+
+    discard_decoded_scene();
+    FilmRollPair pair = {0};
+    FilmStatus status = film_roll_pair_index("film-roll-pair-index/v1", PREVIEWS, id, &pair);
+    if (status != FILM_OK) return status;
+    app.roll_preview_format = pair.format;
+    bool raw = pair.format == FILM_RAW10_RGGB;
+    if (raw) {
+        status = film_roll_decode_load("film-roll-decode-load/v1", ROLLS, PREVIEWS, id, &app.decoded_scene);
+        if (status != FILM_OK) return status;
+    }
+
+    char path[64];
+    status = film_roll_original_path(path, sizeof path, ROLLS, id);
+    if (status != FILM_OK) return status;
+    /* Standard DNG uses the default recipe. Legacy F3S embeds its own. */
+    if (!raw || !strcasecmp(path + strlen(path) - 4, ".F3S")) {
+        status = read_paired_frame(path, &pair, frame);
+        if (status != FILM_OK) return status;
+    }
+    if (raw) {
+        app.decoded_id = id;
+        app.decoded_recipe = frame->recipe;
+        frame->source.width = pair.width;
+        frame->source.height = pair.height;
+    }
+    return FILM_OK;
+}
+
 static void sync_darkroom(void)
 {
     if (app.ui.page != FILM_DARKROOM) return;
-    if(!app.count){film_darkroom_discard(&app.room);app.darkroom_id=0;app.darkroom_ready=false;app.source_width=app.source_height=0;return;}
-    unsigned id = app.count ? app.photos[app.ui.selection] : MAX_PHOTOS + app.ui.selection + 1;
+    if (app.ui.selection >= app.count) {
+        film_darkroom_discard(&app.room);
+        app.darkroom_id = app.source_width = app.source_height = 0;
+        app.darkroom_ready = false;
+        return;
+    }
+    unsigned id = app.photos[app.ui.selection];
     if (id == app.darkroom_id) return;
     FilmFrame frame = {.recipe = film_default_recipe()};
-    FilmStatus status = FILM_OK;
-    if(app.decoded_id==id&&app.decoded_scene.pixels){
-        frame.recipe=app.decoded_recipe;app.roll_preview_format=FILM_RAW10_RGGB;
-        frame.source.width=app.decoded_scene.width;frame.source.height=app.decoded_scene.height;
-    }else if (app.count) {
-        film_raw_scene_free(&app.decoded_scene);app.decoded_id=0;
-        FilmRollPair pair={0};
-        status=film_roll_pair_index("film-roll-pair-index/v1",PREVIEWS,id,&pair);
-        if(status==FILM_OK)app.roll_preview_format=pair.format;
-        if(status==FILM_OK&&pair.format==FILM_RAW10_RGGB){
-            status=film_roll_decode_load("film-roll-decode-load/v1",ROLLS,PREVIEWS,id,&app.decoded_scene);
-            if(status==FILM_OK){
-                char name[64];roll_path(name,id);
-                /* Standard DNG has no private recipe. Legacy F3S retains it. */
-                if(!strcasecmp(name+strlen(name)-4,".F3S"))status=open_selected_original(&frame);
-                else frame.recipe=film_default_recipe();
-                if(status==FILM_OK){app.decoded_id=id;app.decoded_calibration=0;app.decoded_recipe=frame.recipe;frame.source.width=pair.width;frame.source.height=pair.height;}
-            }
-        }else if(status==FILM_OK)status=open_selected_original(&frame);
-    } else {
-        frame.recipe = app.ui.recipe;
-        frame.recipe.grain_amount = .3f;
-        frame.recipe.grain_seed += app.ui.selection;
-        if (app.capture_look) {
-            frame.recipe.profile=film_default_recipe().profile;
-            if (status == FILM_OK) {
-                strcpy(frame.recipe.lut_id, app.capture_look->key);
-                frame.recipe.profile.strength = app.capture_strength;
-            }
-        }
-    }
+    FilmStatus status = load_darkroom_source(id, &frame);
     film_darkroom_discard(&app.room);
     app.source_width = frame.source.width ? frame.source.width : 640;
     app.source_height = frame.source.height ? frame.source.height : 480;
@@ -973,12 +1008,11 @@ static void sync_darkroom(void)
         apply_raw_curve_preset(0);
         app.saved_recipe = app.settings.recipe;
     }
-    app.saved_aspect = frame.recipe.aspect;
     app.presets[0] = app.settings;
     if (app.darkroom_preset) app.settings = app.presets[app.darkroom_preset];
     app.ui.look = find_look(app.settings.recipe.lut_id);
     if (status != FILM_OK){
-        film_raw_scene_free(&app.decoded_scene);app.decoded_id=0;
+        discard_decoded_scene();
         update_status("Roll SELECT: decode first", status, 0);
     }
     film_frame_free(&frame);
@@ -1084,13 +1118,6 @@ static void adjust_darkroom(int direction)
         film_composition_percent(&app.settings.recipe,width,height,direction);
     }
     else if (app.room.row == DARKROOM_LOOK) change_darkroom_look(direction);
-    else if (app.room.row == DARKROOM_GRAIN_KIND)
-        app.settings.grain = (app.settings.grain + FILM_GRAIN_COUNT + direction) % FILM_GRAIN_COUNT;
-    else if(app.room.row==DARKROOM_GRAIN_BACKEND)app.settings.grain_gpu=!app.settings.grain_gpu;
-    else if(app.room.row==DARKROOM_GRAIN_SIZE)app.settings.grain_size=fminf(4,fmaxf(.25f,app.settings.grain_size+direction*.25f));
-    else if(app.room.row==DARKROOM_GRAIN_SHADOW)app.settings.grain_shadow=fminf(2,fmaxf(0,app.settings.grain_shadow+direction*.1f));
-    else if(app.room.row==DARKROOM_GRAIN_MID)app.settings.grain_mid=fminf(2,fmaxf(0,app.settings.grain_mid+direction*.1f));
-    else if(app.room.row==DARKROOM_GRAIN_HIGH)app.settings.grain_highlight=fminf(2,fmaxf(0,app.settings.grain_highlight+direction*.1f));
     else if(app.room.row==DARKROOM_RAW_CALIBRATION){
         static const unsigned profiles[]={0,FILM_CCM_TRIAL,FILM_REGISTER_WB,FILM_AUTO_BALANCE};
         for(int i=0;i<4;i++)if(profiles[i]==app.settings.raw_calibration){
@@ -1108,17 +1135,8 @@ static void adjust_darkroom(int direction)
             } else apply_raw_curve_preset(0);
         }
     }
-    else if(app.room.row==DARKROOM_RAW_SHADOWS)app.settings.raw_shadows=fminf(2.5f,fmaxf(-2.5f,app.settings.raw_shadows+.5f*direction));
-    else if(app.room.row==DARKROOM_RAW_MIDTONES)app.settings.raw_midtones=fminf(2.5f,fmaxf(-2.5f,app.settings.raw_midtones+.5f*direction));
-    else if(app.room.row==DARKROOM_RAW_HIGHLIGHTS)app.settings.raw_highlights=fminf(2.5f,fmaxf(-2.5f,app.settings.raw_highlights+.5f*direction));
-    else if(app.room.row==DARKROOM_RAW_SHOULDER)app.settings.raw_shoulder=fminf(.95f,fmaxf(0,roundf(app.settings.raw_shoulder*20+direction)/20));
-    else if(app.room.row==DARKROOM_RAW_LOCAL)app.settings.raw_local=fminf(1,fmaxf(0,app.settings.raw_local+.1f*direction));
-    else if(app.room.row==DARKROOM_DENOISE)app.settings.chroma_denoise=fminf(1,fmaxf(0,app.settings.chroma_denoise+direction*.1f));
-    else if (app.room.row == DARKROOM_HALATION) app.settings.halation = !app.settings.halation;
-    else film_darkroom_adjust(&app.settings.recipe, app.room.row, direction);
-    if (curve_edit) {
-        if(app.settings.shot_curve_mode!=3)app.settings.shot_curve_mode=2;
-    } /* Edits are independent of saved presets. */
+    else film_darkroom_adjust_preset(&app.settings, app.room.row, direction);
+    if (curve_edit && app.settings.shot_curve_mode != 3) app.settings.shot_curve_mode = 2;
     if (geometry) film_darkroom_update_geometry(&app.room,&app.settings.recipe);
 }
 
@@ -1230,8 +1248,7 @@ static bool finish_capture(bool wait)
     threadFree(save->thread);
     atomic_store(&app.camera.shutter_phase, FILM_SHUTTER_IDLE);
 
-    app.live = app.camera.initialized;
-    app.preview_failed = !app.live;
+    app.preview_failed = !app.camera.initialized;
     reset_preview_tracking();
     bool saved = save->result.written;
     if (saved) {
@@ -1319,8 +1336,8 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
             return false;
         }
     }
-    film_raw_scene_free(&app.decoded_scene);
-    app.decoded_id = app.darkroom_id = 0;
+    discard_decoded_scene();
+    app.darkroom_id = 0;
     save->acquisition.capture_status = FILM_STATE;
     save->shutter_tick = shutter_tick;
     save->timed_exposure_mode = app.camera.exposure_mode;
@@ -1383,10 +1400,11 @@ static void serve_selected_evidence(C3D_RenderTarget *top,C3D_RenderTarget *bott
     if(!film_runtime_source_valid("film-app-frozen-evidence/v1"))return;
     finish_capture(true);
     if(!app.count){update_status("No saved photo",FILM_STATE,0);return;}
-    film_camera_close(&app.camera);app.live=false;reset_preview_tracking();
+    film_camera_close(&app.camera);reset_preview_tracking();
     if(app.log)fflush(app.log);
     unsigned id=app.photos[app.ui.selection];char original[64],jpeg[80],index[80],run[80];
-    roll_path(original,id);snprintf(jpeg,sizeof jpeg,PREVIEWS "ROLL%04u.JPG",id);
+    if (film_roll_original_path(original,sizeof original,ROLLS,id) != FILM_OK) return;
+    snprintf(jpeg,sizeof jpeg,PREVIEWS "ROLL%04u.JPG",id);
     snprintf(index,sizeof index,PREVIEWS "ROLL%04u.F3I",id);
     snprintf(run,sizeof run,"film-app-%04u-%llu",id,(unsigned long long)osGetTime());
     const char *paths[4]={original,jpeg,index,LOGS "film3ds.log"};
@@ -1419,6 +1437,83 @@ static FilmStatus cost_cpu_output(const char *source,const FilmDevelopCanvas *ca
     return s;
 }
 
+/* Rebuild only on a cache miss. Keep the previous scene until the new
+ * original, calibration and gain are known to be usable. */
+static FilmStatus rebuild_raw_scene(FilmDarkroom *room, unsigned id, FilmRawScene *scene,
+                                    unsigned calibration, float denoise, FilmRollPair *pair)
+{
+    FilmFrame frame = {0};
+    FilmStatus status = open_darkroom_original(id, &frame, pair);
+    if (status != FILM_OK) return status;
+
+    FilmRawIsp raw_isp;
+    FilmDevelopOptions input = {.raw_denoise = denoise};
+    if (calibration == FILM_CCM_TRIAL) {
+        status = film_raw_ccm_trial("film-raw-ccm-trial/v1", &raw_isp);
+        input.raw_isp = &raw_isp;
+    } else if (calibration == FILM_REGISTER_WB) {
+        status = film_shot_isp(&frame,&raw_isp);
+        input.raw_isp = &raw_isp;
+        if (status != FILM_OK)
+            room->failure_phase = frame.shot_wb[1] ? "Shot CCM unavailable" : "Shot WB unavailable";
+    }
+    if (status == FILM_OK && denoise > 0 &&
+        !film_raw_noise_supported(frame.exposure_words[2], frame.exposure_words[5])) {
+        room->failure_phase = "RAW NR gain unavailable";
+        status = FILM_UNSUPPORTED;
+    }
+    if (status == FILM_OK) {
+        if (room == &app.room) app.shot_matrix = film_exposure_matrix_default();
+        film_raw_scene_free(scene);
+        status = film_raw_frame_scene(&frame, &input, scene);
+        if (status == FILM_OK && calibration == FILM_AUTO_BALANCE)
+            status = film_scene_auto_balance(scene);
+        if (status != FILM_OK) film_raw_scene_free(scene);
+    }
+    film_frame_free(&frame);
+    return status;
+}
+
+static FilmStatus resolve_look(FilmRecipe *recipe, const FilmLut **selected)
+{
+    const char *key = recipe->lut_id;
+    if (!key[0] || recipe->profile.strength <= 0) return FILM_OK;
+    FilmLut *lut = &app.preview_lut;
+    if (!lut->samples || strcmp(app.preview_lut_key, key)) {
+        unsigned index = find_look(key);
+        if (!index) return FILM_IO;
+        film_lut_free(lut);
+        app.preview_lut_key[0] = 0;
+        FilmStatus status = load_look_lut(&app.luts[index-1], lut);
+        if (status != FILM_OK) return status;
+        snprintf(app.preview_lut_key, sizeof app.preview_lut_key, "%s", key);
+    }
+    if (lut->has_transfer) {
+        recipe->profile.input = lut->input;
+        recipe->profile.output = lut->output;
+    }
+    *selected = lut;
+    return FILM_OK;
+}
+
+static FilmStatus resolve_grain(FilmDevelopOptions *options)
+{
+    static FilmGrainProfile profiles[FILM_GRAIN_COUNT];
+    static bool loaded[FILM_GRAIN_COUNT];
+    FilmGrain grain = options->grain;
+    if (!app.grain_reference[grain]) return FILM_OK;
+    if (!loaded[grain]) {
+        FILE *file = fopen(grain_paths[grain], "r");
+        if (!file) return FILM_IO;
+        FilmStatus status = film_grain_profile_load(file, &profiles[grain]);
+        if (fclose(file)) return FILM_IO;
+        if (status != FILM_OK) return status;
+        loaded[grain] = true;
+    }
+    options->grain_profile = &profiles[grain];
+    return FILM_OK;
+}
+
 static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelFormat format,
                                   FilmRawScene *scene, unsigned *calibration,
                                   FilmDarkroomPreset settings, bool output_only, FilmGpuOutputTiming *bench_timing)
@@ -1428,118 +1523,62 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
     uint64_t started = timed ? shutter_ticks() : 0;
     FilmGpuOutputTiming gpu = {0};
     FilmFrame frame = {0};
+    FilmRollPair pair = {0};
     FilmRawScene half = {0};
     const FilmLut *lut = NULL;
     FilmCameraColor camera_color;
-    FilmRawIsp raw_isp;
-    FilmDevelopOptions options = {.adaptive_grain=true, .grain=settings.grain, .halation=settings.halation,
-        .curve_cache=&app.curves[interactive?app.darkroom_preset:app.roll_preset],
-        .raw_shadows=settings.raw_shadows, .raw_midtones=settings.raw_midtones,
-        .raw_highlights=settings.raw_highlights, .raw_shoulder=settings.raw_shoulder,
-        .raw_local=settings.raw_local, .raw_local_limit=1.5f,
-        .layered_grain=true, .chroma_denoise=settings.chroma_denoise, .grain_size=settings.grain_size,
-        .grain_shadow=settings.grain_shadow, .grain_mid=settings.grain_mid, .grain_highlight=settings.grain_highlight,
-        .output_renderer=settings.grain_gpu?film_3ds_canvas_output:NULL,
-        .output_timing=timed && settings.grain_gpu?&gpu:NULL,
-        .grain_renderer=settings.grain_gpu?film_3ds_grain_layered:film_grain_layered_texture,
-        .grain_texture=settings.grain==FILM_GRAIN_MEDIUM&&app.grain_texture.pixels?&app.grain_texture:NULL};
+    FilmDevelopOptions options = {0};
+    bool raw = format == FILM_RAW10_RGGB;
+    bool use_half = raw && !output_only && bench_timing && !interactive;
+    FilmStatus status = FILM_OK;
+    if (raw) {
+        if (!scene || !scene->pixels || !calibration) return FILM_STATE;
+        if (!film_darkroom_isp_valid(settings.raw_calibration)) return FILM_INVALID;
+        unsigned isp_key = raw_scene_key(&settings);
+        if (*calibration != isp_key) {
+            status = rebuild_raw_scene(room, id, scene, settings.raw_calibration, (isp_key >> 8) * .01f, &pair);
+            if (status == FILM_OK) *calibration = isp_key;
+            else if (interactive && !scene->pixels) { app.decoded_id = 0; app.darkroom_ready = false; }
+        }
+    } else status = open_darkroom_original(id, &frame, &pair);
+    FilmExposureMatrix reference = interactive ? app.shot_matrix : film_exposure_matrix_default();
+    bool shot = raw && settings.shot_curve_mode == 1;
+    bool grain = settings.recipe.grain_amount > 0;
+    if (status == FILM_OK && raw && pair.id != id && (grain || (shot && !reference.fitted))) {
+        status = film_roll_pair_index("film-roll-pair-index/v1", PREVIEWS, id, &pair);
+        if (status != FILM_OK && !grain) {
+            room->failure_phase = "Shot reference";
+            status = FILM_STATE;
+        }
+    }
+    if (status == FILM_OK) {
+        if (shot && !reference.fitted) status = read_shot_reference(&pair, scene, &reference);
+        if (status == FILM_OK)
+            status = film_darkroom_prepare(&settings, raw ? scene : NULL, &reference, &frame.recipe, &options);
+        if (shot && status != FILM_OK) room->failure_phase = "Shot reference";
+        if (shot && status == FILM_OK && interactive) app.shot_matrix = reference;
+    }
+    if (status == FILM_OK && grain)
+        frame.recipe.grain_seed = film_grain_seed(frame.recipe.grain_seed,
+            pair.source_crc, id);
+    if (status == FILM_OK) status = resolve_look(&frame.recipe, &lut);
+    if (status == FILM_OK && !raw)
+        status = load_camera_color(frame.camera, &camera_color, &options.camera_color);
+    if (status == FILM_OK) status = resolve_grain(&options);
+
+    options.curve_cache = &app.curves[interactive ? app.darkroom_preset : app.roll_preset];
+    options.grain_renderer = settings.grain_gpu ? film_3ds_grain_layered : film_grain_layered_texture;
+    if (settings.grain == FILM_GRAIN_MEDIUM && app.grain_texture.pixels) options.grain_texture = &app.grain_texture;
+    if (settings.grain_gpu) {
+        options.output_renderer = film_3ds_canvas_output;
+        if (timed) options.output_timing = &gpu;
+    }
     if (bench_timing) {
         options.output_timing=bench_timing;
         if (!settings.grain_gpu) options.output_renderer=cost_cpu_output;
 #ifdef FILM_AE_PROBE
         else if(bench_timing->lab_method) options.output_renderer=film_3ds_lab_output;
 #endif
-    }
-    bool raw = format == FILM_RAW10_RGGB;
-    bool use_half = raw && !output_only && bench_timing;
-    FilmStatus status = FILM_OK;
-    if (raw) {
-        if (!scene || !scene->pixels || !calibration) return FILM_STATE;
-        if (!film_darkroom_isp_valid(settings.raw_calibration)) return FILM_INVALID;
-        unsigned isp_key = raw_scene_key(&settings);
-        options.chroma_denoise=0;
-        if (*calibration != isp_key) {
-            status = open_darkroom_original(id, &frame);
-            if (status == FILM_OK && settings.raw_calibration == FILM_CCM_TRIAL) {
-                status = film_raw_ccm_trial("film-raw-ccm-trial/v1", &raw_isp);
-                if (status == FILM_OK) options.raw_isp = &raw_isp;
-            }
-            if (status == FILM_OK) {
-                if(settings.raw_calibration==FILM_REGISTER_WB){
-                    status=film_shot_isp(&frame,&raw_isp);
-                    if(status==FILM_OK)options.raw_isp=&raw_isp;
-                    else room->failure_phase=frame.shot_wb[1]?"Shot CCM unavailable":"Shot WB unavailable";
-                }
-                options.raw_denoise=(isp_key>>8)*.01f;
-                if(status==FILM_OK && options.raw_denoise>0 &&
-                   !film_raw_noise_supported(frame.exposure_words[2],frame.exposure_words[5])){
-                    room->failure_phase="RAW NR gain unavailable";
-                    status=FILM_UNSUPPORTED;
-                }
-                if(status==FILM_OK){
-                    if (interactive) app.shot_matrix = film_exposure_matrix_default();
-                    film_raw_scene_free(scene);
-                    status = film_raw_frame_scene(&frame, &options, scene);
-                    options.raw_denoise=0;
-                    if(status==FILM_OK && settings.raw_calibration==FILM_AUTO_BALANCE)
-                        status=film_scene_auto_balance(scene);
-                    if(status!=FILM_OK)film_raw_scene_free(scene);
-                }
-                if (status == FILM_OK) *calibration = isp_key;
-                else if (interactive && !scene->pixels) { app.decoded_id = 0; app.darkroom_ready = false; }
-            }
-            options.raw_isp = NULL;
-            film_frame_free(&frame);
-        }
-    } else status = open_darkroom_original(id, &frame);
-    frame.recipe = settings.recipe;
-    if(status==FILM_OK && frame.recipe.grain_amount>0){
-        FilmRollPair pair={0};
-        if(raw)status=film_roll_pair_index("film-roll-pair-index/v1",PREVIEWS,id,&pair);
-        if(status==FILM_OK)frame.recipe.grain_seed=film_grain_seed(frame.recipe.grain_seed,
-            raw?pair.source_crc:film_roll_source_crc(&frame.source),id);
-    }
-    if(status==FILM_OK && raw && settings.shot_curve_mode==3)
-        status=film_scene_meter(scene,&options.meter_ev);
-    if (status == FILM_OK && raw && settings.shot_curve_mode == 1) {
-        FilmExposureMatrix reference = interactive ? app.shot_matrix : film_exposure_matrix_default();
-        if (!reference.fitted) status = read_shot_reference(id, scene, &reference);
-        if (status == FILM_OK) status = film_exposure_curve_apply(&reference.shot, &frame.recipe, &options);
-        if (status == FILM_OK && interactive) app.shot_matrix = reference;
-        if (status != FILM_OK) room->failure_phase = "Shot reference";
-    }
-    if (status == FILM_OK && frame.recipe.lut_id[0] && frame.recipe.profile.strength > 0) {
-        unsigned look_index = find_look(frame.recipe.lut_id);
-        if (!look_index) status = FILM_IO;
-        else {
-            const Look *look = &app.luts[look_index - 1];
-            if (strcmp(app.preview_lut_key,look->key) || !app.preview_lut.samples) {
-                film_lut_free(&app.preview_lut);
-                app.preview_lut_key[0] = 0;
-                status = load_look_lut(look, &app.preview_lut);
-                if (status == FILM_OK) snprintf(app.preview_lut_key,sizeof app.preview_lut_key,"%s",look->key);
-            }
-            if (status == FILM_OK) {
-                lut = &app.preview_lut;
-                if (lut->has_transfer) {
-                    frame.recipe.profile.input = lut->input;
-                    frame.recipe.profile.output = lut->output;
-                }
-            }
-        }
-    }
-    if (status == FILM_OK && !raw)
-        status = load_camera_color(frame.camera, &camera_color, &options.camera_color);
-    if (status == FILM_OK && app.grain_reference[settings.grain]) {
-        static FilmGrainProfile profiles[FILM_GRAIN_COUNT];
-        static bool loaded[FILM_GRAIN_COUNT];
-        if (!loaded[settings.grain]) {
-            FILE *file = fopen(grain_paths[settings.grain], "r");
-            status = file ? film_grain_profile_load(file, &profiles[settings.grain]) : FILM_IO;
-            if (file && fclose(file)) status = FILM_IO;
-            loaded[settings.grain] = status == FILM_OK;
-        }
-        if (status == FILM_OK) options.grain_profile = &profiles[settings.grain];
     }
     if (status == FILM_OK && use_half) {
         status = film_raw_scene_preview_half(scene, &half);
@@ -1567,15 +1606,6 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
             shutter_elapsed_us(0, gpu.submit_ticks), shutter_elapsed_us(0, gpu.transfer_ticks),
             shutter_elapsed_us(0, gpu.queue_wait_ticks), shutter_elapsed_us(0, gpu.layout_ticks),
             gpu.tiles, gpu.partitioned);
-    if (status == FILM_OK && interactive) app.darkroom_preview_fast = use_half;
-    if (status == FILM_OK && interactive && raw && settings.shot_curve_mode == 1)
-        apply_raw_curve_preset(1);
-    if (status == FILM_OK && interactive && !output_only) {
-        show_image(&room->composition_view, FILM_601_FULL);
-        snprintf(app.status, sizeof app.status, "%s %ux%u - not saved%s",
-                 use_half?"Fast preview":"Preview",room->preview.width,room->preview.height,
-                 !lut?"":lut->has_output_intent?(lut->scene_output?(frame.recipe.profile.strength>0?" / scene mapped":" / scene LUT off"):" / display"):lut->has_adapter?" / adapter":lut->has_transfer?" / CUBE tags":" / assumed profile");
-    }
     film_raw_scene_free(&half);
     film_frame_free(&frame);
     return status;
@@ -1598,7 +1628,21 @@ static void preview_darkroom(bool output_only)
                  film_status_name(status),app.settings.grain_gpu?"GPU":"CPU");
         film_log(app.log,app.status,status,0);
         film_darkroom_discard(&app.room);
+        return;
     }
+    if (app.roll_preview_format == FILM_RAW10_RGGB && app.settings.shot_curve_mode == 1)
+        apply_raw_curve_preset(1);
+    if (output_only) return;
+    show_image(&app.room.composition_view, FILM_601_FULL);
+    const FilmRecipe *recipe = &app.room.recipe;
+    const FilmLut *lut = &app.preview_lut;
+    const char *intent = "";
+    if (recipe->lut_id[0] && recipe->profile.strength > 0) {
+        if (lut->has_output_intent) intent = lut->scene_output ? " / scene mapped" : " / display";
+        else intent = lut->has_adapter ? " / adapter" : lut->has_transfer ? " / CUBE tags" : " / assumed profile";
+    }
+    snprintf(app.status, sizeof app.status, "Preview %ux%u - not saved%s",
+             app.room.preview.width, app.room.preview.height, intent);
 }
 
 static void white_balance_input(u32 keys, u32 repeated)
@@ -1630,13 +1674,13 @@ static void white_balance_input(u32 keys, u32 repeated)
     }
 }
 
-static FilmStatus save_versioned_jpeg(FilmDarkroom *room, unsigned id, char series)
+static FilmStatus save_versioned_jpeg(FilmDarkroom *room, unsigned id)
 {
     if (!id || id > MAX_PHOTOS) return FILM_INVALID;
     char filename[JPEG_NAME_BYTES], path[96];
     struct stat existing;
     for (unsigned revision = 1; revision <= MAX_PHOTOS; ++revision) {
-        snprintf(filename, sizeof filename, "%c%04u-%04u.JPG", series, id, revision);
+        snprintf(filename, sizeof filename, "R%04u-%04u.JPG", id, revision);
         snprintf(path, sizeof path, EXPORTS "%s", filename);
         if (stat(path, &existing) == 0) continue;
         if (errno != ENOENT) return FILM_IO;
@@ -1657,7 +1701,7 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
     FilmDarkroom output = {0};
     FilmPixelFormat format = scene->pixels ? FILM_RAW10_RGGB : FILM_YUYV;
     FilmStatus status = render_darkroom(&output, id, format, scene, calibration, app.batch_preset, true,NULL);
-    if (status == FILM_OK) status = save_versioned_jpeg(&output, id, 'R');
+    if (status == FILM_OK) status = save_versioned_jpeg(&output, id);
     film_darkroom_discard(&output);
     if (app.log) fprintf(app.log, "source=film-roll-preset-develop/v1 id=%04u preset=%u status=%s\n",
                         id, app.roll_preset + 1, film_status_name(status));
@@ -1670,12 +1714,11 @@ static void save_darkroom_preview(void)
         update_status("Roll SELECT: decode first", FILM_STATE, 0);
         return;
     }
-    if (!app.room.preview.pixels || app.darkroom_preview_fast) {
+    if (!app.room.preview.pixels) {
         preview_darkroom(true);
-        if(!app.room.preview.pixels||app.darkroom_preview_fast)return;
+        if (!app.room.preview.pixels) return;
     }
-    FilmStatus status = save_versioned_jpeg(&app.room, app.count ? app.darkroom_id : app.ui.selection + 1,
-                                           app.count ? 'R' : 'V');
+    FilmStatus status = save_versioned_jpeg(&app.room, app.darkroom_id);
     film_darkroom_discard(&app.room);
     if (status != FILM_OK) update_status("Save preview", status, 0);
 }
@@ -1754,7 +1797,6 @@ static unsigned median_index(const FilmCaptureTiming times[3])
 static void camera_probe(void)
 {
     film_camera_close(&app.camera);
-    app.live = false;
     memset(app.probe_rows, 0, sizeof app.probe_rows);
     app.probe_title = "CAM timing, milliseconds";
     for (FilmSensor sensor = FILM_CAMERA_REAR1; sensor <= FILM_CAMERA_FRONT; ++sensor) {
@@ -2055,7 +2097,6 @@ static void native_color_probe(const FilmImage *raw, FilmYuv matrix, bool recomm
 static void native_camera_probe(FilmSensor sensor)
 {
     film_camera_close(&app.camera);
-    app.live = false;
     memset(app.probe_rows, 0, sizeof app.probe_rows);
     app.probe_title = "Native CAM / direct Y2R";
     FilmImage raw = {640, 480, FILM_YUYV, linearMemAlign(640 * 480 * 2, 0x80)};
@@ -2363,7 +2404,7 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
         C2D_DrawRectSolid(40 + right - 1, crop.y, 0.2f, 1, crop.height, gold);
     }
 
-    if(view&&!shutter_busy&&app.live&&app.camera.exposure_mode==FILM_EXPOSURE_NATIVE_AE&&
+    if(view&&!shutter_busy&&app.camera.initialized&&app.camera.exposure_mode==FILM_EXPOSURE_NATIVE_AE&&
        app.camera.ae_window_applied){
         /* Overlay only the successfully programmed CAMU AE window. Full
          * native VGA is scaled 1/2 to the displayed 320x240 viewport. */
@@ -2405,13 +2446,13 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
     }
     if (view) {
         if (app.preview_failed) snprintf(line, sizeof line, "CAM ERROR");
-        else if (!app.live) snprintf(line, sizeof line, "CAM OFF");
+        else if (!app.camera.initialized) snprintf(line, sizeof line, "CAM OFF");
         else if (!app.preview_fps) snprintf(line, sizeof line, "%s %s WAIT", sensors[app.camera.sensor],
                                             "DMA");
         else snprintf(line, sizeof line, "%s %s %u FPS", sensors[app.camera.sensor],
                       "DMA", app.preview_fps);
         text_at(148, 12, 0.59f, gold, line);
-        if (app.live) {
+        if (app.camera.initialized) {
             FilmShutterReadiness readiness = film_camera_raw_shutter_readiness(
                 "film-camera-shutter-raw/v1", &app.camera);
             const char *raw = readiness == FILM_SHUTTER_READY ? "RAW READY" :
@@ -2420,13 +2461,13 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
                               readiness == FILM_SHUTTER_FAILED ? "RAW ERROR" : "RAW WAIT";
             text_at(12, 47, .40f, gold, raw);
         }
-        if (app.camera.exposure.failed || (app.live && app.camera.exposure_mode == FILM_EXPOSURE_MANUAL)) {
+        if (app.camera.exposure.failed || (app.camera.initialized && app.camera.exposure_mode == FILM_EXPOSURE_MANUAL)) {
             const char *state = app.camera.exposure.failed ? "ERROR" :
                                 app.camera.exposure.ready ? "READY" : "SETTLING";
             if (app.manual_applied) snprintf(line, sizeof line, "Gain lock %s / Last %+d", state, app.applied_exposure);
             else snprintf(line, sizeof line, "Gain lock %s", state);
             text_at(170,45,.42f,gold,line);
-        } else if (app.live && app.camera.ae_window_applied && app.camera.preview_ready) {
+        } else if (app.camera.initialized && app.camera.ae_window_applied && app.camera.preview_ready) {
             snprintf(line, sizeof line, "Native %+d / %s", app.camera.native_ae_level, metering_names[app.metering]);
             text_at(195,45,.44f,gold,line);
         }
@@ -2435,11 +2476,12 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
     if (app.ui.page == FILM_VIEW && app.camera_controls) {
         C2D_DrawRectSolid(10,57,.1f,300,126,dim);
         text_at(18,61,.55f,gold,"CAMERA OPTIONS  /  D-PAD");
-        for (unsigned i = 0; i < sizeof camera_options / sizeof *camera_options; ++i) {
-            unsigned item = camera_options[i]; bool selected = app.control == item;
+        for (unsigned i = 0; i < CAMERA_ROWS; ++i) {
+            unsigned item = camera_options[i].control;
+            bool selected = app.control_row == i;
             float y = 82 + i * 23;
             if (selected) C2D_DrawRectSolid(13,y-2,.2f,294,22,C2D_Color32(75,82,64,255));
-            text_at(19,y,.52f,selected?gold:fg,item == CAMERA_METERING ? "Metering" : control_names[item]);
+            text_at(19,y,.52f,selected?gold:fg,camera_options[i].label);
             if (item == FILM_CAM_EXPOSURE_MODE)
                 snprintf(line,sizeof line,"%s",app.camera_values[item] == FILM_EXPOSURE_MANUAL ? "Manual" : "Native AE");
             else if (item == CAMERA_METERING)
@@ -2447,7 +2489,7 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
                     metering_names[app.metering] : "Unavailable");
             else if (item == FILM_CAM_EV_COMP && native_controls_ready())
                 snprintf(line,sizeof line,"%+d",app.camera.native_ae_level);
-            else if (item == FILM_CAM_EXPOSURE && app.live && app.camera.exposure_mode == FILM_EXPOSURE_MANUAL) {
+            else if (item == FILM_CAM_EXPOSURE && app.camera.initialized && app.camera.exposure_mode == FILM_EXPOSURE_MANUAL) {
                 if (app.camera.exposure.failed) snprintf(line,sizeof line,"ERROR");
                 else if (!app.camera.exposure.ready) snprintf(line,sizeof line,"SETTLING");
                 else snprintf(line,sizeof line,"%+d",app.camera.exposure.step);
@@ -2458,7 +2500,7 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
     } else if (app.ui.page == FILM_VIEW) {
         C2D_DrawRectSolid(10,57,.1f,300,85,dim);
         bool native = app.camera_values[FILM_CAM_EXPOSURE_MODE] == FILM_EXPOSURE_NATIVE_AE;
-        if(native&&app.live){
+        if(native&&app.camera.initialized){
             bool locked=app.camera.ae_locked;
             C2D_DrawRectSolid(14,63,.2f,88,72,locked?gold:bg);
             text_at(24,82,.59f,locked?bg:gold,locked?"AE-L":"LOCK");
@@ -2479,7 +2521,7 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom)
             metering_names[app.metering] : "Unavailable");
         text_at(18,147,.59f,gold,line);
         if (native) text_at(18,170,.46f,fg,"UP CENTER  DOWN GLOBAL  SEL+Y TOGGLE");
-        snprintf(line,sizeof line,"A/R DNG  SEL+A SHOT  SEL+R GRAY  %ux",app.live?app.camera.zoom:1);
+        snprintf(line,sizeof line,"A/R DNG  SEL+A SHOT  SEL+R GRAY  %ux",app.camera.initialized?app.camera.zoom:1);
         text_at(15,190,.44f,fg,line);
     } else if (app.ui.page == FILM_ROLL) {
         draw_roll(bg,fg,gold,dim);
@@ -2670,6 +2712,87 @@ static bool ae_menu(C3D_RenderTarget *top,C3D_RenderTarget *bottom)
 }
 #endif
 
+static void view_controls(u32 keys)
+{
+    int horizontal = !!(keys & KEY_DRIGHT) - !!(keys & KEY_DLEFT);
+    int vertical = !!(keys & KEY_DUP) - !!(keys & KEY_DDOWN);
+    if (app.camera_controls) {
+        if (vertical) {
+            app.control_row = (app.control_row + CAMERA_ROWS - vertical) % CAMERA_ROWS;
+        } else if (horizontal) adjust_camera(horizontal);
+        return;
+    }
+
+    int zoom_change = !!(keys & KEY_CPAD_UP) - !!(keys & KEY_CPAD_DOWN);
+    if (zoom_change && app.camera.initialized) {
+        unsigned target = zoom_change > 0 ? 2 : 1;
+        if (target != app.camera.zoom) {
+            FilmStatus status = film_camera_set_zoom(&app.camera, target);
+            app.preview_failed = !app.camera.initialized;
+            reset_preview_tracking();
+            update_status(target == 2 ? "CAM zoom 2x" : "CAM zoom 1x", status, app.camera.last_result);
+        }
+    } else if (horizontal) {
+        app.control_row = app.camera_values[FILM_CAM_EXPOSURE_MODE] == FILM_EXPOSURE_NATIVE_AE ?
+            ROW_EV : ROW_MANUAL;
+        adjust_camera(horizontal);
+    } else if (vertical) {
+        select_metering(film_ae_metering_step(app.metering, vertical));
+    }
+}
+
+static void darkroom_controls(u32 keys, u32 held, u32 repeated)
+{
+    /* DARKROOM_CONTROLS_BEGIN */
+    if (held&KEY_B) {
+        int dx=((repeated&KEY_DRIGHT)!=0)-((repeated&KEY_DLEFT)!=0);
+        int dy=((repeated&KEY_DDOWN)!=0)-((repeated&KEY_DUP)!=0);
+        bool circle=dx==0 && dy==0;
+        if (circle) {
+            dx=((repeated&KEY_CPAD_RIGHT)!=0)-((repeated&KEY_CPAD_LEFT)!=0);
+            dy=((repeated&KEY_CPAD_DOWN)!=0)-((repeated&KEY_CPAD_UP)!=0);
+        }
+        if (dx || dy) {
+            film_darkroom_pan(&app.settings.recipe,app.source_width,app.source_height,dx,dy,circle);
+            film_darkroom_update_geometry(&app.room,&app.settings.recipe);
+        }
+    } else {
+        if (keys & KEY_UP) film_darkroom_move(&app.room, -1);
+        if (keys & KEY_DOWN) film_darkroom_move(&app.room, 1);
+        if (keys & KEY_LEFT) adjust_darkroom(-1);
+        if (keys & KEY_RIGHT) adjust_darkroom(1);
+        if ((keys&KEY_Y) && !(held&KEY_SELECT) && app.room.row==DARKROOM_WB) {
+            app.settings.recipe.white_balance.kelvin = 0;
+            film_darkroom_discard(&app.room);
+        }
+    }
+    /* DARKROOM_CONTROLS_END */
+}
+
+static u32 roll_controls(u32 keys, u32 held, u32 repeated)
+{
+    /* ROLL_CONTROLS_BEGIN */
+    int dx=((keys&KEY_RIGHT)!=0)-((keys&KEY_LEFT)!=0);
+    int dy=dx ? 0 : ((repeated&KEY_DOWN)!=0)-((repeated&KEY_UP)!=0);
+    if (app.roll_jpg) {
+        select_jpeg(film_roll_grid_move(app.export_selection, app.export_count, dx, dy));
+    } else film_roll_move(&app.roll,&app.ui,dx,dy);
+    if (!(keys & KEY_Y)) return keys;
+    if (app.roll_jpg) {
+        if ((held & KEY_SELECT) || !app.export_count) return keys;
+        app.export_delete_count = app.marked_export_count ? app.marked_export_count : 1;
+    } else {
+        FilmStatus status = app.save.thread ? FILM_STATE :
+            film_roll_request_delete(&app.roll, &app.ui, app.photos, app.count);
+        if (status != FILM_OK) {
+            update_status("Delete original", status, 0);
+            return keys;
+        }
+    }
+    return keys & ~(KEY_A | KEY_TOUCH | KEY_R);
+    /* ROLL_CONTROLS_END */
+}
+
 int main(int argc, char **argv)
 {
     const char *qa_token = NULL;
@@ -2747,12 +2870,10 @@ int main(int argc, char **argv)
         if (app.preset_status[tab] != FILM_OK)
             film_log(app.log, "Darkroom preset read", app.preset_status[tab], tab + 1);
     }
-    app.ae_region=film_ae_region_default();
-    app.control=FILM_CAM_EXPOSURE_MODE;
+    app.control_row = ROW_MODE;
     FILE *atlas=fopen("romfs:/grain/pan400.f3gt","rb");
     if(atlas){FilmStatus gs=film_grain_texture_load(atlas,&app.grain_texture);fclose(atlas);film_log(app.log,"Grain texture",gs,0);}
     if (!qa_token) run_commands();
-    bool calibration_logged=false;
     show_camera_closed();
     update_status("L: camera  Y: settings  X: pages", FILM_OK, 0);
     if (qa_token) run_hardware_qa(qa_token, qa_frames, top, bottom);
@@ -2883,7 +3004,7 @@ int main(int argc, char **argv)
             if ((hidKeysHeld() & KEY_SELECT) && app.ui.page == FILM_DARKROOM) layer_quality_probe();
             else if (hidKeysHeld() & KEY_SELECT) acceleration_probe();
             else if (app.ui.page == FILM_DARKROOM && !app.probe_title) app.settings.halation = !app.settings.halation;
-            else native_camera_probe(app.live ? app.camera.sensor : FILM_CAMERA_REAR1);
+            else native_camera_probe(app.camera.initialized ? app.camera.sensor : FILM_CAMERA_REAR1);
         }
         if (keys & KEY_B) app.probe_title = NULL;
         if (app.probe_title) {
@@ -2898,57 +3019,7 @@ int main(int argc, char **argv)
             } else snprintf(app.status, sizeof app.status, "No retryable RAW preparation");
             keys &= ~KEY_L;
         }
-        if (keys & KEY_L) {
-            app.dr_mode=0;app.preview_highlights=0;
-            FilmSensor next = app.live ? FILM_CAMERA_FRONT + 1 : FILM_CAMERA_REAR1;
-            film_camera_close(&app.camera);
-            reset_preview_tracking();
-            app.preview_failed = false;
-            if (next > FILM_CAMERA_FRONT) {
-                app.live = false;
-                show_camera_closed();
-                update_status("Camera closed; L opens RAW",FILM_OK,0);
-            } else {
-                FilmStatus status = film_camera_open(&app.camera, FILM_YUYV, next);
-                app.live = status == FILM_OK;
-                app.preview_failed = !app.live;
-                update_status("CAM init", status, app.camera.last_result);
-                if (status == FILM_OK) {
-                    status = film_camera_request_15fps(&app.camera);
-                    app.live = status == FILM_OK;
-                    app.preview_failed = !app.live;
-                    film_log(app.log, "film-camera-native-preview/v1 15fps", status, app.camera.last_result);
-                    if (status != FILM_OK) {
-                        update_status("Native camera 15fps", status, app.camera.last_result);
-                        film_camera_close(&app.camera);
-                    }
-                }
-                if (app.live) {
-                    app.camera_yuv = FILM_601_FULL;
-                    FilmStatus matrix = film_camera_yuv_matrix(&app.camera, &app.camera_yuv);
-                    film_log(app.log, "CAM color matrix", matrix, app.camera.last_result);
-                    if (!calibration_logged) {
-                        film_camera_log_calibration(app.log);
-                        calibration_logged = true;
-                    }
-                    app.camera_auto = film_camera_auto_state(&app.camera);
-                    if(app.camera.sensor!=FILM_CAMERA_REAR1 &&
-                       app.camera_values[FILM_CAM_EXPOSURE_MODE]==FILM_EXPOSURE_MANUAL) {
-                        app.camera_values[FILM_CAM_EXPOSURE_MODE]=FILM_EXPOSURE_NATIVE_AE;
-                        update_status("Lens supports Native AE only",FILM_OK,0);
-                    }
-                    FilmStatus exposure = film_camera_select_exposure_mode(&app.camera,
-                        (FilmExposureMode)app.camera_values[FILM_CAM_EXPOSURE_MODE],
-                        app.camera_values[FILM_CAM_EV_COMP], app.ae_region, app.log);
-                    if(exposure!=FILM_OK){update_status("Exposure mode/AE window",exposure,app.camera.last_result);film_camera_close(&app.camera);}
-                    else app.camera_auto=film_camera_auto_state(&app.camera);
-                    if (!app.camera.initialized) {
-                        app.live = false;
-                        app.preview_failed = true;
-                    }
-                }
-            }
-        }
+        if (keys & KEY_L) toggle_camera();
         if ((keys & KEY_Y) && (hidKeysHeld() & KEY_SELECT)) y2r_check();
         else if ((keys & KEY_Y) && app.ui.page == FILM_VIEW) app.camera_controls = !app.camera_controls;
         if (keys & KEY_X) film_ui_key(&app.ui, UI_NEXT_PAGE);
@@ -2957,80 +3028,9 @@ int main(int argc, char **argv)
             else film_ui_key(&app.ui, UI_BACK);
         }
         sync_darkroom();
-        if (app.ui.page == FILM_VIEW && app.camera_controls && !(held & KEY_SELECT)) {
-            unsigned count = sizeof camera_options / sizeof *camera_options;
-            unsigned row = 0;
-            while (row + 1 < count && camera_options[row] != app.control) ++row;
-            int vertical = (!!(keys & KEY_DDOWN)) - (!!(keys & KEY_DUP));
-            int horizontal = (!!(keys & KEY_DRIGHT)) - (!!(keys & KEY_DLEFT));
-            if (vertical) app.control = camera_options[(row + count + vertical) % count];
-            else if (horizontal) adjust_camera(horizontal);
-        } else if (app.ui.page == FILM_VIEW && !(held & KEY_SELECT)) {
-            int zoom_change = (!!(keys & KEY_CPAD_UP)) - (!!(keys & KEY_CPAD_DOWN));
-            int horizontal = (!!(keys & KEY_DRIGHT)) - (!!(keys & KEY_DLEFT));
-            int vertical = (!!(keys & KEY_DUP)) - (!!(keys & KEY_DDOWN));
-            if (zoom_change && app.live) {
-                unsigned target = zoom_change > 0 ? 2 : 1;
-                if (target != app.camera.zoom) {
-                    FilmStatus status = film_camera_set_zoom(&app.camera, target);
-                    app.live = app.camera.initialized;
-                    app.preview_failed = !app.live;
-                    reset_preview_tracking();
-                    update_status(target == 2 ? "CAM zoom 2x" : "CAM zoom 1x", status, app.camera.last_result);
-                }
-            } else if (horizontal) {
-                app.control = app.camera_values[FILM_CAM_EXPOSURE_MODE] == FILM_EXPOSURE_NATIVE_AE ?
-                    FILM_CAM_EV_COMP : FILM_CAM_EXPOSURE;
-                adjust_camera(horizontal);
-            } else if (vertical) {
-                select_metering(film_ae_metering_step(app.metering, vertical));
-            }
-        } else if (app.ui.page == FILM_DARKROOM) {
-            /* DARKROOM_CONTROLS_BEGIN */
-            if (held&KEY_B) {
-                int dx=((repeated&KEY_DRIGHT)!=0)-((repeated&KEY_DLEFT)!=0);
-                int dy=((repeated&KEY_DDOWN)!=0)-((repeated&KEY_DUP)!=0);
-                bool circle=dx==0 && dy==0;
-                if (circle) {
-                    dx=((repeated&KEY_CPAD_RIGHT)!=0)-((repeated&KEY_CPAD_LEFT)!=0);
-                    dy=((repeated&KEY_CPAD_DOWN)!=0)-((repeated&KEY_CPAD_UP)!=0);
-                }
-                if (dx || dy) {
-                    film_darkroom_pan(&app.settings.recipe,app.source_width,app.source_height,dx,dy,circle);
-                    film_darkroom_update_geometry(&app.room,&app.settings.recipe);
-                }
-            } else {
-                if (keys & KEY_UP) film_darkroom_move(&app.room, -1);
-                if (keys & KEY_DOWN) film_darkroom_move(&app.room, 1);
-                if (keys & KEY_LEFT) adjust_darkroom(-1);
-                if (keys & KEY_RIGHT) adjust_darkroom(1);
-                if ((keys&KEY_Y) && !(held&KEY_SELECT) && app.room.row==DARKROOM_WB) {
-                    app.settings.recipe.white_balance.kelvin=0;film_darkroom_discard(&app.room);
-                }
-            }
-            /* DARKROOM_CONTROLS_END */
-        } else {
-            /* ROLL_CONTROLS_BEGIN */
-            if (app.ui.page == FILM_ROLL) {
-                int dx=((keys&KEY_RIGHT)!=0)-((keys&KEY_LEFT)!=0);
-                int dy=dx ? 0 : ((repeated&KEY_DOWN)!=0)-((repeated&KEY_UP)!=0);
-                if (app.roll_jpg) {
-                    select_jpeg(film_roll_grid_move(app.export_selection, app.export_count, dx, dy));
-                } else film_roll_move(&app.roll,&app.ui,dx,dy);
-                if ((keys & KEY_Y) && app.roll_jpg && !(held & KEY_SELECT)) {
-                    if (app.export_count) {
-                        app.export_delete_count = app.marked_export_count ? app.marked_export_count : 1;
-                        keys &= ~(KEY_A | KEY_TOUCH | KEY_R);
-                    }
-                } else if ((keys&KEY_Y) && !app.roll_jpg) {
-                    FilmStatus status=app.save.thread?FILM_STATE:
-                        film_roll_request_delete(&app.roll,&app.ui,app.photos,app.count);
-                    if (status!=FILM_OK) update_status("Delete original",status,0);
-                    else keys&=~(KEY_A|KEY_TOUCH|KEY_R);
-                }
-            }
-            /* ROLL_CONTROLS_END */
-        }
+        if (app.ui.page == FILM_VIEW && !(held & KEY_SELECT)) view_controls(keys);
+        else if (app.ui.page == FILM_DARKROOM) darkroom_controls(keys, held, repeated);
+        else if (app.ui.page == FILM_ROLL) keys = roll_controls(keys, held, repeated);
         FilmPage page_before_action = app.ui.page;
         FilmAction action = UI_NONE;
         if ((keys & KEY_A) && !(app.ui.page == FILM_ROLL && app.roll_jpg))
@@ -3043,7 +3043,7 @@ int main(int argc, char **argv)
                ((touch.px>=10 && touch.px<150 && touch.py>=5 && touch.py<36) ||
                 (touch.px<107 && touch.py>=204))){
                 if(!ae_menu(top,bottom))break;
-                if(!app.live)show_camera_closed();
+                if(!app.camera.initialized)show_camera_closed();
                 draw(top,bottom);
                 continue;
             }
@@ -3096,7 +3096,7 @@ int main(int argc, char **argv)
             capture_photo(film_camera_shutter_intent((held & KEY_SELECT) != 0,
                 (keys & KEY_A) != 0, (keys & KEY_R) != 0), scan_tick);
         bool camera_failed = false;
-        if (app.live && app.ui.page == FILM_VIEW && !capture_started) {
+        if (app.ui.page == FILM_VIEW && !capture_started && app.camera.initialized) {
             if (app.ui.recipe.aspect != previous_aspect) reset_exposure_tracking();
             FilmStatus status = update_preview();
             if (status != FILM_OK) {
@@ -3105,16 +3105,14 @@ int main(int argc, char **argv)
                          app.camera.preview_stage ? app.camera.preview_stage : "preview",
                          film_status_name(status), (unsigned long)app.camera.last_result);
                 film_camera_close(&app.camera);
-                app.live = false;
                 app.preview_failed = true;
                 camera_failed = true;
             }
-        } else if (app.live && app.ui.page != FILM_VIEW && previous_page == FILM_VIEW) {
+        } else if (app.ui.page != FILM_VIEW && previous_page == FILM_VIEW && app.camera.initialized) {
             FilmStatus status = film_camera_preview_stop(&app.camera);
             reset_preview_tracking();
             if (status != FILM_OK) {
                 update_status("CAM stop", status, app.camera.last_result);
-                app.live = false;
                 app.preview_failed = true;
                 camera_failed = true;
             }
@@ -3131,7 +3129,7 @@ int main(int argc, char **argv)
         } else if ((saved || app.ui.page!=previous_page || app.ui.selection!=previous_photo) && app.ui.page!=FILM_VIEW) {
             roll_show_selection();
         }
-        else if (app.ui.page==FILM_VIEW && previous_page!=FILM_VIEW && !app.live) {
+        else if (app.ui.page==FILM_VIEW && previous_page!=FILM_VIEW && !capture_started && !app.camera.initialized) {
             show_camera_closed();
         }
         /* ROLL_REFRESH_END */

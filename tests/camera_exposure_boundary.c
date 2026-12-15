@@ -589,12 +589,18 @@ static void rapid_switches(void)
     assert(film_camera_raw_shutter_readiness(source, &cam) == FILM_SHUTTER_RETRYABLE);
     assert(film_camera_raw_shutter_check(source, &cam) == FILM_STATE);
     assert(film_camera_preview_access(&cam) == FILM_OK);
+    assert(film_camera_raw_shutter_check(source, NULL) == FILM_INVALID);
+    assert(film_camera_raw_shutter_check(NULL, NULL) == FILM_STATE);
+    assert(film_camera_raw_shutter_check("film-camera-shutter-worker/v1", NULL) == FILM_STATE);
     assert(film_camera_raw_shutter_readiness("scheduler_decision:admitted", &cam) == FILM_SHUTTER_INVALID);
     fail_register_address = 0;
     assert(film_camera_prepare_raw(&cam, NULL) == FILM_DEVICE); /* No automatic repeat. */
     assert(film_camera_request_raw_reprepare(&cam) == FILM_OK);
     assert(film_camera_request_raw_reprepare(&cam) == FILM_STATE);
     assert(film_camera_prepare_raw(&cam, NULL) == FILM_OK);
+    assert(film_camera_raw_shutter_check(source, &cam) == FILM_OK);
+    assert(film_camera_raw_shutter_check("film-camera-shutter-worker/v1", &cam) == FILM_STATE);
+    assert(film_camera_raw_shutter_check(NULL, &cam) == FILM_STATE);
     assert(film_camera_raw_shutter_readiness(source, &cam) == FILM_SHUTTER_READY);
     assert(!receives && !closes);
     fclose(trace);

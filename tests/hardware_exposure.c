@@ -109,6 +109,11 @@ static void fail_closed(void)
 {
     FilmHardwareExposure h = {0};
     FilmHardwareIo io = reset_device();
+    assert(film_runtime_source_is("film-camera-preview/v1","film-camera-preview/v1"));
+    assert(!film_runtime_source_is("film-camera-preview/v1","film-camera-exposure/v1"));
+    assert(!film_runtime_source_is("unregistered","unregistered"));
+    assert(!film_runtime_source_is(NULL,"film-camera-preview/v1"));
+    assert(!film_runtime_source_is("film-camera-preview/v1",NULL));
     assert(!film_runtime_source_valid(NULL) && !film_runtime_source_valid("scheduler_decision:admitted"));
     assert(film_hardware_begin(&h, io, "startup_warmup") == FILM_INVALID);
     assert(film_hardware_begin(&h, io, "film-camera-capture/v1") == FILM_INVALID);

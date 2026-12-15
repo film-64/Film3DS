@@ -32,8 +32,7 @@ FilmStatus film_camera_request_raw_reprepare(FilmCamera *camera)
 
 FilmShutterReadiness film_camera_raw_shutter_readiness(const char *source, const FilmCamera *camera)
 {
-    if (!source || strcmp(source, "film-camera-shutter-raw/v1") || !film_runtime_source_valid(source) ||
-        !camera) return FILM_SHUTTER_INVALID;
+    if (!film_runtime_source_is(source, "film-camera-shutter-raw/v1") || !camera) return FILM_SHUTTER_INVALID;
     if (!camera->initialized) return FILM_SHUTTER_CAMERA_OFF;
     if (camera->sensor != FILM_CAMERA_REAR1) return FILM_SHUTTER_UNSUPPORTED;
 
@@ -59,9 +58,7 @@ FilmShutterReadiness film_camera_raw_shutter_readiness(const char *source, const
 
 FilmStatus film_camera_raw_shutter_check(const char *source, const FilmCamera *camera)
 {
-    if (!source || strcmp(source, "film-camera-shutter-raw/v1") || !film_runtime_source_valid(source))
-        return FILM_STATE;
-    if (!camera) return FILM_INVALID;
+    if (!camera) return film_runtime_source_is(source, "film-camera-shutter-raw/v1") ? FILM_INVALID : FILM_STATE;
     switch (film_camera_raw_shutter_readiness(source, camera)) {
     case FILM_SHUTTER_READY: return FILM_OK;
     case FILM_SHUTTER_UNSUPPORTED: return FILM_UNSUPPORTED;

@@ -67,7 +67,7 @@ FilmStatus film_raw_capture_prepare(const char *source, FilmRawCaptureIo io, uin
 {
     if (!prepared) return FILM_INVALID;
     *prepared = (FilmRawPreparation){.epoch=epoch, .state=FILM_RAW_PREPARING, .status=FILM_STATE};
-    if (!source || strcmp(source, "film-camera-raw-prepare/v1") || !film_runtime_source_valid(source))
+    if (!film_runtime_source_is(source, "film-camera-raw-prepare/v1"))
         return preparation_failure(prepared, FILM_STATE, false);
     if (!io.read || !epoch) return preparation_failure(prepared, FILM_INVALID, false);
     trace(&io, "preconditions");
@@ -110,7 +110,7 @@ FilmStatus film_raw_capture_transaction_result(const char *source, FilmRawCaptur
 {
     if (!result) return FILM_INVALID;
     *result = (FilmRawCaptureResult){.capture_status=FILM_STATE};
-    if (!source || strcmp(source, "film-camera-raw-capture/v1") || !film_runtime_source_valid(source))
+    if (!film_runtime_source_is(source, "film-camera-raw-capture/v1"))
         return FILM_STATE;
     if (!prepared || prepared->state != FILM_RAW_READY || prepared->status != FILM_OK ||
         !epoch || prepared->epoch != epoch || prepared->native_controls[0] != 487 ||

@@ -7,8 +7,6 @@
 #include <sys/stat.h>
 
 enum { HEADER=80, LEGACY_HEADER=64, WIDTH=640, HEIGHT=480, FRAME=WIDTH*HEIGHT*2, CHUNK=4096 };
-static bool admitted(const char *source,const char *name)
-{return source&&!strcmp(source,name)&&film_runtime_source_valid(source);}
 static void put(uint8_t *p,uint32_t v)
 {for(unsigned i=0;i<4;++i)p[i]=(uint8_t)(v>>(8*i));}
 static uint32_t get(const uint8_t *p)
@@ -25,7 +23,7 @@ static FilmStatus name(char out[512],const char *directory,unsigned id)
 }
 FilmStatus film_gray_pair_write(const char *source,const char *directory,const FilmGrayPair *p)
 {
-    if(!admitted(source,"film-gray-pair-write/v1"))return FILM_STATE;
+    if(!film_runtime_source_is(source,"film-gray-pair-write/v1"))return FILM_STATE;
     char path[512];
     if(!p||name(path,directory,p->id)!=FILM_OK||!p->preview.pixels||
        p->preview.width!=WIDTH||p->preview.height!=HEIGHT||p->preview.format!=FILM_YUYV||
@@ -54,7 +52,7 @@ FilmStatus film_gray_pair_write(const char *source,const char *directory,const F
 }
 FilmStatus film_gray_pair_verify(const char *source,const char *directory,unsigned id,uint32_t raw_crc)
 {
-    if(!admitted(source,"film-gray-pair-verify/v1"))return FILM_STATE;
+    if(!film_runtime_source_is(source,"film-gray-pair-verify/v1"))return FILM_STATE;
     char path[512];FilmStatus s=name(path,directory,id);if(s!=FILM_OK)return s;
     FILE *f=fopen(path,"rb");if(!f)return FILM_IO;
     uint8_t b[HEADER]={0},block[CHUNK];

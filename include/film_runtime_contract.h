@@ -83,114 +83,57 @@ static const unsigned short film_ae_limits[] = {0xa20b,0xa20c,0xa20d,0xa20e,0x22
 static inline bool film_runtime_source_valid(const char *source)
 {
     if (!source) return false;
-    if (!strcmp(source, "film-jpeg-roundtrip/v1")) return true;
-    if (!strcmp(source, "film-device-isp-replay/v1")) return true;
-    if (!strcmp(source, "film-lut-limits/v1")) return true;
-    if (!strcmp(source, "film-ev-grid/v1")) return true;
-    if (!strcmp(source, "film-native-pair/v2")) return true;
-    if (!strcmp(source, "film-native-audit/v1")) return true;
-    if (!strcmp(source, "film-full-replay/v1")) return true;
-    if (!strcmp(source, "film-camera-ael/v1")) return true;
-    if (!strcmp(source, "film-camera-dr/v1")) return true;
-    if (!strcmp(source, "film-camera-shutter-dr/v1")) return true;
-    if (!strcmp(source, "film-ae-final/v1")) return true;
-    if (!strcmp(source, "film-ae-probe/v2")) return true;
-    if (!strcmp(source, "film-neutral-balance/v1")) return true;
-    if (!strcmp(source, "film-lut-adapter/v1")) return true;
-    if (!strcmp(source, "film-color-encoding/v1")) return true;
-    if (!strcmp(source, "film-app-shutdown/v1")) return true;
-    if (!strcmp(source, "film-display-chart-calibrate/v1")) return true;
-    if (!strcmp(source, "film-camera-receive-complete/v1")) return true;
-    if (!strcmp(source, "film-camera-command-raw/v1")) return true;
-    if (!strcmp(source, "film-camera-stop/v1")) return true;
-    if (!strcmp(source, "film-debug-toggle/v1")) return true;
-    if (!strcmp(source, "film-camera-shutter-worker/v1")) return true;
-    if (!strcmp(source, "film-dng-write/v1")) return true;
-    if (!strcmp(source, "film-dng-read/v1")) return true;
-    if (!strcmp(source, "film-lut-install/v1")) return true;
-    if (!strcmp(source, "film-lut-catalog/v1")) return true;
-    if (!strcmp(source, "film-roll-capture-save/v1")) return true;
-    if (!strcmp(source, "film-app-frozen-evidence/v1")) return true;
-    if (!strcmp(source, "film-camera-shutter-raw/v1")) return true;
-    if (!strcmp(source, "film-camera-shutter-shot-reference/v1")) return true;
-    if (!strcmp(source, "film-online-evidence-send/v1")) return true;
-    if (!strcmp(source, "film-camera-bool-reply/v1")) return true;
-    if (!strcmp(source, "film-raw-capture-trace-recover/v1")) return true;
-    if (!strcmp(source, "film-raw-capture-automation/v1")) return true;
-    if (!strcmp(source, "film-raw-capture-automation-deploy/v1")) return true;
-    if (!strcmp(source, "film-preview-catalog-prepare/v1")) return true;
-    if (!strcmp(source, "film-camera-exposure-mode/v1")) return true;
-    if (!strcmp(source, "film-exposure-matrix-fit/v1")) return true;
-    if (!strcmp(source, "film-exposure-matrix-write/v1")) return true;
-    if (!strcmp(source, "film-exposure-matrix-read/v1")) return true;
-    if (!strcmp(source, "film-gray-pair-write/v1")) return true;
-    if (!strcmp(source, "film-gray-pair-verify/v1")) return true;
-    if (!strcmp(source, "film-darkroom-denoise/v1")) return true;
-    if (!strcmp(source, "film-roll-pair-publish/v1")) return true;
-    if (!strcmp(source, "film-roll-decode/v1")) return true;
-    if (!strcmp(source, "film-darkroom-preset/v1")) return true;
-    if (!strcmp(source, "film-roll-preset-develop/v1")) return true;
-    if (!strcmp(source, "film-roll-export-preview/v1")) return true;
-    if (!strcmp(source, "film-roll-export-delete/v1")) return true;
-    if (!strcmp(source, "film-roll-decode-load/v1")) return true;
-    if (!strcmp(source, "film-darkroom-scene-preview/v1")) return true;
-    if (!strcmp(source, "film-darkroom-output-render/v1")) return true;
-    if (!strcmp(source, "film-roll-pair-index/v1")) return true;
-    if (!strcmp(source, "film-roll-jpeg-preview/v1")) return true;
-    if (!strcmp(source, "film-roll-original-open/v1")) return true;
-    if (!strcmp(source, "film-camera-ui-receiver-reset-deploy/v1")) return true;
-    if (!strcmp(source, "film-camera-raw-prepare/v1")) return true;
-    if (!strcmp(source, "film-camera-raw-reprepare/v1")) return true;
-    if (!strcmp(source, "film-camera-raw-capture/v1")) return true;
-    if (!strcmp(source, "film-app-raw-canvas/v1")) return true;
-    if (!strcmp(source, "film-app-raw-import/v1")) return true;
-    if (!strcmp(source, "film-app-raw-export-pair/v1")) return true;
-    if (!strcmp(source, "film-grain-gpu-mix/v1")) return true;
-    if (!strcmp(source, "film-grain-gpu-compose/v1")) return true;
-    if (!strcmp(source, "film-pica-suite/v1")) return true;
-    if (!strcmp(source, "film-offline-isp/v1")) return true;
-    if (!strcmp(source, "film-offline-looks/v1")) return true;
-    if (!strcmp(source, "film-offline-replay/v1")) return true;
-    if (!strcmp(source, "film-pica-report/v1")) return true;
-    if (!strcmp(source, "film-render-lab-report/v1")) return true;
-    if (!strcmp(source, "film-darkroom-comparison/v1")) return true;
-    if (!strcmp(source, "film-gpu-combiner-lab/v1")) return true;
-    if (!strcmp(source, "film-darkroom-gpu-cost/v1")) return true;
-    if (!strcmp(source, "film-darkroom-gpu-output/v1")) return true;
-    if (!strcmp(source, "film-darkroom-render-pair/v1")) return true;
-    if (!strcmp(source, "film-grain-texture-build/v1")) return true;
-    if (!strcmp(source, "film-raw-darkroom-comparison/v1")) return true;
-    if (!strcmp(source, "film-grain-layered/v1")) return true;
-    if (!strcmp(source, "film-raw-bad-pixel/v1")) return true;
-    if (!strcmp(source, "film-raw10-unpack/v1")) return true;
-    if (!strcmp(source, "film-raw-ccm-trial/v1")) return true;
-    if (!strcmp(source, "film-raw-scene/v1")) return true;
-    if (!strcmp(source, "film-raw-scene-grade/v1")) return true;
-    if (!strcmp(source, "film-raw-profile-load/v1")) return true;
-    if (!strcmp(source, "film-raw-scene-probe/v1")) return true;
-    if (!strcmp(source, "film-raw-isp/v1")) return true;
-    if (!strcmp(source, "film-raw-grade/v1")) return true;
-    if (!strcmp(source, "film-raw-darkroom-export/v1")) return true;
-    if (!strcmp(source, "film-native-gallery-audit/v1")) return true;
-    if (!strcmp(source, "film-native-jpeg-decode/v1")) return true;
-    if (!strcmp(source, "film-native-recovery-archive/v1")) return true;
-    if (!strcmp(source, "film-native-media-inspect/v1")) return true;
-    if (!strcmp(source, "film-camera-native-preview/v1")) return true;
-    if (!strcmp(source, "film-camera-ae-window/v1")) return true;
-    if (!strcmp(source, "film-camera-native-exposure/v1")) return true;
-    if (!strcmp(source, "film-camera-diagnostic-exposure/v1")) return true;
-    if (!strcmp(source, "film-camera-manual-setup/v1")) return true;
-    if (!strcmp(source, "film-camera-native-capture/v1")) return true;
-    if (!strcmp(source, "film-camera-preview/v1")) return true;
-    if (!strcmp(source, "film-camera-exposure/v1")) return true;
-    if (!strcmp(source, "film-camera-capture/v1")) return true;
-    if (!strcmp(source, "film-darkroom/v1")) return true;
-    if (!strcmp(source, "film-darkroom-wb-preview/v1")) return true;
-    if (!strcmp(source, "film-darkroom-save/v1")) return true;
-    if (!strcmp(source, "film-roll-preview/v1")) return true;
-    if (!strcmp(source, "film-roll-delete/v1")) return true;
-    if (!strcmp(source, "film-camera-ui-package/v1")) return true;
-    if (!strcmp(source, "film-camera-ui-deploy/v1")) return true;
+    static const char *const names[] = {
+        "film-ae-final/v1", "film-ae-probe/v2", "film-app-frozen-evidence/v1",
+        "film-app-raw-canvas/v1", "film-app-raw-export-pair/v1", "film-app-raw-import/v1",
+        "film-app-shutdown/v1", "film-camera-ae-window/v1", "film-camera-ael/v1",
+        "film-camera-bool-reply/v1", "film-camera-capture/v1", "film-camera-command-raw/v1",
+        "film-camera-diagnostic-exposure/v1", "film-camera-dr/v1", "film-camera-exposure-mode/v1",
+        "film-camera-exposure/v1", "film-camera-manual-setup/v1", "film-camera-native-capture/v1",
+        "film-camera-native-exposure/v1", "film-camera-native-preview/v1", "film-camera-preview/v1",
+        "film-camera-raw-capture/v1", "film-camera-raw-prepare/v1", "film-camera-raw-reprepare/v1",
+        "film-camera-receive-complete/v1", "film-camera-shutter-dr/v1", "film-camera-shutter-raw/v1",
+        "film-camera-shutter-shot-reference/v1", "film-camera-shutter-worker/v1", "film-camera-stop/v1",
+        "film-camera-ui-deploy/v1", "film-camera-ui-package/v1", "film-camera-ui-receiver-reset-deploy/v1",
+        "film-color-encoding/v1", "film-darkroom-comparison/v1", "film-darkroom-denoise/v1",
+        "film-darkroom-gpu-cost/v1", "film-darkroom-gpu-output/v1", "film-darkroom-output-render/v1",
+        "film-darkroom-preset/v1", "film-darkroom-render-pair/v1", "film-darkroom-save/v1",
+        "film-darkroom-scene-preview/v1", "film-darkroom-wb-preview/v1", "film-darkroom/v1",
+        "film-debug-toggle/v1", "film-device-isp-replay/v1", "film-display-chart-calibrate/v1",
+        "film-dng-read/v1", "film-dng-write/v1", "film-ev-grid/v1",
+        "film-exposure-matrix-fit/v1", "film-exposure-matrix-read/v1", "film-exposure-matrix-write/v1",
+        "film-full-replay/v1", "film-gpu-combiner-lab/v1", "film-grain-gpu-compose/v1",
+        "film-grain-gpu-mix/v1", "film-grain-layered/v1", "film-grain-texture-build/v1",
+        "film-gray-pair-verify/v1", "film-gray-pair-write/v1", "film-jpeg-roundtrip/v1",
+        "film-lut-adapter/v1", "film-lut-catalog/v1", "film-lut-install/v1",
+        "film-lut-limits/v1", "film-native-audit/v1", "film-native-gallery-audit/v1",
+        "film-native-jpeg-decode/v1", "film-native-media-inspect/v1", "film-native-pair/v2",
+        "film-native-recovery-archive/v1", "film-neutral-balance/v1", "film-offline-isp/v1",
+        "film-offline-looks/v1", "film-offline-replay/v1", "film-online-evidence-send/v1",
+        "film-pica-report/v1", "film-pica-suite/v1", "film-preview-catalog-prepare/v1",
+        "film-raw-bad-pixel/v1", "film-raw-capture-automation-deploy/v1", "film-raw-capture-automation/v1",
+        "film-raw-capture-trace-recover/v1", "film-raw-ccm-trial/v1", "film-raw-darkroom-comparison/v1",
+        "film-raw-darkroom-export/v1", "film-raw-grade/v1", "film-raw-isp/v1",
+        "film-raw-profile-load/v1", "film-raw-scene-grade/v1", "film-raw-scene-probe/v1",
+        "film-raw-scene/v1", "film-raw10-unpack/v1", "film-render-lab-report/v1",
+        "film-roll-capture-save/v1", "film-roll-decode-load/v1", "film-roll-decode/v1",
+        "film-roll-delete/v1", "film-roll-export-delete/v1", "film-roll-export-preview/v1",
+        "film-roll-jpeg-preview/v1", "film-roll-original-open/v1", "film-roll-pair-index/v1",
+        "film-roll-pair-publish/v1", "film-roll-preset-develop/v1", "film-roll-preview/v1",
+    };
+    size_t first = 0, end = sizeof names / sizeof names[0];
+    while (first < end) {
+        size_t mid = first + (end - first) / 2;
+        int order = strcmp(source, names[mid]);
+        if (!order) return true;
+        if (order < 0) end = mid;
+        else first = mid + 1;
+    }
     return false;
+}
+
+static inline bool film_runtime_source_is(const char *source, const char *expected)
+{
+    return source && expected && !strcmp(source, expected) && film_runtime_source_valid(expected);
 }
 #endif

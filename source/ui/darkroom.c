@@ -88,6 +88,29 @@ bool film_darkroom_adjust(FilmRecipe *r, FilmDarkroomRow row, int direction)
     return true;
 }
 
+bool film_darkroom_adjust_preset(FilmDarkroomPreset *p, FilmDarkroomRow row, int direction)
+{
+    if (!p || !direction) return false;
+    int step = direction > 0 ? 1 : -1;
+    switch (row) {
+    case DARKROOM_GRAIN_KIND: p->grain = (p->grain + FILM_GRAIN_COUNT + step) % FILM_GRAIN_COUNT; break;
+    case DARKROOM_GRAIN_BACKEND: p->grain_gpu = !p->grain_gpu; break;
+    case DARKROOM_HALATION: p->halation = !p->halation; break;
+    case DARKROOM_GRAIN_SIZE: p->grain_size = fminf(4, fmaxf(.25f, p->grain_size + step*.25f)); break;
+    case DARKROOM_GRAIN_SHADOW: p->grain_shadow = fminf(2, fmaxf(0, p->grain_shadow + step*.1f)); break;
+    case DARKROOM_GRAIN_MID: p->grain_mid = fminf(2, fmaxf(0, p->grain_mid + step*.1f)); break;
+    case DARKROOM_GRAIN_HIGH: p->grain_highlight = fminf(2, fmaxf(0, p->grain_highlight + step*.1f)); break;
+    case DARKROOM_RAW_SHADOWS: p->raw_shadows = fminf(2.5f, fmaxf(-2.5f, p->raw_shadows + step*.5f)); break;
+    case DARKROOM_RAW_MIDTONES: p->raw_midtones = fminf(2.5f, fmaxf(-2.5f, p->raw_midtones + step*.5f)); break;
+    case DARKROOM_RAW_HIGHLIGHTS: p->raw_highlights = fminf(2.5f, fmaxf(-2.5f, p->raw_highlights + step*.5f)); break;
+    case DARKROOM_RAW_SHOULDER: p->raw_shoulder = fminf(.95f, fmaxf(0, roundf(p->raw_shoulder*20 + step)/20)); break;
+    case DARKROOM_RAW_LOCAL: p->raw_local = fminf(1, fmaxf(0, p->raw_local + step*.1f)); break;
+    case DARKROOM_DENOISE: p->chroma_denoise = fminf(1, fmaxf(0, p->chroma_denoise + step*.1f)); break;
+    default: return film_darkroom_adjust(&p->recipe, row, step);
+    }
+    return true;
+}
+
 void film_darkroom_discard(FilmDarkroom *room)
 {
     if (!room) return;
@@ -128,6 +151,29 @@ FilmDarkroomInput film_darkroom_input(FilmDarkroom *room, uint32_t keys, uint32_
     return DARKROOM_INPUT_CONTINUE;
 }
 
+FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *p, const FilmRawScene *scene,
+                                 const FilmExposureMatrix *reference, FilmRecipe *recipe,
+                                 FilmDevelopOptions *options)
+{
+    if (!p || !recipe || !options || (unsigned)p->grain >= FILM_GRAIN_COUNT) return FILM_INVALID;
+    *recipe = p->recipe;
+    *options = (FilmDevelopOptions){
+        .adaptive_grain=true, .layered_grain=true, .grain=p->grain, .halation=p->halation,
+        .grain_size=p->grain_size, .grain_shadow=p->grain_shadow,
+        .grain_mid=p->grain_mid, .grain_highlight=p->grain_highlight,
+        .raw_shadows=p->raw_shadows, .raw_midtones=p->raw_midtones,
+        .raw_highlights=p->raw_highlights, .raw_shoulder=p->raw_shoulder,
+        .raw_local=p->raw_local, .raw_local_limit=1.5f,
+        /* RAW denoising already ran before demosaicing. */
+        .chroma_denoise=scene ? 0 : p->chroma_denoise
+    };
+    if (!scene) return FILM_OK;
+    if (p->shot_curve_mode == 3) return film_scene_meter(scene, &options->meter_ev);
+    if (p->shot_curve_mode != 1) return FILM_OK;
+    if (!reference || !reference->fitted) return FILM_STATE;
+    return film_exposure_curve_apply(&reference->shot, recipe, options);
+}
+
 static FilmStatus render_preview(FilmDarkroom *room,const FilmRecipe *recipe,
                                  const FilmDevelopOptions *options,FilmStatus status)
 {
@@ -136,13 +182,6 @@ static FilmStatus render_preview(FilmDarkroom *room,const FilmRecipe *recipe,
     if (status == FILM_OK) {
         room->failure_phase=NULL;
         room->recipe=*recipe;
-        room->options=options?*options:(FilmDevelopOptions){0};
-        room->options.camera_color=NULL;
-        room->options.raw_isp=NULL;
-        room->options.curve_cache=NULL;
-        room->has_grain_profile=options && options->grain_profile;
-        if (room->has_grain_profile) room->grain_profile=*options->grain_profile;
-        room->options.grain_profile=NULL;
     } else film_darkroom_discard(room);
     return status;
 }
@@ -174,7 +213,7 @@ FilmStatus film_darkroom_scene_preview(FilmDarkroom *room,const FilmRawScene *sc
 FilmStatus film_darkroom_render_output(const char *source, FilmDarkroom *room, const FilmFrame *frame,
                                       const FilmRawScene *scene, const FilmLut *lut, const FilmDevelopOptions *options)
 {
-    if (!source || strcmp(source, "film-darkroom-output-render/v1") || !film_runtime_source_valid(source))
+    if (!film_runtime_source_is(source, "film-darkroom-output-render/v1"))
         return FILM_STATE;
     if (!room || !frame) return FILM_INVALID;
     film_darkroom_discard(room);

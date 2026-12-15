@@ -20,7 +20,7 @@ static bool lab_next(const char *profile,const char *name)
 static FilmStatus lab_colors(FilmRenderLab *lab,FilmRawScene *uncalibrated)
 {
     FilmFrame frame={0};
-    FilmStatus s=open_darkroom_original(app.darkroom_id,&frame);
+    FilmStatus s=open_darkroom_original(app.darkroom_id,&frame,&(FilmRollPair){0});
     if(s!=FILM_OK)return s;
     FilmLut selected={0},fuji={0};
     unsigned n=find_look(app.settings.recipe.lut_id);

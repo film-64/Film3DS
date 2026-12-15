@@ -68,7 +68,7 @@ static int ascending(const void *a,const void *b)
  * Never interpolate hardware controls, copy an ISP register or alter RAW. */
 FilmStatus film_exposure_matrix_fit(const char *source,FilmExposureMatrix *matrix,const FilmRawScene *scene)
 {
-    if(!source||strcmp(source,"film-exposure-matrix-fit/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!film_runtime_source_is(source, "film-exposure-matrix-fit/v1"))return FILM_STATE;
     if(!matrix||!scene||!scene->pixels||scene->width<16||scene->height<16||
        !matrix->preview_valid||matrix->fitted)return FILM_INVALID;
     float *ref=matrix->preview_linear;

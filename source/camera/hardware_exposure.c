@@ -164,8 +164,7 @@ FilmStatus film_hardware_frame(FilmHardwareExposure *h)
 
 FilmStatus film_hardware_step(FilmHardwareExposure *h, int step, const char *source)
 {
-    if (!h || !source || strcmp(source, "film-camera-exposure/v1") ||
-        !film_runtime_source_valid(source) || step < FILM_HW_MIN || step > FILM_HW_MAX) return FILM_INVALID;
+    if (!h || !film_runtime_source_is(source, "film-camera-exposure/v1") || step < FILM_HW_MIN || step > FILM_HW_MAX) return FILM_INVALID;
     if (!h->ready || h->failed) return FILM_STATE;
     FilmStatus s = film_hardware_verify(h);
     if (s != FILM_OK || step == h->step) return s;

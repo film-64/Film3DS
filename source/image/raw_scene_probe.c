@@ -14,7 +14,7 @@ static FilmStatus write_data(const char *dir,const char *name,const void *data,s
 FilmStatus film_raw_scene_probe(const char *source,const char *input,const char *profile,const char *dir,
     const FilmRecipe *recipe,const FilmDevelopOptions *options)
 {
-    if(!source||strcmp(source,"film-raw-scene-probe/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!film_runtime_source_is(source, "film-raw-scene-probe/v1"))return FILM_STATE;
     if(!input||!dir||!recipe)return FILM_INVALID;
     FilmFrame frame={0};FilmRawScene scene={0};FilmDevelopCanvas canvas={0};FilmImage preview={0};
     FilmRawIsp isp=film_raw_isp_default();FilmDevelopOptions o=options?*options:(FilmDevelopOptions){0};

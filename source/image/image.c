@@ -489,7 +489,6 @@ FilmStatus film_develop_canvas(const FilmFrame *frame, const FilmLut *lut,
 {
     if (!out) return FILM_INVALID;
     if(frame && frame->source.format==FILM_RAW10_RGGB) {
-        if(!film_runtime_source_valid("film-app-raw-canvas/v1"))return FILM_STATE;
         FilmRawScene scene={0};FilmStatus s=film_raw_frame_scene(frame,options,&scene);
         if(s==FILM_OK)s=film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&frame->recipe,lut,options,out);
         film_raw_scene_free(&scene);return s;

@@ -204,7 +204,9 @@ class UiPackageTests(unittest.TestCase):
         save=text.split("static void save_darkroom_preview",1)[1].split("static void y2r_check",1)[0]
         self.assertNotIn("open_selected_original",save)
         self.assertNotIn("film_raw_export_pair",save)
-        self.assertIn("if (!app.room.preview.pixels || app.darkroom_preview_fast)",save)
+        self.assertIn("if (!app.room.preview.pixels)",save)
+        self.assertIn("bool use_half = raw && !output_only && bench_timing && !interactive;",text)
+        self.assertNotIn("darkroom_preview_fast",text)
         self.assertIn("preview_darkroom(true)",save)
         dispatch = text.split("/* DARKROOM_PREVIEW_INPUT_BEGIN */", 1)[1].split("/* DARKROOM_PREVIEW_INPUT_END */", 1)[0]
         self.assertIn("if (app.ui.page==FILM_DARKROOM && keys==KEY_SELECT && !app.probe_title)", dispatch)
@@ -217,8 +219,9 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("memcpy(app.pending_export_name, filename, sizeof filename)", publish)
         render=text.split("static FilmStatus render_darkroom",1)[1].split("static void preview_darkroom",1)[0]
         self.assertIn('film_darkroom_render_output("film-darkroom-output-render/v1"',render)
-        self.assertLess(render.index("if (status == FILM_OK && interactive && !output_only)"),
-                        render.index("show_image(&room->composition_view"))
+        self.assertNotIn("show_image(",render)
+        display=text.split("static void preview_darkroom(bool output_only)\n{",1)[1].split("static void white_balance_input",1)[0]
+        self.assertLess(display.index("if (output_only) return;"),display.index("show_image(&app.room.composition_view"))
         finish=text.split("static bool finish_capture",1)[1].split("static bool capture_photo",1)[0]
         self.assertIn("bool saved = save->result.written;",finish)
         storage=CONTRACT_MATRIX["film-roll-capture-save/v1"]
@@ -233,7 +236,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("room.preview",draw)
         self.assertIn("film_composition_rect(app.source_width,app.source_height",draw)
         preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
-        self.assertIn("show_image(&room->composition_view",preview)
+        self.assertIn("show_image(&app.room.composition_view",preview)
         pan=text.split("/* DARKROOM_CONTROLS_BEGIN */",1)[1].split("/* DARKROOM_CONTROLS_END */",1)[0]
         self.assertNotIn("film_darkroom_discard(&app.room);",pan.split("} else {",1)[0])
         self.assertEqual(CONTRACT_MATRIX["film-darkroom-save/v1"]["display"],
@@ -312,8 +315,8 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("*calibration != isp_key",preview)
         self.assertIn("unsigned isp_key = raw_scene_key(&settings);",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
-        self.assertIn("if (lut->has_transfer)",preview)
-        self.assertNotIn("film_lut_free(&lut);",preview)
+        self.assertIn("resolve_look(&frame.recipe, &lut)",preview)
+        self.assertNotIn("film_lut_free(",preview)
         grid=text.split("static bool roll_prepare_grid",1)[1].split("static void roll_show_selection",1)[0]
         self.assertIn("break;",grid)
         for name in ("film-roll-decode/v1","film-roll-decode-load/v1","film-darkroom-scene-preview/v1"):
@@ -449,7 +452,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual(room.count("film_develop_canvas_render_pair("),1)
         self.assertNotIn("film_develop_canvas_render(",room)
         main=(ROOT/"source/platform/main_3ds.c").read_text()
-        self.assertIn(".output_renderer=settings.grain_gpu?film_3ds_canvas_output:NULL",main)
+        self.assertIn("if (settings.grain_gpu) {\n        options.output_renderer = film_3ds_canvas_output;",main)
         cleanup=main.rsplit("\ncleanup:",1)[1]
         self.assertLess(cleanup.index("film_3ds_develop_release()"),cleanup.index("C3D_Fini()"))
         for name in ("film-grain-gpu-compose/v1","film-darkroom-gpu-output/v1","film-darkroom-render-pair/v1","film-raw-bad-pixel/v1"):
@@ -483,10 +486,16 @@ class UiPackageTests(unittest.TestCase):
     def test_roll_to_darkroom_uses_the_resident_scene(self):
         text=(ROOT/"source/platform/main_3ds.c").read_text()
         sync=text.split("static void sync_darkroom",1)[1].split("static void change_darkroom_look",1)[0]
-        hot=sync.split("if(app.decoded_id==id&&app.decoded_scene.pixels){",1)[1].split("}else",1)[0]
-        self.assertIn("frame.recipe=app.decoded_recipe",hot)
-        self.assertNotIn("film_roll_decode_load",hot)
-        self.assertNotIn("film_raw_scene_free",hot)
+        self.assertIn("load_darkroom_source(id, &frame)", sync)
+        load = text.split("static FilmStatus load_darkroom_source(", 1)[1].split("static void sync_darkroom", 1)[0]
+        hot = "".join(load.split()).split("returnFILM_OK;", 1)[0]
+        self.assertIn("if(app.decoded_id==id&&app.decoded_scene.pixels){", hot)
+        self.assertIn("frame->recipe=app.decoded_recipe;", hot)
+        for field in ("width", "height"):
+            self.assertIn(f"frame->source.{field}=app.decoded_scene.{field};", hot)
+        for call in ("film_roll_decode_load", "film_raw_scene_free", "discard_decoded_scene",
+                     "film_roll_pair_index", "film_roll_original_path", "read_paired_frame", "film_frame_read"):
+            self.assertNotIn(call, hot)
         step=text.split("static void decode_roll_step",1)[1].split("static void sync_darkroom",1)[0]
         self.assertIn("selected ? &app.decoded_scene : &temporary",step)
         refresh=text.split("/* ROLL_REFRESH_BEGIN */",1)[1].split("/* ROLL_REFRESH_END */",1)[0]
@@ -500,8 +509,10 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("*calibration != isp_key",preview)
         self.assertIn("unsigned isp_key = raw_scene_key(&settings);",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
-        self.assertIn("if (lut->has_transfer)",preview)
-        self.assertNotIn("film_lut_free(&lut);",preview)
+        lookup=text.split("static FilmStatus resolve_look(",1)[1].split("static FilmStatus resolve_grain(",1)[0]
+        self.assertLess(lookup.index("strcmp(app.preview_lut_key, key)"),lookup.index("find_look(key)"))
+        self.assertIn("if (lut->has_transfer)",lookup)
+        self.assertNotIn("film_lut_free(",preview)
         self.assertIn("if (!scene || !scene->pixels || !calibration) return FILM_STATE",preview)
 
     def test_debug_logging_never_clobbers_camera_ipc_buffer(self):
@@ -568,15 +579,16 @@ class UiPackageTests(unittest.TestCase):
         for check in ("!app.shot_matrix.fitted", "app.decoded_id != app.darkroom_id",
                       "app.decoded_calibration !=", "return;"):
             self.assertLess(guard.index(check), guard.index("apply_raw_curve_preset(1)"))
-        self.assertLess(edit.index("apply_raw_curve_preset(1)"),edit.index("film_darkroom_adjust("))
-        self.assertLess(edit.index("film_darkroom_adjust("),edit.index("if (curve_edit)"))
-        self.assertIn("interactive && raw && settings.shot_curve_mode == 1)\n        apply_raw_curve_preset(1);", main)
+        self.assertLess(edit.index("apply_raw_curve_preset(1)"),edit.index("film_darkroom_adjust_preset("))
+        self.assertLess(edit.index("film_darkroom_adjust_preset("),edit.index("if (curve_edit && app.settings.shot_curve_mode != 3)"))
+        self.assertIn("app.roll_preview_format == FILM_RAW10_RGGB && app.settings.shot_curve_mode == 1)\n        apply_raw_curve_preset(1);", main)
         render=main.split("static FilmStatus render_darkroom",1)[1].split("static void preview_darkroom",1)[0]
-        self.assertIn("if (!reference.fitted) status = read_shot_reference(id, scene, &reference);",render)
+        self.assertIn("if (shot && !reference.fitted) status = read_shot_reference(&pair, scene, &reference);",render)
+        self.assertEqual(render.count("film_roll_pair_index("),1)
         self.assertIn('film_exposure_matrix_read("film-exposure-matrix-read/v1"',main)
         self.assertIn('Shot (approx)',main)
         self.assertIn('Neutral',main)
-        self.assertIn('app.settings.shot_curve_mode=2',main)
+        self.assertIn('app.settings.shot_curve_mode = 2',main)
         self.assertIn('app.settings.recipe = app.saved_recipe = frame.recipe;',main)
         self.assertIn('exp2f(recipe->input_tone.value[FILM_TONE_EV])',raw)
         self.assertIn('scene_gain(y,o)',raw)

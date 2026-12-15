@@ -51,7 +51,7 @@ static bool valid(float x,float lo,float hi) {return isfinite(x)&&x>=lo&&x<=hi;}
 
 FilmStatus film_grain_gpu_encoding(const char *source,const float *planes,size_t pixels,float *scale)
 {
-    if(!source||strcmp(source,"film-grain-gpu-mix/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!film_runtime_source_is(source, "film-grain-gpu-mix/v1"))return FILM_STATE;
     if(!planes||!scale||!pixels||pixels>4096u*4096u)return FILM_INVALID;
     float peak=0;
     for(size_t i=0;i<pixels*3;++i){if(!isfinite(planes[i]))return FILM_INVALID;peak=fmaxf(peak,fabsf(planes[i]));}
@@ -108,7 +108,7 @@ FilmStatus film_grain_layered_texture(const char *source,FilmImage *im,const Fil
 
 FilmStatus film_grain_layered_mix(const char *source,FilmImage *im,const FilmLayeredGrain *p,const FilmGrainProfile *profile,const FilmGrainTexture *texture,FilmGrainMixer mix)
 {
-    if (!source || strcmp(source,"film-grain-layered/v1") || !film_runtime_source_valid(source)) return FILM_STATE;
+    if (!film_runtime_source_is(source, "film-grain-layered/v1")) return FILM_STATE;
     if (!im || !im->pixels || im->format!=FILM_RGB24 || !film_image_bytes(im->width,im->height,im->format) ||
         !p || !profile || !valid(p->amount,0,1) || !valid(p->size,.25f,8) || !valid(p->coarse,0,1) ||
         !valid(p->shadow,0,2) || !valid(p->mid,0,2) || !valid(p->highlight,0,2) ||
@@ -197,7 +197,7 @@ float film_grain_linear_luma(const uint8_t p[3])
 FilmStatus film_grain_response_prepare(const char *source,const FilmImage *im,const FilmLayeredGrain *p,
     const FilmGrainProfile *profile,const FilmGrainTexture *texture,float *planes,float *sigma,uint8_t *tone)
 {
-    if(!source||strcmp(source,"film-grain-gpu-compose/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!film_runtime_source_is(source, "film-grain-gpu-compose/v1"))return FILM_STATE;
     if(!p||!planes||!sigma||!tone||!valid(p->amount,0,1))return FILM_INVALID;
     FilmLayeredGrain check=*p;check.amount=0;
     FilmStatus status=film_grain_layered_mix("film-grain-layered/v1",(FilmImage *)im,&check,profile,texture,NULL);
@@ -269,7 +269,7 @@ static FilmStatus grain_masks(const float planes[3],float sigma,uint8_t tone,uin
 FilmStatus film_grain_gpu_mask_row(const char *source,const float *planes,const float *sigma,
     const uint8_t *tone,unsigned width,uint8_t (*out)[5])
 {
-    if(!source||strcmp(source,"film-grain-gpu-compose/v1")||!film_runtime_source_valid(source))return FILM_STATE;
+    if(!film_runtime_source_is(source, "film-grain-gpu-compose/v1"))return FILM_STATE;
     if(!planes||!sigma||!tone||!out||!width||width>FILM_GPU_COMPOSE_CORE)return FILM_INVALID;
     for(unsigned x=0;x<width;x++){
         FilmStatus s=grain_masks(planes+3*x,sigma[x],tone[x],out[x]);
