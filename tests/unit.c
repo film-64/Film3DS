@@ -640,10 +640,10 @@ static void ui(void)
     film_ui_key(&state, UI_LEFT);
     film_ui_key(&state, UI_ACCEPT);
     assert(state.selection == 0 && state.page == FILM_DARKROOM);
-    FilmRecipe capture=film_ui_capture_recipe(&state);
-    film_ui_key(&state, UI_LEFT);
-    film_ui_key(&state, UI_UP);
-    assert(state.recipe.profile.strength==capture.profile.strength);
+    film_ui_key(&state, UI_RIGHT);
+    assert(state.look==1);
+    film_ui_apply_look(&state.recipe,state.look,.4f);
+    assert(state.recipe.profile.global.saturation==-.4f);
     assert(film_ui_touch(&state, 130, 170) == UI_EXPORT);
     film_ui_key(&state, UI_BACK);
     assert(state.page == FILM_VIEW);

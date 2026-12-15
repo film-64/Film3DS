@@ -24,7 +24,7 @@ float film_ui_curve_adjust(float stored, int direction)
 
 FilmUi film_ui_new(unsigned photos)
 {
-    return (FilmUi){.recipe = film_default_recipe(), .photos = photos};
+    return (FilmUi){.recipe = film_default_recipe(), .photos = photos, .looks = 4};
 }
 
 void film_ui_add_photo(FilmUi *ui)
@@ -59,6 +59,12 @@ FilmAction film_ui_key(FilmUi *ui, FilmKey key)
         if (key == UI_RIGHT && ui->selection + 1 < ui->photos) ++ui->selection;
         if (key == UI_ACCEPT) ui->page = FILM_DARKROOM;
     } else if (ui->page == FILM_DARKROOM) {
+        if ((key == UI_LEFT || key == UI_RIGHT) && ui->looks)
+            ui->look = (ui->look + (key == UI_RIGHT ? 1 : ui->looks - 1)) % ui->looks;
+        if (key == UI_UP || key == UI_DOWN) {
+            float strength = ui->recipe.profile.strength + (key == UI_UP ? 0.1f : -0.1f);
+            ui->recipe.profile.strength = strength < 0 ? 0 : strength > 1 ? 1 : strength;
+        }
         if (key == UI_ACCEPT && ui->photos) return UI_EXPORT;
     }
     return UI_NONE;
@@ -75,6 +81,19 @@ FilmAction film_ui_touch(FilmUi *ui, unsigned x, unsigned y)
     if (y >= 102) return film_ui_key(ui, x < 160 ? UI_DOWN : UI_UP);
     if (y >= 57) return film_ui_key(ui, x < 160 ? UI_LEFT : UI_RIGHT);
     return UI_NONE;
+}
+
+void film_ui_apply_look(FilmRecipe *recipe, unsigned look, float strength)
+{
+    recipe->profile.strength = strength;
+    recipe->lut_id[0] = 0;
+    if (look == 1) recipe->profile.global.saturation = -strength;
+    if (look == 2) {
+        recipe->profile.exposure = 0.18f * strength;
+        recipe->profile.zones[0].hue = 6 * strength;
+        recipe->profile.zones[1].saturation = 0.25f * strength;
+        recipe->grain_amount = 0.18f * strength;
+    }
 }
 
 void film_ui_select_look(FilmRecipe *recipe, const char *id, const FilmProfile *preset)
