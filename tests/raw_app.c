@@ -227,7 +227,7 @@ static void sensor_levels(void)
     assert(film_raw_frame_scene(&copy,&options,&scene)==FILM_INVALID&&!scene.pixels);
     film_frame_free(&copy);
     f.raw_black[3]=980;
-    assert(film_dng_write("film-dng-write/v1",file,&f)==FILM_INVALID);
+    assert(film_dng_write(file,&f)==FILM_INVALID);
     FILE *fp=fopen(file,"rb+");assert(fp);
     unsigned char header[512];assert(fread(header,1,sizeof header,fp)==sizeof header);
     unsigned pos=10;

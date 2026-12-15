@@ -251,8 +251,8 @@ void film_grain_adaptive(FilmImage *image, uint32_t seed, float amount, FilmScal
 FilmStatus film_grain_profile_load(FILE *file, FilmGrainProfile *out);
 FilmStatus film_grain_measured(FilmImage *image, uint32_t seed, float amount, const FilmGrainProfile *profile);
 
-FilmStatus film_dng_write(const char *source,const char *path,const FilmFrame *frame);
-FilmStatus film_dng_read(const char *source,FILE *file,FilmFrame *frame);
+FilmStatus film_dng_write(const char *path,const FilmFrame *frame);
+FilmStatus film_dng_read(FILE *file,FilmFrame *frame);
 FilmStatus film_frame_write(const char *path, const FilmFrame *frame);
 FilmStatus film_frame_read(const char *path, FilmFrame *frame);
 FilmStatus film_jpeg_write(const char *path, const FilmImage *image, unsigned quality);

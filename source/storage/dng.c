@@ -164,9 +164,8 @@ static FilmStatus dng_write(const char *path, const FilmFrame *frame, bool new_o
     return new_only ? film_write_end_new(&write, status) : film_write_end(&write, status);
 }
 
-FilmStatus film_dng_write(const char *source, const char *path, const FilmFrame *frame)
+FilmStatus film_dng_write(const char *path, const FilmFrame *frame)
 {
-    if (!film_runtime_source_is(source, "film-dng-write/v1")) return FILM_STATE;
     return dng_write(path, frame, false);
 }
 
@@ -292,9 +291,8 @@ static FilmStatus dng_read(FILE *file, FilmFrame *out, const FilmFrame *original
     return status;
 }
 
-FilmStatus film_dng_read(const char *source, FILE *file, FilmFrame *out)
+FilmStatus film_dng_read(FILE *file, FilmFrame *out)
 {
-    if (!film_runtime_source_is(source, "film-dng-read/v1")) return FILM_STATE;
     return dng_read(file, out, NULL);
 }
 

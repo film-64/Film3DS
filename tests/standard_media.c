@@ -22,7 +22,6 @@ static void dng(void)
     FilmFrame raw={.recipe=film_default_recipe(),.camera=1,.captured_at=1700000000};assert(film_image_alloc(&raw.source,640,480,FILM_RAW10_RGGB)==FILM_OK);
     for(unsigned i=0;i<640*480;++i){unsigned value=(i*13+i/640)%1024;raw.source.pixels[2*i]=value>>2;raw.source.pixels[2*i+1]=value&3;}
     const char *name="build/standard-sensor.DNG";unlink(name);
-    assert(film_dng_write("scheduler_decision:admitted",name,&raw)==FILM_STATE&&access(name,F_OK));
     assert(film_dng_write_new(name, &raw) == FILM_OK);
     assert(film_dng_verify_original(name, &raw) == FILM_OK);
     raw.source.pixels[1] ^= 1;
@@ -36,15 +35,15 @@ static void dng(void)
     FILE *f=fopen(name,"rb+");assert(f&&fseek(f,2048+20,SEEK_SET)==0);int byte=fgetc(f);assert(byte>=0&&fseek(f,-1,SEEK_CUR)==0);fputc(byte^1,f);fclose(f);
     assert(film_frame_read(name,&copy)==FILM_CORRUPT&&!copy.source.pixels);
     assert(film_dng_verify_original(name, &raw) == FILM_CORRUPT);
-    assert(film_dng_write("film-dng-write/v1",name,&raw)==FILM_OK);
+    assert(film_dng_write(name,&raw)==FILM_OK);
     assert(!memcmp(raw.shot_wb,(uint8_t[3]){0},3));
     memset(raw.shot_wb,128,3);
     assert(film_dng_verify_original(name,&raw)==FILM_CORRUPT);
     raw.shot_ccm[0]=raw.shot_ccm[4]=raw.shot_ccm[8]=256;
     raw.shot_ccm[1]=-256;
-    assert(film_dng_write("film-dng-write/v1",name,&raw)==FILM_INVALID);
+    assert(film_dng_write(name,&raw)==FILM_INVALID);
     raw.shot_ccm[1]=-1;
-    assert(film_dng_write("film-dng-write/v1",name,&raw)==FILM_OK);
+    assert(film_dng_write(name,&raw)==FILM_OK);
     assert(film_dng_verify_original(name,&raw)==FILM_OK);
     raw.shot_ccm[1]=-2;
     assert(film_dng_verify_original(name,&raw)==FILM_CORRUPT);
@@ -58,16 +57,16 @@ static void dng(void)
     assert(film_frame_read(name,&copy)==FILM_CORRUPT&&!copy.source.pixels);
     memset(raw.shot_ccm,0,sizeof raw.shot_ccm);
     raw.shot_wb[1]=0;
-    assert(film_dng_write("film-dng-write/v1",name,&raw)==FILM_INVALID);
+    assert(film_dng_write(name,&raw)==FILM_INVALID);
     memset(raw.shot_wb,0,3);
-    assert(film_dng_write("film-dng-write/v1",name,&raw)==FILM_OK);
+    assert(film_dng_write(name,&raw)==FILM_OK);
     raw.raw_white=980;
     assert(film_dng_verify_original(name,&raw)==FILM_CORRUPT);
     raw.raw_white=0;
     raw.raw_black[2]=7;
     assert(film_dng_verify_original(name,&raw)==FILM_CORRUPT);
     raw.raw_black[2]=0;
-    raw.source.pixels[1]=4;assert(film_dng_write("film-dng-write/v1","build/invalid-sensor.DNG",&raw)==FILM_CORRUPT&&access("build/invalid-sensor.DNG",F_OK));
+    raw.source.pixels[1]=4;assert(film_dng_write("build/invalid-sensor.DNG",&raw)==FILM_CORRUPT&&access("build/invalid-sensor.DNG",F_OK));
     film_frame_free(&raw);
     puts("PASS standard DNG lossless samples, digest corruption rejection, no fake proof, no partial file");
 }

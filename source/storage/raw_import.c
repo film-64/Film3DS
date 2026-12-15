@@ -18,6 +18,6 @@ FilmStatus film_raw_import(const char *input,const char *output)
     if(!ok)s=FILM_CORRUPT;
     if(s==FILM_OK)for(size_t i=1;i<614400;i+=2)if(frame.source.pixels[i]>3){s=FILM_CORRUPT;break;}
     frame.recipe.grain_amount=.35f;
-    if(s==FILM_OK)s=film_dng_write("film-dng-write/v1",output,&frame);
+    if(s==FILM_OK)s=film_dng_write(output,&frame);
     film_frame_free(&frame);return s;
 }

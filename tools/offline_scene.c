@@ -62,7 +62,7 @@ static int compare_looks(int argc, char **argv)
     }
     FILE *f=fopen(argv[2],"rb");
     if (!f) return 1;
-    FilmStatus status=film_dng_read("film-dng-read/v1",f,&frame);
+    FilmStatus status=film_dng_read(f,&frame);
     fclose(f);
     FilmRawIsp isp=film_raw_isp_default();
     FilmDevelopOptions options={0};
@@ -146,7 +146,7 @@ int main(int argc, char **argv)
     int failed=1;
     FILE *f=fopen(argv[2],"rb");
     if (!f) return 1;
-    FilmStatus s=film_dng_read("film-dng-read/v1",f,&frame);
+    FilmStatus s=film_dng_read(f,&frame);
     fclose(f);
     if (s!=FILM_OK || film_raw_frame_scene(&frame,NULL,&scene)!=FILM_OK ||
         scene.width!=640 || scene.height!=480 ||

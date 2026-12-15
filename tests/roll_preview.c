@@ -285,7 +285,7 @@ static void preview(void)
     raw.raw_white=0;
     raw.raw_black[1]=15;
     assert(film_roll_pair_verify("film-roll-original-open/v1",&raw,&pair)==FILM_CORRUPT);
-    assert(film_dng_write("film-dng-write/v1",original,&raw)==FILM_OK);
+    assert(film_dng_write(original,&raw)==FILM_OK);
     assert(film_roll_decode("film-roll-decode/v1",directory,directory,1,NULL,NULL)==FILM_OK);
     assert(film_roll_pair_index("film-roll-pair-index/v1",directory,1,&pair)==FILM_OK);
     assert(film_roll_pair_verify("film-roll-original-open/v1",&raw,&pair)==FILM_OK);
@@ -296,19 +296,19 @@ static void preview(void)
     film_raw_scene_free(&level_scene);film_raw_scene_free(&scene);
     raw.raw_black[1]=0;
     assert(film_roll_pair_verify("film-roll-original-open/v1",&raw,&pair)==FILM_CORRUPT);
-    assert(film_dng_write("film-dng-write/v1",original,&raw)==FILM_OK);
+    assert(film_dng_write(original,&raw)==FILM_OK);
     assert(film_roll_decode("film-roll-decode/v1",directory,directory,1,NULL,NULL)==FILM_OK);
     assert(film_roll_pair_index("film-roll-pair-index/v1",directory,1,&pair)==FILM_OK);
     assert(film_roll_pair_verify("scheduler_decision:admitted",&raw,&pair)==FILM_STATE);
     raw.source.pixels[0]^=1;
     assert(film_roll_pair_verify("film-roll-original-open/v1",&raw,&pair)==FILM_CORRUPT);
     /* An existing valid JPG/index for an older source is rebuilt. */
-    assert(film_dng_write("film-dng-write/v1",original,&raw)==FILM_OK);
+    assert(film_dng_write(original,&raw)==FILM_OK);
     assert(film_roll_prepare_catalog("film-preview-catalog-prepare/v1",directory,directory,ids,1,note)==FILM_OK);
     assert(film_roll_pair_index("film-roll-pair-index/v1",directory,1,&pair)==FILM_OK);
     assert(film_roll_pair_verify("film-roll-original-open/v1",&raw,&pair)==FILM_OK);
     raw.source.pixels[0]^=1;assert(!memcmp(before,raw.source.pixels,sizeof before));
-    assert(film_dng_write("film-dng-write/v1",original,&raw)==FILM_OK);
+    assert(film_dng_write(original,&raw)==FILM_OK);
     FILE *f=fopen(jpeg,"wb");assert(f);fputs("bad",f);fclose(f);
     assert(film_roll_jpeg_preview("film-roll-jpeg-preview/v1",directory,1,&pair,&image)==FILM_CORRUPT&&!image.pixels);
     assert(film_roll_prepare_catalog("film-preview-catalog-prepare/v1",directory,directory,ids,1,note)==FILM_OK);

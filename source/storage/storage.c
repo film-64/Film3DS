@@ -528,7 +528,7 @@ FilmStatus film_darkroom_preset_read(const char *path, FilmDarkroomPreset *out)
 FilmStatus film_frame_write(const char *path, const FilmFrame *frame)
 {
     if (!frame || !frame->source.pixels) return FILM_INVALID;
-    if(frame->source.format==FILM_RAW10_RGGB)return film_dng_write("film-dng-write/v1",path,frame);
+    if(frame->source.format==FILM_RAW10_RGGB)return film_dng_write(path,frame);
     FilmStatus status = film_recipe_validate(&frame->recipe);
     if (status != FILM_OK) return status;
     const FilmImage *image = &frame->source;
@@ -620,7 +620,7 @@ FilmStatus film_frame_read(const char *path, FilmFrame *out)
     if (!file) return FILM_IO;
     FilmFrame frame = {0};
     uint8_t magic[4];size_t n=fread(magic,1,4,file);rewind(file);
-    FilmStatus status = n==4&&!memcmp(magic,"II\052\0",4)?film_dng_read("film-dng-read/v1",file,&frame):read_frame(file, &frame);
+    FilmStatus status = n==4&&!memcmp(magic,"II\052\0",4)?film_dng_read(file,&frame):read_frame(file, &frame);
     if (ferror(file)) status = FILM_IO;
     fclose(file);
     if (status == FILM_OK) *out = frame;
