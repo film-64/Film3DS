@@ -121,11 +121,14 @@ static void preview(void)
     assert(film_roll_decode("film-roll-decode/v1",directory,directory,1,&resident,&decoded_recipe)==FILM_INVALID);
     FilmRollScene resident_cache={.scene=resident,.id=1,.recipe=decoded_recipe};
     resident=(FilmRawScene){0};
+    FilmRgb *resident_pixels=resident_cache.scene.pixels;
+    resident_cache.recipe.input_tone.value[FILM_TONE_EV]=.5f;
     FilmFrame source={.recipe=film_default_recipe()};
     FilmPixelFormat format=0;
     assert(film_roll_scene_load("/nonexistent","/nonexistent",1,&resident_cache,&format,&source)==FILM_OK);
     assert(format==FILM_RAW10_RGGB && source.source.width==16 && source.source.height==12);
-    assert(!source.source.pixels && resident_cache.scene.pixels);
+    assert(!source.source.pixels && resident_cache.scene.pixels==resident_pixels);
+    assert(source.recipe.input_tone.value[FILM_TONE_EV]==.5f);
     assert(!memcmp(resident_cache.scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
     film_frame_free(&source);
     film_roll_scene_discard(&resident_cache);
@@ -167,6 +170,35 @@ static void preview(void)
     assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
         &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
     assert(key==0 && !memcmp(scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
+
+    /* Both batch and interactive paths resolve Shot from the verified pair.
+     * A resident fitted reference survives later edits without disk access. */
+    preset.shot_curve_mode=1;
+    FilmExposureMatrix reference=film_exposure_matrix_default();
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,&reference,&prepared,&prepared_options)==FILM_IO);
+    assert(!reference.fitted && !strcmp(preparation.failure_phase,"Shot reference"));
+    FilmRollPair binding={0};
+    assert(film_roll_pair_index("film-roll-pair-index/v1",directory,1,&binding)==FILM_OK);
+    FilmExposureMatrix shot=film_exposure_matrix_default();
+    shot.id=1;shot.source_crc=binding.source_crc;
+    shot.preview_valid=shot.fitted=true;
+    shot.preview_linear[0]=.05f;shot.preview_linear[1]=.3f;shot.preview_linear[2]=.8f;
+    shot.shot=(FilmExposureCurve){.ev=.5f,.shadows=.25f,.shoulder=.2f};
+    assert(film_exposure_matrix_write("film-exposure-matrix-write/v1",directory,&shot)==FILM_OK);
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
+    assert(prepared.recipe.input_tone.value[FILM_TONE_EV]==.5f && prepared_options.raw_shadows==.25f);
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,&reference,&prepared,&prepared_options)==FILM_OK);
+    assert(reference.fitted && reference.source_crc==binding.source_crc &&
+           prepared.recipe.input_tone.value[FILM_TONE_EV]==.5f && prepared_options.raw_shoulder==.2f);
+    char reference_path[512];
+    snprintf(reference_path,sizeof reference_path,"%s/ROLL0001.F3E",directory);
+    assert(unlink(reference_path)==0);
+    assert(film_darkroom_prepare_original("/nonexistent","/nonexistent",&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,&reference,&prepared,&prepared_options)==FILM_OK);
+    assert(prepared.recipe.input_tone.value[FILM_TONE_EV]==.5f && prepared_options.raw_shadows==.25f);
     film_frame_free(&prepared);
     FilmDarkroom cached={0},fresh={0};
     raw.recipe.white_balance=(FilmWhiteBalance){4500,2,-1};raw.recipe.input_tone.value[FILM_TONE_EV]=.5f;

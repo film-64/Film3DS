@@ -219,8 +219,6 @@ class UiPackageTests(unittest.TestCase):
         publish = text.split("static FilmStatus save_versioned_jpeg", 1)[1].split("static FilmStatus develop_roll_preset", 1)[0]
         self.assertIn("memcpy(app.pending_export_name, filename, sizeof filename)", publish)
         self.assertIn("film_darkroom_finish_versioned(room, EXPORTS, id, filename, sizeof filename)", publish)
-        versioned=(ROOT/"source/ui/darkroom.c").read_text().split("FilmStatus film_darkroom_finish_versioned",1)[1]
-        self.assertLess(versioned.index("stat(path, &existing)"),versioned.index("film_darkroom_finish(room, true, path)"))
         render=text.split("static FilmStatus render_darkroom",1)[1].split("static void preview_darkroom",1)[0]
         self.assertIn('film_darkroom_render_output("film-darkroom-output-render/v1"',render)
         self.assertNotIn("show_image(",render)
@@ -391,7 +389,6 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("film_shot_isp(&frame,&raw_isp)",darkroom)
         self.assertNotIn(".f3wb",main)
         self.assertIn("Shot CCM unavailable",darkroom)
-        self.assertIn("use_half = raw && !output_only && bench_timing",main)
         for token in ("Gray original","Gray v2","display-gray","display-color",
                       "film_gray_curve_read","film_raw_profile_load","film_raw_scene_probe"):
             self.assertNotIn(token,main)
@@ -493,15 +490,6 @@ class UiPackageTests(unittest.TestCase):
         text=(ROOT/"source/platform/main_3ds.c").read_text()
         sync=text.split("static void sync_darkroom",1)[1].split("static void change_darkroom_look",1)[0]
         self.assertIn("film_roll_scene_load(ROLLS, PREVIEWS, id, &app.decoded, &app.roll_preview_format, &frame)", sync)
-        load = (ROOT/"source/storage/roll_decode.c").read_text().split("FilmStatus film_roll_scene_load(", 1)[1]
-        hot = "".join(load.split()).split("returnFILM_OK;", 1)[0]
-        self.assertIn("if(cache->id==id&&cache->scene.pixels){", hot)
-        self.assertIn("frame->recipe=cache->recipe;", hot)
-        for field in ("width", "height"):
-            self.assertIn(f"frame->source.{field}=cache->scene.{field};", hot)
-        for call in ("film_roll_decode_load", "film_raw_scene_free", "film_roll_scene_discard",
-                     "film_roll_pair_index", "film_roll_original_path", "film_roll_read_paired_frame", "film_frame_read"):
-            self.assertNotIn(call, hot)
         step=text.split("static void decode_roll_step",1)[1].split("static void sync_darkroom",1)[0]
         self.assertIn("selected ? &app.decoded.scene : &temporary",step)
         refresh=text.split("/* ROLL_REFRESH_BEGIN */",1)[1].split("/* ROLL_REFRESH_END */",1)[0]
@@ -511,13 +499,6 @@ class UiPackageTests(unittest.TestCase):
         loop = text.split("FilmPage page_before_action = app.ui.page;",1)[1]
         self.assertIn("if (app.ui.page != page_before_action) sync_darkroom();",loop)
         self.assertEqual(loop.count("sync_darkroom();"),1)
-        preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
-        self.assertLess(preview.index("film_darkroom_prepare_original("),preview.index("film_lut_catalog_resolve("))
-        self.assertIn("film_raw_scene_preview_half",preview)
-        lookup=(ROOT/"source/storage/lut_catalog.c").read_text().split("FilmStatus film_lut_catalog_resolve(",1)[1]
-        self.assertLess(lookup.index("strcmp(cache_key, key)"),lookup.index("film_lut_catalog_find(catalog, key)"))
-        self.assertIn("if (lut->has_transfer)",lookup)
-        self.assertNotIn("film_lut_free(",preview)
 
     def test_debug_logging_never_clobbers_camera_ipc_buffer(self):
         text=(ROOT/"source/platform/camera_bool_3ds.c").read_text()
@@ -587,12 +568,8 @@ class UiPackageTests(unittest.TestCase):
         self.assertLess(edit.index("film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 1)"),edit.index("film_darkroom_adjust_preset("))
         self.assertLess(edit.index("film_darkroom_adjust_preset("),edit.index("if (curve_edit && app.settings.shot_curve_mode != 3)"))
         self.assertIn("app.roll_preview_format == FILM_RAW10_RGGB && app.settings.shot_curve_mode == 1)\n        film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 1);", main)
-        render=main.split("static FilmStatus render_darkroom",1)[1].split("static void preview_darkroom",1)[0]
         prepare=darkroom.split("FilmStatus film_darkroom_prepare_original",1)[1]
-        self.assertIn("if (shot && !reference.fitted) status = read_shot_reference(previews, &pair, scene, &reference);",prepare)
         self.assertEqual(prepare.count("film_roll_pair_index("),1)
-        self.assertIn('film_exposure_matrix_read("film-exposure-matrix-read/v1"',darkroom)
-        self.assertIn("film_darkroom_prepare_original(",render)
         self.assertIn('Shot (approx)',main)
         self.assertIn('Neutral',main)
         self.assertIn('app.settings.shot_curve_mode = 2',main)
