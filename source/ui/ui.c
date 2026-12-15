@@ -3,6 +3,8 @@
 #include <string.h>
 #include <math.h>
 
+enum { SIMULATED_LOOK_COUNT = 4 };
+
 FilmRecipe film_ui_capture_recipe(const FilmUi *ui)
 {
     FilmRecipe recipe = film_default_recipe();
@@ -24,7 +26,7 @@ float film_ui_curve_adjust(float stored, int direction)
 
 FilmUi film_ui_new(unsigned photos)
 {
-    return (FilmUi){.recipe = film_default_recipe(), .photos = photos, .looks = 4};
+    return (FilmUi){.recipe = film_default_recipe(), .photos = photos};
 }
 
 void film_ui_add_photo(FilmUi *ui)
@@ -59,8 +61,8 @@ FilmAction film_ui_key(FilmUi *ui, FilmKey key)
         if (key == UI_RIGHT && ui->selection + 1 < ui->photos) ++ui->selection;
         if (key == UI_ACCEPT) ui->page = FILM_DARKROOM;
     } else if (ui->page == FILM_DARKROOM) {
-        if ((key == UI_LEFT || key == UI_RIGHT) && ui->looks)
-            ui->look = (ui->look + (key == UI_RIGHT ? 1 : ui->looks - 1)) % ui->looks;
+        if (key == UI_LEFT || key == UI_RIGHT)
+            ui->look = (ui->look + (key == UI_RIGHT ? 1 : SIMULATED_LOOK_COUNT - 1)) % SIMULATED_LOOK_COUNT;
         if (key == UI_UP || key == UI_DOWN) {
             float strength = ui->recipe.profile.strength + (key == UI_UP ? 0.1f : -0.1f);
             ui->recipe.profile.strength = strength < 0 ? 0 : strength > 1 ? 1 : strength;

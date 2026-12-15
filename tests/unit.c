@@ -642,6 +642,14 @@ static void ui(void)
     assert(state.selection == 0 && state.page == FILM_DARKROOM);
     film_ui_key(&state, UI_RIGHT);
     assert(state.look==1);
+    film_ui_key(&state, UI_LEFT);
+    assert(state.look==0);
+    film_ui_key(&state, UI_LEFT);
+    assert(state.look==3);
+    film_ui_key(&state, UI_RIGHT);
+    assert(state.look==0);
+    film_ui_key(&state, UI_RIGHT);
+    assert(state.look==1);
     film_ui_apply_look(&state.recipe,state.look,.4f);
     assert(state.recipe.profile.global.saturation==-.4f);
     assert(film_ui_touch(&state, 130, 170) == UI_EXPORT);

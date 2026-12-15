@@ -19,7 +19,7 @@ typedef struct {
     FilmPage page;
     FilmRecipe recipe;
     unsigned selection, photos;
-    unsigned look, looks;
+    unsigned look;
     bool aspect_selected;
 } FilmUi;
 
