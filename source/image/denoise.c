@@ -7,9 +7,8 @@ static float luma(FilmRgb p){return .2126f*p.r+.7152f*p.g+.0722f*p.b;}
 static unsigned edge(int x,unsigned n){return x<0?0:(unsigned)x>=n?n-1:(unsigned)x;}
 static float median(float *v)
 {for(unsigned i=1;i<9;++i){float t=v[i];unsigned j=i;while(j&&v[j-1]>t){v[j]=v[j-1];--j;}v[j]=t;}return v[4];}
-FilmStatus film_darkroom_denoise(const char *source,FilmRgb *pixels,unsigned w,unsigned h,float amount)
+FilmStatus film_darkroom_denoise(FilmRgb *pixels,unsigned w,unsigned h,float amount)
 {
-    if(!film_runtime_source_is(source, "film-darkroom-denoise/v1"))return FILM_STATE;
     if(!pixels||!w||!h||(size_t)w>FILM_RAW_MAX_PIXELS/h||!isfinite(amount)||amount<0||amount>1)return FILM_INVALID;
     if(!amount)return FILM_OK;
     size_t n=(size_t)w*h;

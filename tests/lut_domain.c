@@ -22,7 +22,7 @@ int main(int argc,char **argv)
             direct[i]=film_lut_sample(&lut,code);
         }
         FilmDevelopCanvas out={0};
-        assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&r,&lut,NULL,&out)==FILM_OK);
+        assert(film_raw_scene_grade(&scene,&r,&lut,NULL,&out)==FILM_OK);
         assert(fwrite(direct,sizeof(FilmRgb),N,stdout)==N);
         assert(fwrite(out.pixels,sizeof(uint16_t),N*3,stdout)==N*3);
         film_develop_canvas_free(&out);film_lut_free(&lut);

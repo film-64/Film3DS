@@ -21,9 +21,8 @@ static unsigned reflect(int x,unsigned n)
 FilmRawIsp film_raw_isp_default(void)
 { return (FilmRawIsp){.cfa=FILM_RGGB,.white=1023,.local_limit_ev=2,.wb={1,1,1},.ccm={1,0,0,0,1,0,0,0,1}}; }
 
-FilmStatus film_raw_ccm_trial(const char *source,FilmRawIsp *out)
+FilmStatus film_raw_ccm_trial(FilmRawIsp *out)
 {
-    if (!film_runtime_source_is(source,"film-raw-ccm-trial/v1")) return FILM_STATE;
     if (!out) return FILM_INVALID;
     /* Preserve neutral RGB. No per-shot AWB or additional tone encoding. */
     static const int words[9]=FILM_BATCH20_ARM1;
@@ -37,10 +36,9 @@ FilmStatus film_raw_ccm_trial(const char *source,FilmRawIsp *out)
     return FILM_OK;
 }
 
-FilmStatus film_raw10_unpack(const char *source,const uint8_t *wire,size_t bytes,
+FilmStatus film_raw10_unpack(const uint8_t *wire,size_t bytes,
     unsigned w,unsigned h,uint16_t *samples,size_t capacity)
 {
-    if (!film_runtime_source_is(source,"film-raw10-unpack/v1")) return FILM_STATE;
     if (!wire || !samples || !shape(w,h)) return FILM_INVALID;
     size_t n=(size_t)w*h;
     if (bytes!=2*n || capacity<n) return FILM_INVALID;
@@ -110,9 +108,8 @@ static uint16_t zero_dropout_replacement(const uint16_t *raw, unsigned w, unsign
     return replacement ? replacement : (uint16_t)lroundf(median(neighbors,count));
 }
 
-FilmStatus film_raw_bad_pixel_clean(const char *source,uint16_t *samples,unsigned w,unsigned h)
+FilmStatus film_raw_bad_pixel_clean(uint16_t *samples,unsigned w,unsigned h)
 {
-    if(!film_runtime_source_is(source,"film-raw-bad-pixel/v1"))return FILM_STATE;
     if(!samples||!shape(w,h))return FILM_INVALID;
     size_t count=(size_t)w*h;
     for(size_t i=0;i<count;++i)if(samples[i]>1023)return FILM_CORRUPT;
@@ -443,14 +440,12 @@ static FilmStatus prepare(const FilmRaw10View *raw, const FilmRawIsp *p,
     *display=(FilmRawPrepared){w,h,rgb};return FILM_OK;
 }
 
-FilmStatus film_raw_isp_prepare(const char *source,const FilmRaw10View *raw,const FilmRawIsp *p,FilmRawPrepared *out)
+FilmStatus film_raw_isp_prepare(const FilmRaw10View *raw,const FilmRawIsp *p,FilmRawPrepared *out)
 {
-    if (!film_runtime_source_is(source, "film-raw-isp/v1")) return FILM_STATE;
     return prepare(raw,p,NULL,out);
 }
-FilmStatus film_raw_scene_prepare(const char *source,const FilmRaw10View *raw,const FilmRawIsp *p,FilmRawScene *out)
+FilmStatus film_raw_scene_prepare(const FilmRaw10View *raw,const FilmRawIsp *p,FilmRawScene *out)
 {
-    if (!film_runtime_source_is(source, "film-raw-scene/v1")) return FILM_STATE;
     return prepare(raw,p,out,NULL);
 }
 void film_raw_scene_free(FilmRawScene *p)
@@ -553,11 +548,9 @@ static FilmStatus grade_pixels(const FilmRgb *input, unsigned width, unsigned he
     *out=(FilmDevelopCanvas){width,height,pixels};return FILM_OK;
 }
 
-FilmStatus film_raw_scene_grade(const char *source,const FilmRawScene *scene,const FilmRecipe *recipe,
+FilmStatus film_raw_scene_grade(const FilmRawScene *scene,const FilmRecipe *recipe,
     const FilmLut *lut,const FilmDevelopOptions *o,FilmDevelopCanvas *out)
 {
-    if (!film_runtime_source_is(source,"film-raw-scene-grade/v1") ||
-        !film_runtime_source_valid("film-raw-grade/v1")) return FILM_STATE;
     if(!scene||!scene->pixels||!shape(scene->width,scene->height)||!out||film_recipe_validate(recipe)!=FILM_OK)return FILM_INVALID;
     if(out->pixels || overlap(out,sizeof *out,scene->pixels,(size_t)scene->width*scene->height*sizeof(FilmRgb)) ||
        overlap(out,sizeof *out,scene,sizeof *scene)||overlap(out,sizeof *out,recipe,sizeof *recipe)||
@@ -601,7 +594,7 @@ FilmStatus film_raw_scene_grade(const char *source,const FilmRawScene *scene,con
         FilmRawPrepared display={scene->width,scene->height,work};
         status=film_raw_prepared_halation(&display);
     }
-    if(status==FILM_OK&&o&&o->chroma_denoise)status=film_darkroom_denoise("film-darkroom-denoise/v1",work,scene->width,scene->height,o->chroma_denoise);
+    if(status==FILM_OK&&o&&o->chroma_denoise)status=film_darkroom_denoise(work,scene->width,scene->height,o->chroma_denoise);
     FilmRecipe final=*recipe;final.white_balance=(FilmWhiteBalance){0};final.input_tone.value[FILM_TONE_EV]=0;final.base_saturation=0;
     if (status == FILM_OK)
         status = grade_pixels(work, scene->width, scene->height,
@@ -613,10 +606,9 @@ FilmStatus film_raw_scene_grade(const char *source,const FilmRawScene *scene,con
 void film_raw_prepared_free(FilmRawPrepared *p)
 { if(p) {free(p->pixels);*p=(FilmRawPrepared){0};} }
 
-FilmStatus film_raw_grade_canvas(const char *source,const FilmRawPrepared *p,
+FilmStatus film_raw_grade_canvas(const FilmRawPrepared *p,
     const FilmRecipe *recipe,const FilmLut *lut,FilmDevelopCanvas *out)
 {
-    if (!film_runtime_source_is(source,"film-raw-grade/v1")) return FILM_STATE;
     if (!p || !p->pixels || !shape(p->width,p->height) || !out || film_recipe_validate(recipe)!=FILM_OK) return FILM_INVALID;
     size_t n=(size_t)p->width*p->height;
     if(overlap(out,sizeof *out,p->pixels,n*sizeof *p->pixels)||overlap(out,sizeof *out,recipe,sizeof *recipe)||

@@ -108,7 +108,7 @@ static FilmStatus neutral_wb(char **argv)
     }
     FilmRawIsp isp={0};FILE *profile=fopen(argv[3],"rb");
     if(!profile)return FILM_IO;
-    FilmStatus status=film_raw_profile_load("film-raw-profile-load/v1",profile,&isp);
+    FilmStatus status=film_raw_profile_load(profile,&isp);
     if(fclose(profile)&&status==FILM_OK)status=FILM_IO;
     FilmFrame frame={0};FilmRawScene scene={0};
     FilmDevelopOptions options={.raw_isp=&isp};

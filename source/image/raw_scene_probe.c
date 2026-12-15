@@ -1,5 +1,4 @@
 #include "raw_darkroom.h"
-#include "film_runtime_contract.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,18 +10,17 @@ static FilmStatus write_data(const char *dir,const char *name,const void *data,s
     FILE *f=fopen(path,"wbx");if(!f)return FILM_IO;
     bool ok=fwrite(data,1,bytes,f)==bytes;if(fclose(f))ok=false;return ok?FILM_OK:FILM_IO;
 }
-FilmStatus film_raw_scene_probe(const char *source,const char *input,const char *profile,const char *dir,
+FilmStatus film_raw_scene_probe(const char *input,const char *profile,const char *dir,
     const FilmRecipe *recipe,const FilmDevelopOptions *options)
 {
-    if(!film_runtime_source_is(source, "film-raw-scene-probe/v1"))return FILM_STATE;
     if(!input||!dir||!recipe)return FILM_INVALID;
     FilmFrame frame={0};FilmRawScene scene={0};FilmDevelopCanvas canvas={0};FilmImage preview={0};
     FilmRawIsp isp=film_raw_isp_default();FilmDevelopOptions o=options?*options:(FilmDevelopOptions){0};
     FilmStatus s=film_frame_read(input,&frame);if(s!=FILM_OK)return s;
-    if(profile){FILE *f=fopen(profile,"rb");if(!f)s=FILM_IO;else{s=film_raw_profile_load("film-raw-profile-load/v1",f,&isp);fclose(f);}o.raw_isp=&isp;}
+    if(profile){FILE *f=fopen(profile,"rb");if(!f)s=FILM_IO;else{s=film_raw_profile_load(f,&isp);fclose(f);}o.raw_isp=&isp;}
     frame.recipe=*recipe;
     if(s==FILM_OK)s=film_raw_frame_scene(&frame,&o,&scene);
-    if(s==FILM_OK)s=film_raw_scene_grade("film-raw-scene-grade/v1",&scene,recipe,NULL,&o,&canvas);
+    if(s==FILM_OK)s=film_raw_scene_grade(&scene,recipe,NULL,&o,&canvas);
     if(s==FILM_OK)s=film_develop_canvas_render(&canvas,recipe,&o,false,&preview);
     if(s==FILM_OK&&mkdir(dir,0700))s=FILM_IO;
     if(s==FILM_OK)s=write_data(dir,"canvas.rgb16",canvas.pixels,(size_t)canvas.width*canvas.height*3*sizeof(uint16_t));

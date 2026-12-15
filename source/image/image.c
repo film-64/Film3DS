@@ -408,7 +408,7 @@ static FilmStatus develop(const FilmFrame *frame, const FilmLut *lut,
                 if(halo)c=film_srgb_add_halation(c,halation_energy(halo,mask_w,mask_h,x,y));
                 clean[(size_t)y*source->width+x]=c;
             }
-            status=film_darkroom_denoise("film-darkroom-denoise/v1",clean,source->width,source->height,options->chroma_denoise);
+            status=film_darkroom_denoise(clean,source->width,source->height,options->chroma_denoise);
         }
         if(status!=FILM_OK){free(clean);free(halo);film_lut_free(&generated);film_image_free(&graded);free(high_precision);return status;}
     }
@@ -490,7 +490,7 @@ FilmStatus film_develop_canvas(const FilmFrame *frame, const FilmLut *lut,
     if (!out) return FILM_INVALID;
     if(frame && frame->source.format==FILM_RAW10_RGGB) {
         FilmRawScene scene={0};FilmStatus s=film_raw_frame_scene(frame,options,&scene);
-        if(s==FILM_OK)s=film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&frame->recipe,lut,options,out);
+        if(s==FILM_OK)s=film_raw_scene_grade(&scene,&frame->recipe,lut,options,out);
         film_raw_scene_free(&scene);return s;
     }
     return develop(frame,lut,options,NULL,out);

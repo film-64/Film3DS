@@ -24,7 +24,7 @@ static void verify(const FilmLut *lut)
             FilmRawScene scene={PW,PH,src};
             FilmDevelopOptions o={.raw_midtones=t.stack?.5f:0};
             FilmRecipe r=t.recipe;r.input_tone.value[FILM_TONE_EV]=t.stack?1:0;
-            assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&r,lut,&o,&c)==FILM_OK);
+            assert(film_raw_scene_grade(&scene,&r,lut,&o,&c)==FILM_OK);
             for(unsigned i=0;i<PN*3;i++)assert(abs((c.pixels[i]+128)/257-exact[i])<=1);
             film_develop_canvas_free(&c);
         }

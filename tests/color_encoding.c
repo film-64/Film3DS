@@ -133,9 +133,9 @@ static void production_pipeline(void)
     recipe.input_tone.value[FILM_TONE_EV]=1;
     recipe.white_balance=(FilmWhiteBalance){6500,2,-1};
     FilmDevelopCanvas with={0},without={0}; FilmDevelopOptions options={0};
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&recipe,&lut,&options,&with)==FILM_OK);
+    assert(film_raw_scene_grade(&scene,&recipe,&lut,&options,&with)==FILM_OK);
     recipe.profile.strength=0;
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&recipe,NULL,&options,&without)==FILM_OK);
+    assert(film_raw_scene_grade(&scene,&recipe,NULL,&options,&without)==FILM_OK);
     assert(with.width==without.width && with.height==without.height);
     for (unsigned i=0;i<with.width*with.height*3;++i)
         assert(abs((int)with.pixels[i]-(int)without.pixels[i])<=1);

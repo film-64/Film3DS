@@ -38,16 +38,15 @@ static void unpack(void)
 {
     uint8_t wire[2048];uint16_t samples[1024];
     for(unsigned i=0;i<1024;++i){wire[2*i]=i>>2;wire[2*i+1]=i&3;samples[i]=999;}
-    assert(film_raw10_unpack("film-raw10-unpack/v1",wire,sizeof wire,32,32,samples,1024)==FILM_OK);
+    assert(film_raw10_unpack(wire,sizeof wire,32,32,samples,1024)==FILM_OK);
     for(unsigned i=0;i<1024;++i)assert(samples[i]==i);
     for(unsigned i=0;i<1024;++i)samples[i]=999;
     wire[2047]=4;
-    assert(film_raw10_unpack("film-raw10-unpack/v1",wire,sizeof wire,32,32,samples,1024)==FILM_CORRUPT);
+    assert(film_raw10_unpack(wire,sizeof wire,32,32,samples,1024)==FILM_CORRUPT);
     for(unsigned i=0;i<1024;++i)assert(samples[i]==999);
-    assert(film_raw10_unpack("scheduler_decision:admitted",wire,sizeof wire,32,32,samples,1024)==FILM_STATE);
-    assert(film_raw10_unpack("film-raw10-unpack/v1",wire,sizeof wire-1,32,32,samples,1024)==FILM_INVALID);
-    assert(film_raw10_unpack("film-raw10-unpack/v1",wire,sizeof wire,31,32,samples,1024)==FILM_INVALID);
-    assert(film_raw10_unpack("film-raw10-unpack/v1",wire,sizeof wire,32,32,(uint16_t *)wire,1024)==FILM_INVALID);
+    assert(film_raw10_unpack(wire,sizeof wire-1,32,32,samples,1024)==FILM_INVALID);
+    assert(film_raw10_unpack(wire,sizeof wire,31,32,samples,1024)==FILM_INVALID);
+    assert(film_raw10_unpack(wire,sizeof wire,32,32,(uint16_t *)wire,1024)==FILM_INVALID);
 }
 static void phase_levels(void)
 {
@@ -65,7 +64,7 @@ static void phase_levels(void)
                 raw[i]=step<0?black-1:black+step*(1000-black)/2;
             }
             FilmRawPrepared image={0};
-            assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_OK);
+            assert(film_raw_isp_prepare(&view,&p,&image)==FILM_OK);
             float expected=encoded(step<0?0.f:step*.5f);
             for(unsigned i=0;i<192;i++){
                 FilmRgb q=image.pixels[i];
@@ -77,7 +76,7 @@ static void phase_levels(void)
     }
     FilmRawPrepared image={0};
     p.black[3]=p.white;
-    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_INVALID);
+    assert(film_raw_isp_prepare(&view,&p,&image)==FILM_INVALID);
 }
 static void isp(void)
 {
@@ -87,17 +86,17 @@ static void isp(void)
         FilmRawIsp p=film_raw_isp_default();p.cfa=(FilmCfa)cfa;p.white=1000;
         for(unsigned y=0;y<12;++y)for(unsigned x=0;x<16;++x)raw[y*16+x]=100*(1+cfa_color(cfa,(y&1)*2+(x&1)));
         memcpy(before,raw,sizeof raw);FilmRawPrepared image={0};
-        assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_OK);
+        assert(film_raw_isp_prepare(&view,&p,&image)==FILM_OK);
         for(unsigned i=0;i<192;++i){assert(fabsf(image.pixels[i].r-encoded(.1f))<1e-6f);assert(fabsf(image.pixels[i].g-encoded(.2f))<1e-6f);assert(fabsf(image.pixels[i].b-encoded(.3f))<1e-6f);}
         assert(!memcmp(raw,before,sizeof raw));film_raw_prepared_free(&image);
         p.exposure_ev=1;p.wb[0]=2;
-        assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_OK);
+        assert(film_raw_isp_prepare(&view,&p,&image)==FILM_OK);
         assert(fabsf(image.pixels[30].r-encoded(.4f))<1e-6f);assert(fabsf(image.pixels[30].b-encoded(.6f))<1e-6f);
         film_raw_prepared_free(&image);
     }
     FilmRawIsp p=film_raw_isp_default();FilmRawPrepared image={0};
     for(unsigned i=0;i<192;++i)raw[i]=(i*37)%1024;
-    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_OK);
+    assert(film_raw_isp_prepare(&view,&p,&image)==FILM_OK);
     for(unsigned y=0;y<12;++y)for(unsigned x=0;x<16;++x){
         FilmRgb q=image.pixels[y*16+x];float v[3]={q.r,q.g,q.b};
         assert(fabsf(v[cfa_color(0,(y&1)*2+(x&1))]-encoded(raw[y*16+x]/1023.f))<1e-6f);
@@ -105,28 +104,24 @@ static void isp(void)
     film_raw_prepared_free(&image);
     for(unsigned i=0;i<192;++i)raw[i]=200;raw[34]=0;
     FilmRawBadPixel bad[2]={{2,2},{2,2}};p.bad_pixels=bad;p.bad_pixel_count=1;
-    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_OK);
+    assert(film_raw_isp_prepare(&view,&p,&image)==FILM_OK);
     assert(fabsf(image.pixels[34].r-encoded(200/1023.f))<1e-6f && raw[34]==0);film_raw_prepared_free(&image);
-    p.bad_pixel_count=2;assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_INVALID);
-    p=film_raw_isp_default();p.white=0;assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_INVALID);
-    p=film_raw_isp_default();p.wb[0]=NAN;assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_INVALID);
-    assert(film_raw_isp_prepare("startup_warmup",&view,&p,&image)==FILM_STATE);
+    p.bad_pixel_count=2;assert(film_raw_isp_prepare(&view,&p,&image)==FILM_INVALID);
+    p=film_raw_isp_default();p.white=0;assert(film_raw_isp_prepare(&view,&p,&image)==FILM_INVALID);
+    p=film_raw_isp_default();p.wb[0]=NAN;assert(film_raw_isp_prepare(&view,&p,&image)==FILM_INVALID);
     p=film_raw_isp_default();
     memcpy(before,raw,sizeof raw);
-    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,(FilmRawPrepared *)raw)==FILM_INVALID);
-    FilmRawScene linear={0};
-    assert(film_raw_scene_prepare("film-raw-isp/v1",&view,&p,&linear)==FILM_STATE);
-    assert(film_raw_isp_prepare("film-raw-scene/v1",&view,&p,&image)==FILM_STATE);
-    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,NULL)==FILM_INVALID);
-    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,(FilmRawScene *)raw)==FILM_INVALID);
+    assert(film_raw_isp_prepare(&view,&p,(FilmRawPrepared *)raw)==FILM_INVALID);
+    assert(film_raw_scene_prepare(&view,&p,NULL)==FILM_INVALID);
+    assert(film_raw_scene_prepare(&view,&p,(FilmRawScene *)raw)==FILM_INVALID);
     union { FilmRawScene scene; FilmRawBadPixel defect[2]; } alias={0};
     p.bad_pixels=alias.defect;
     p.bad_pixel_count=1;
-    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,&alias.scene)==FILM_INVALID);
+    assert(film_raw_scene_prepare(&view,&p,&alias.scene)==FILM_INVALID);
     assert(!alias.scene.pixels);
     p=film_raw_isp_default();
     assert(!memcmp(before,raw,sizeof raw));
-    raw[0]=1024;assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&image)==FILM_CORRUPT);
+    raw[0]=1024;assert(film_raw_isp_prepare(&view,&p,&image)==FILM_CORRUPT);
 }
 static float linear(float x){return x<=.04045f?x/12.92f:powf((x+.055f)/1.055f,2.4f);}
 
@@ -148,7 +143,7 @@ static void demosaic_edges(void)
                 raw[y*W+x] = ((position+1)/8)%2 ? 1023 : 810;
             }
             FilmRawScene scene = {0};
-            assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&isp,&scene)==FILM_OK);
+            assert(film_raw_scene_prepare(&view,&isp,&scene)==FILM_OK);
             double spread = 0;
             for (unsigned i = 0; i < W*H; ++i) {
                 FilmRgb q = scene.pixels[i];
@@ -167,7 +162,7 @@ static void demosaic_edges(void)
             raw[y*W+x] = colors[x/8][measured];
         }
         FilmRawScene scene = {0};
-        assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&isp,&scene)==FILM_OK);
+        assert(film_raw_scene_prepare(&view,&isp,&scene)==FILM_OK);
         double error = 0;
         for (unsigned y = 0; y < H; ++y) for (unsigned x = 0; x < W; ++x) {
             FilmRgb q = scene.pixels[y*W+x];
@@ -192,9 +187,9 @@ static void local_and_offset(void)
     }
     FilmRaw10View view={128,64,raw};FilmRawIsp p=film_raw_isp_default();
     FilmRawPrepared base={0},local={0};
-    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&base)==FILM_OK);
+    assert(film_raw_isp_prepare(&view,&p,&base)==FILM_OK);
     p.local_strength=1;p.local_limit_ev=.5f;
-    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&local)==FILM_OK);
+    assert(film_raw_isp_prepare(&view,&p,&local)==FILM_OK);
     for(unsigned i=0;i<128*64;++i){
         FilmRgb a=base.pixels[i],b=local.pixels[i];
         float gain=linear(b.g)/linear(a.g);
@@ -206,32 +201,30 @@ static void local_and_offset(void)
     assert(local.pixels[112].g<base.pixels[112].g);
     film_raw_prepared_free(&local);film_raw_prepared_free(&base);
     p.local_strength=0;p.ccm_offset[0]=-.01f;
-    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&local)==FILM_OK);
+    assert(film_raw_isp_prepare(&view,&p,&local)==FILM_OK);
     assert(fabsf(linear(local.pixels[16].r)-(32/1023.f-.01f))<1e-6f);
     film_raw_prepared_free(&local);
     p.ccm_offset[0]=0;p.lens_shading[0][3]=1;
-    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&local)==FILM_OK);
+    assert(film_raw_isp_prepare(&view,&p,&local)==FILM_OK);
     /* x=-1 edge is one stop brighter in red; green remains unchanged. */
     assert(fabsf(linear(local.pixels[0].r)-2*32/1023.f)<1e-6f);
     assert(fabsf(linear(local.pixels[0].g)-64/1023.f)<1e-6f);
     film_raw_prepared_free(&local);
     p.lens_shading[0][3]=NAN;
-    assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&local)==FILM_INVALID);
+    assert(film_raw_isp_prepare(&view,&p,&local)==FILM_INVALID);
     p.lens_shading[0][3]=0;
-    p.local_strength=NAN;assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&local)==FILM_INVALID);
-    p.local_strength=1;p.local_limit_ev=4.1f;assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&local)==FILM_INVALID);
-    p.local_limit_ev=1;p.ccm_offset[0]=INFINITY;assert(film_raw_isp_prepare("film-raw-isp/v1",&view,&p,&local)==FILM_INVALID);
-    assert(film_raw_isp_prepare("scheduler_decision:admitted",&view,&p,&local)==FILM_STATE);
+    p.local_strength=NAN;assert(film_raw_isp_prepare(&view,&p,&local)==FILM_INVALID);
+    p.local_strength=1;p.local_limit_ev=4.1f;assert(film_raw_isp_prepare(&view,&p,&local)==FILM_INVALID);
+    p.local_limit_ev=1;p.ccm_offset[0]=INFINITY;assert(film_raw_isp_prepare(&view,&p,&local)==FILM_INVALID);
 }
 static void calibration_contract(void)
 {
     FILE *f=fopen("tests/fixtures/calibration/display-color.f3isp","rb");assert(f);
     FilmRawIsp p=film_raw_isp_default();
-    assert(film_raw_profile_load("scheduler_decision:admitted",f,&p)==FILM_STATE);
-    assert(film_raw_profile_load("film-raw-profile-load/v1",f,&p)==FILM_OK);fclose(f);
+    assert(film_raw_profile_load(f,&p)==FILM_OK);fclose(f);
     FilmRawIsp before=p;
     f=tmpfile();assert(f);fputs("F3ISP1 black nan 0 0 0",f);rewind(f);
-    assert(film_raw_profile_load("film-raw-profile-load/v1",f,&p)==FILM_CORRUPT);
+    assert(film_raw_profile_load(f,&p)==FILM_CORRUPT);
     assert(!memcmp(&p,&before,sizeof p));fclose(f);
 }
 static void scene_headroom(void)
@@ -239,31 +232,29 @@ static void scene_headroom(void)
     uint16_t raw[16*12];for(unsigned y=0;y<12;++y)for(unsigned x=0;x<16;++x)raw[y*16+x]=x<8?800:900;
     FilmRaw10View view={16,12,raw};FilmRawIsp p=film_raw_isp_default();p.ccm[0]=p.ccm[4]=p.ccm[8]=4;
     FilmRawScene scene={0};
-    assert(film_raw_scene_prepare("scheduler_decision:admitted",&view,&p,&scene)==FILM_STATE);
-    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,&scene)==FILM_OK);
+    assert(film_raw_scene_prepare(&view,&p,&scene)==FILM_OK);
     assert(scene.pixels[2].r>3 && scene.pixels[12].r>3.5f);
     FilmRgb before[192];memcpy(before,scene.pixels,sizeof before);
     FilmRecipe recipe=film_default_recipe();recipe.grain_amount=0;recipe.input_tone.value[FILM_TONE_EV]=-2;
     FilmDevelopCanvas a={0},b={0};FilmDevelopOptions o={0};
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&recipe,NULL,&o,&a)==FILM_OK);
+    assert(film_raw_scene_grade(&scene,&recipe,NULL,&o,&a)==FILM_OK);
     assert(a.pixels[12*3]>a.pixels[2*3]+2000); /* high values remain distinguishable after lowering EV */
     for(unsigned i=0;i<3;++i)assert(abs((int)a.pixels[2*3+i]-(int)lroundf(encoded(800/1023.f)*65535))<=2);
     o.raw_shoulder=.75f;
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&recipe,NULL,&o,&b)==FILM_OK);
+    assert(film_raw_scene_grade(&scene,&recipe,NULL,&o,&b)==FILM_OK);
     assert(!memcmp(before,scene.pixels,sizeof before));
     film_develop_canvas_free(&a);film_develop_canvas_free(&b);
-    o.raw_midtones=NAN;assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&recipe,NULL,&o,&a)==FILM_INVALID);
-    assert(film_raw_scene_grade("startup_warmup",&scene,&recipe,NULL,&o,&a)==FILM_STATE);
+    o.raw_midtones=NAN;assert(film_raw_scene_grade(&scene,&recipe,NULL,&o,&a)==FILM_INVALID);
     film_raw_scene_free(&scene);
     p.ccm_offset[0]=-1;p.ccm[0]=1;
-    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,&scene)==FILM_OK);
+    assert(film_raw_scene_prepare(&view,&p,&scene)==FILM_OK);
     assert(scene.pixels[2].r<0);film_raw_scene_free(&scene);
     /* Dense log ramp, all extreme scene-curve combinations remain monotone. */
     FilmRgb ramp[512];for(unsigned i=0;i<512;++i){float v=.18f*exp2f(-12+24*i/511.f);ramp[i]=(FilmRgb){v,v,v};}
     FilmRawScene synthetic={32,16,ramp};recipe.input_tone.value[FILM_TONE_EV]=0;
     for(int sh=-1;sh<=1;++sh)for(int mid=-1;mid<=1;++mid)for(int hi=-1;hi<=1;++hi){
         o=(FilmDevelopOptions){.raw_shadows=2.5f*sh,.raw_midtones=2.5f*mid,.raw_highlights=2.5f*hi,.raw_shoulder=.75f};
-        assert(film_raw_scene_grade("film-raw-scene-grade/v1",&synthetic,&recipe,NULL,&o,&a)==FILM_OK);
+        assert(film_raw_scene_grade(&synthetic,&recipe,NULL,&o,&a)==FILM_OK);
         for(unsigned i=1;i<512;++i)assert(a.pixels[3*i]>=a.pixels[3*(i-1)]);
         film_develop_canvas_free(&a);
     }
@@ -274,25 +265,24 @@ static void grade(void)
     for(unsigned i=0;i<192;++i)prepared.pixels[i]=(FilmRgb){.2f,.4f,.6f};
     FilmRgb before[192];memcpy(before,prepared.pixels,sizeof before);
     FilmRecipe p=film_default_recipe();FilmDevelopCanvas plain={0},look={0};
-    assert(film_raw_grade_canvas("film-raw-grade/v1",&prepared,&p,NULL,(FilmDevelopCanvas *)prepared.pixels)==FILM_INVALID);
+    assert(film_raw_grade_canvas(&prepared,&p,NULL,(FilmDevelopCanvas *)prepared.pixels)==FILM_INVALID);
     assert(!memcmp(before,prepared.pixels,sizeof before));
-    assert(film_raw_grade_canvas("film-raw-grade/v1",&prepared,&p,NULL,&plain)==FILM_OK);
+    assert(film_raw_grade_canvas(&prepared,&p,NULL,&plain)==FILM_OK);
     FilmLut lut={.size=17,.max={1,1,1},.samples=calloc(17*17*17,sizeof(FilmRgb))};assert(lut.samples);
     for(unsigned b=0;b<17;++b)for(unsigned g=0;g<17;++g)for(unsigned r=0;r<17;++r)lut.samples[r+17*g+289*b]=(FilmRgb){r/16.f,g/16.f,b/16.f};
     strcpy(p.lut_id,"identity");
-    assert(film_raw_grade_canvas("film-raw-grade/v1",&prepared,&p,&lut,&look)==FILM_OK);
+    assert(film_raw_grade_canvas(&prepared,&p,&lut,&look)==FILM_OK);
     for(unsigned i=0;i<192*3;++i)assert(abs((int)plain.pixels[i]-(int)look.pixels[i])<=1);
     assert(!memcmp(before,prepared.pixels,sizeof before));film_develop_canvas_free(&look);
     for(unsigned i=0;i<17*17*17;++i)lut.samples[i]=(FilmRgb){.1f,.2f,.3f};
     p.output_tone.value[FILM_TONE_MID]=.5f;
-    assert(film_raw_grade_canvas("film-raw-grade/v1",&prepared,&p,&lut,&look)==FILM_OK);
+    assert(film_raw_grade_canvas(&prepared,&p,&lut,&look)==FILM_OK);
     assert(memcmp(plain.pixels,look.pixels,192*3*sizeof(uint16_t)));
     FilmImage rendered={0};p.sharpness=1;
     assert(film_develop_canvas_render(&look,&p,NULL,true,&rendered)==FILM_OK);
     assert(rendered.width==16&&rendered.height==12);film_image_free(&rendered);
     film_develop_canvas_free(&plain);film_develop_canvas_free(&look);film_lut_free(&lut);
-    assert(film_raw_grade_canvas("film-raw-grade/v1",&prepared,&p,NULL,&plain)==FILM_STATE);
-    assert(film_raw_grade_canvas("scheduler_decision:admitted",&prepared,&p,NULL,&plain)==FILM_STATE);
+    assert(film_raw_grade_canvas(&prepared,&p,NULL,&plain)==FILM_STATE);
     film_raw_prepared_free(&prepared);
 }
 static void grain(void)
@@ -324,7 +314,7 @@ static void fused_matrices(void)
     FilmRaw10View view={16,12,samples};
     FilmRawScene base={0};
     FilmRawIsp neutral=film_raw_isp_default();
-    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&neutral,&base)==FILM_OK);
+    assert(film_raw_scene_prepare(&view,&neutral,&base)==FILM_OK);
     FilmFrame frame={.shot_wb={133,128,105},.shot_ccm={421,-79,-79,-83,384,-30,-7,-106,375}};
     FilmRawIsp p;
     assert(film_shot_isp(&frame,&p)==FILM_OK);
@@ -333,7 +323,7 @@ static void fused_matrices(void)
         p.exposure_ev=k*1.37f;
         p.lens_shading[1][1]=k*.45f;
         FilmRawScene result={0};
-        assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&p,&result)==FILM_OK);
+        assert(film_raw_scene_prepare(&view,&p,&result)==FILM_OK);
         for(unsigned i=0;i<192;i++){
             FilmRgb q=base.pixels[i],z=result.pixels[i];
             float v[]={q.r,q.g,q.b},actual[]={z.r,z.g,z.b};
@@ -353,7 +343,7 @@ static void fused_matrices(void)
     float m[3][3];
     assert(film_white_balance_matrix(r.white_balance,m)==FILM_OK);
     FilmDevelopCanvas fused={0},reference={0};
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&base,&r,NULL,&o,&fused)==FILM_OK);
+    assert(film_raw_scene_grade(&base,&r,NULL,&o,&fused)==FILM_OK);
     for(unsigned i=0;i<192;i++){
         FilmRgb q=base.pixels[i];float v[3];
         for(unsigned j=0;j<3;j++)
@@ -361,7 +351,7 @@ static void fused_matrices(void)
         base.pixels[i]=(FilmRgb){v[0],v[1],v[2]};
     }
     r=film_default_recipe();
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&base,&r,NULL,NULL,&reference)==FILM_OK);
+    assert(film_raw_scene_grade(&base,&r,NULL,NULL,&reference)==FILM_OK);
     for(unsigned i=0;i<192*3;i++)assert(abs((int)fused.pixels[i]-reference.pixels[i])<=1);
     film_develop_canvas_free(&fused);film_develop_canvas_free(&reference);
     film_raw_scene_free(&base);
@@ -374,15 +364,13 @@ static void ccm_trial(void)
     FilmRawIsp isp=film_raw_isp_default();
     assert(film_darkroom_isp_valid(0) && film_darkroom_isp_valid(FILM_CCM_TRIAL));
     assert(!film_darkroom_isp_valid(1) && !film_darkroom_isp_valid(2) && !film_darkroom_isp_valid(4));
-    assert(film_raw_ccm_trial("film-raw-scene/v1",&isp)==FILM_STATE);
-    assert(film_raw_ccm_trial("unknown",&isp)==FILM_STATE && isp.ccm[0]==1);
-    assert(film_raw_ccm_trial("film-raw-ccm-trial/v1",NULL)==FILM_INVALID);
-    assert(film_raw_ccm_trial("film-raw-ccm-trial/v1",&isp)==FILM_OK);
+    assert(film_raw_ccm_trial(NULL)==FILM_INVALID);
+    assert(film_raw_ccm_trial(&isp)==FILM_OK);
     uint16_t values[64];
     FilmRaw10View raw={8,8,values};
     for (int i=0;i<64;i++) values[i]=512;
     FilmRawScene scene={0};
-    assert(film_raw_scene_prepare("film-raw-scene/v1",&raw,&isp,&scene)==FILM_OK);
+    assert(film_raw_scene_prepare(&raw,&isp,&scene)==FILM_OK);
     for (int i=0;i<64;i++) {
         FilmRgb pixel=scene.pixels[i];
         assert(fabsf(pixel.r-512.f/1023)<1e-6f && fabsf(pixel.r-pixel.g)<1e-6f &&
@@ -390,7 +378,7 @@ static void ccm_trial(void)
     }
     film_raw_scene_free(&scene);
     for (int i=0;i<64;i++) values[i]=(i%2==0 && (i/8)%2==0)?1023:0;
-    assert(film_raw_scene_prepare("film-raw-scene/v1",&raw,&isp,&scene)==FILM_OK);
+    assert(film_raw_scene_prepare(&raw,&isp,&scene)==FILM_OK);
     FilmRgb red=scene.pixels[36];
     assert(fabsf(red.r-412.f/256)<1e-6f && fabsf(red.g+79.f/255)<1e-6f &&
            fabsf(red.b+7.f/256)<1e-6f);
@@ -409,7 +397,7 @@ static void display_range(void)
     for(unsigned mode=0;mode<3;mode++){
         FilmDevelopCanvas a={0};
         r.profile.strength=mode==2?.5f:1;
-        assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&r,mode?&lut:NULL,NULL,&a)==FILM_OK);
+        assert(film_raw_scene_grade(&scene,&r,mode?&lut:NULL,NULL,&a)==FILM_OK);
         for(unsigned i=1;i<16;i++){
             uint16_t *q=a.pixels+i*3;
             assert(q[0]>q[-3] && q[0]<65535);
@@ -427,7 +415,7 @@ static void display_range(void)
     r.profile.strength=1;
     pixels[0]=(FilmRgb){-.5f,.5f,0};
     FilmDevelopCanvas a={0};
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&r,&lut,NULL,&a)==FILM_OK);
+    assert(film_raw_scene_grade(&scene,&r,&lut,NULL,&a)==FILM_OK);
     assert(fabsf(linear(a.pixels[0]/65535.f)-.25f)<.00004f);
     film_develop_canvas_free(&a);
 }
@@ -450,9 +438,9 @@ static void meter_and_cache(void)
         pixels[i]=(FilmRgb){v*.8f,v,v*.7f};
     }
     FilmDevelopCanvas uncached={0},empty_cache={0};
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&s,&r,NULL,&o,&uncached)==FILM_OK);
+    assert(film_raw_scene_grade(&s,&r,NULL,&o,&uncached)==FILM_OK);
     o.curve_cache=&cache;
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&s,&r,NULL,&o,&empty_cache)==FILM_OK);
+    assert(film_raw_scene_grade(&s,&r,NULL,&o,&empty_cache)==FILM_OK);
     assert(!memcmp(uncached.pixels,empty_cache.pixels,768*sizeof *uncached.pixels));
     film_develop_canvas_free(&uncached);film_develop_canvas_free(&empty_cache);
     assert(film_bake_scene_curve(&cache,NAN,0,0)==FILM_INVALID&&!cache.ready);
@@ -460,9 +448,9 @@ static void meter_and_cache(void)
     for(int j=0;j<2;j++){
         FilmDevelopCanvas a={0},b={0};
         o.curve_cache=NULL;
-        assert(film_raw_scene_grade("film-raw-scene-grade/v1",&s,&r,NULL,&o,&a)==FILM_OK);
+        assert(film_raw_scene_grade(&s,&r,NULL,&o,&a)==FILM_OK);
         o.curve_cache=&cache;
-        assert(film_raw_scene_grade("film-raw-scene-grade/v1",&s,&r,NULL,&o,&b)==FILM_OK);
+        assert(film_raw_scene_grade(&s,&r,NULL,&o,&b)==FILM_OK);
         for(unsigned i=0;i<768;i++)assert(abs((int)a.pixels[i]-b.pixels[i])<=(j?0:1));
         film_develop_canvas_free(&a);film_develop_canvas_free(&b);
         o.raw_midtones=.5f;

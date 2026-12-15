@@ -90,7 +90,7 @@ static bool replay(const char *src,const char *dst)
     size_t count=640*480*3;
     if(!stage(src,step,scene.pixels,count,SCENE)){s=FILM_IO;goto done;}
     step="RGB16";
-    s=film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&f.recipe,NULL,NULL,&canvas);
+    s=film_raw_scene_grade(&scene,&f.recipe,NULL,NULL,&canvas);
     if(s!=FILM_OK)goto done;
     if(!stage(src,step,canvas.pixels,count,CANVAS)){s=FILM_IO;goto done;}
     step="RGB24";

@@ -121,10 +121,10 @@ int main(int argc,char **argv)
     f=fopen(path,"wx");if(!f){s=FILM_IO;goto done;}
     bool traced=fputs("{\"source\":\"film-raw-darkroom-export/v1\",\"local_trace\":{\"source\":\"film-raw-darkroom-export/v1\",\"entry\":\"explicit_host_CLI\"}}\n",f)>=0;
     if(fclose(f))traced=false;f=NULL;if(!traced){s=FILM_IO;goto done;}
-    s=film_raw10_unpack("film-raw10-unpack/v1",wire,2*n,c.w,c.h,raw,n);if(s!=FILM_OK)goto done;
+    s=film_raw10_unpack(wire,2*n,c.w,c.h,raw,n);if(s!=FILM_OK)goto done;
     FilmRaw10View view={c.w,c.h,raw};
-    s=film_raw_isp_prepare("film-raw-isp/v1",&view,&c.isp,&prepared);if(s!=FILM_OK)goto done;
-    s=film_darkroom_denoise("film-darkroom-denoise/v1",prepared.pixels,c.w,c.h,c.denoise);if(s!=FILM_OK)goto done;
+    s=film_raw_isp_prepare(&view,&c.isp,&prepared);if(s!=FILM_OK)goto done;
+    s=film_darkroom_denoise(prepared.pixels,c.w,c.h,c.denoise);if(s!=FILM_OK)goto done;
     /* Local host float cache: extended sRGB transfer, native float32 RGB.
      * Retains the pre-quantization values for offline calibration analysis. */
     if(snprintf(path,sizeof path,"%s/prepared.rgbf32",argv[3])>=(int)sizeof path){s=FILM_INVALID;goto done;}
@@ -134,7 +134,7 @@ int main(int argc,char **argv)
     for(unsigned variant=0;variant<(has_lut?2u:1u);++variant) {
         FilmRecipe recipe=c.recipe;FilmDevelopCanvas canvas={0};FilmImage image={0};
         if(!variant){recipe.profile.strength=0;recipe.lut_id[0]=0;}
-        s=film_raw_grade_canvas("film-raw-grade/v1",&prepared,&recipe,variant?&lut:NULL,&canvas);
+        s=film_raw_grade_canvas(&prepared,&recipe,variant?&lut:NULL,&canvas);
         if(s==FILM_OK)s=film_develop_canvas_render(&canvas,&recipe,NULL,true,&image);
         film_develop_canvas_free(&canvas);
         if(s==FILM_OK)s=save(argv[3],variant?"look":"plain",&image,recipe.jpeg_quality);

@@ -1,12 +1,10 @@
 #include "raw_darkroom.h"
-#include "film_runtime_contract.h"
 #include <math.h>
 #include <string.h>
 /* Calibration is explicit and separate from portable recipes. Fixed ordered
  * keys, no optional hidden fields, no fallback on malformed calibration. */
-FilmStatus film_raw_profile_load(const char *source,FILE *file,FilmRawIsp *out)
+FilmStatus film_raw_profile_load(FILE *file,FilmRawIsp *out)
 {
-    if(!film_runtime_source_is(source, "film-raw-profile-load/v1"))return FILM_STATE;
     if(!file||!out)return FILM_INVALID;
     long start=ftell(file);if(start<0||fseek(file,0,SEEK_END))return FILM_CORRUPT;
     long end=ftell(file);if(end<start||end-start>4096||fseek(file,start,SEEK_SET))return FILM_CORRUPT;

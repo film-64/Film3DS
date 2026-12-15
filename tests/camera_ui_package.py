@@ -62,7 +62,7 @@ class UiPackageTests(unittest.TestCase):
         main = (ROOT/"source/platform/main_3ds.c").read_text()
         self.assertIn("app.decoded.calibration != film_darkroom_scene_key(&app.settings)",main)
         darkroom=(ROOT/"source/ui/darkroom.c").read_text()
-        self.assertIn('film_raw_ccm_trial("film-raw-ccm-trial/v1", &raw_isp)',darkroom)
+        self.assertIn('film_raw_ccm_trial(&raw_isp)',darkroom)
         self.assertNotIn("isp_key == 1",darkroom)
         self.assertIn('?"CCM trial"',main)
 

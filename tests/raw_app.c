@@ -110,9 +110,8 @@ static FilmStatus fail_mix(unsigned w,unsigned h,const float *p,float *n){(void)
 static void denoise(void)
 {
     FilmRgb rgb[25],before[25];for(unsigned i=0;i<25;++i)rgb[i]=(FilmRgb){.4f,.4f,.4f};rgb[12]=(FilmRgb){.8f,.25f,.7f};memcpy(before,rgb,sizeof rgb);
-    assert(film_darkroom_denoise("film-darkroom-denoise/v1",rgb,5,5,0)==FILM_OK&&!memcmp(before,rgb,sizeof rgb));
-    assert(film_darkroom_denoise("unknown",rgb,5,5,1)==FILM_STATE);
-    assert(film_darkroom_denoise("film-darkroom-denoise/v1",rgb,5,5,1)==FILM_OK&&memcmp(before,rgb,sizeof rgb));
+    assert(film_darkroom_denoise(rgb,5,5,0)==FILM_OK&&!memcmp(before,rgb,sizeof rgb));
+    assert(film_darkroom_denoise(rgb,5,5,1)==FILM_OK&&memcmp(before,rgb,sizeof rgb));
     for(unsigned i=0;i<25;++i){float a=.2126f*before[i].r+.7152f*before[i].g+.0722f*before[i].b;
         float b=.2126f*rgb[i].r+.7152f*rgb[i].g+.0722f*rgb[i].b;assert(fabsf(a-b)<1e-6f);}
     FilmFrame f={.recipe=film_default_recipe()};assert(film_image_alloc(&f.source,16,12,FILM_RAW10_RGGB)==FILM_OK);

@@ -204,7 +204,7 @@ FilmStatus film_darkroom_scene_preview(FilmDarkroom *room,const FilmRawScene *sc
     /* Sensor calibration precedes the cached scene; never silently ignore it. */
     if(options&&(options->raw_isp||options->raw_denoise))return FILM_STATE;
     room->failure_phase="color";
-    FilmStatus s=film_raw_scene_grade("film-raw-scene-grade/v1",scene,recipe,lut,options,&room->canvas);
+    FilmStatus s=film_raw_scene_grade(scene,recipe,lut,options,&room->canvas);
     return render_preview(room,recipe,options,s);
 }
 
@@ -218,7 +218,7 @@ FilmStatus film_darkroom_render_output(const char *source, FilmDarkroom *room, c
     if (scene && options && (options->raw_isp||options->raw_denoise)) return FILM_STATE;
     FilmDevelopCanvas canvas = {0};
     room->failure_phase = "color";
-    FilmStatus status = scene ? film_raw_scene_grade("film-raw-scene-grade/v1",scene,&frame->recipe,lut,options,&canvas) :
+    FilmStatus status = scene ? film_raw_scene_grade(scene,&frame->recipe,lut,options,&canvas) :
                                 film_develop_canvas(frame,lut,options,&canvas);
     if (status == FILM_OK) {
         room->failure_phase = "render";
@@ -294,7 +294,7 @@ static FilmStatus rebuild_raw_scene(const char *originals, const char *previews,
     FilmRawIsp raw_isp;
     FilmDevelopOptions input = {.raw_denoise = denoise};
     if (calibration == FILM_CCM_TRIAL) {
-        status = film_raw_ccm_trial("film-raw-ccm-trial/v1", &raw_isp);
+        status = film_raw_ccm_trial(&raw_isp);
         input.raw_isp = &raw_isp;
     } else if (calibration == FILM_REGISTER_WB) {
         status = film_shot_isp(&frame,&raw_isp);

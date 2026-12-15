@@ -154,7 +154,7 @@ FilmStatus film_render_lab(const char *source,FilmRenderLab *lab,const FilmFrame
             r.profile.strength=src?1:0;
             FilmDevelopCanvas canvas={0};
             start=lab->now_us();
-            if(s==FILM_OK)s=film_raw_scene_grade("film-raw-scene-grade/v1",&small,&r,src?&view:NULL,&o,&canvas);
+            if(s==FILM_OK)s=film_raw_scene_grade(&small,&r,src?&view:NULL,&o,&canvas);
             uint64_t grade_us=lab->now_us()-start;
             if(s==FILM_OK)s=sample(lab->dir,profiles[p],names[c],&canvas);
             if(fprintf(f,"%s,%s,%s,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%u,%u,%08" PRIx32 ",%08" PRIx32 ",%s,%s\n",

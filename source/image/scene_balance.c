@@ -58,7 +58,7 @@ FilmStatus film_scene_auto_balance(FilmRawScene *s)
 {
     if(!valid(s))return FILM_INVALID;
     FilmRawIsp isp;
-    FilmStatus status=film_raw_ccm_trial("film-raw-ccm-trial/v1",&isp);
+    FilmStatus status=film_raw_ccm_trial(&isp);
     if(status!=FILM_OK)return status;
     float r[256],b[256];
     unsigned n=0;

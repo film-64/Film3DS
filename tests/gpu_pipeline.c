@@ -17,17 +17,16 @@ static void bad_pixels(void)
     for(unsigned y=0;y<12;++y)for(unsigned x=0;x<12;++x)raw[y*12+x]=100+100*((y&1)*2+(x&1));
     raw[4*12+4]=1023;raw[7*12+7]=0;raw[0]=1023;
     memcpy(before,raw,sizeof raw);
-    assert(film_raw_bad_pixel_clean("scheduler_decision:admitted",raw,12,12)==FILM_STATE&&!memcmp(raw,before,sizeof raw));
-    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    assert(film_raw_bad_pixel_clean(raw,12,12)==FILM_OK);
     assert(raw[4*12+4]==100&&raw[7*12+7]==400&&raw[0]==1023);
     for(unsigned y=0;y<12;++y)for(unsigned x=0;x<12;++x)raw[y*12+x]=x<6?100:800;
-    memcpy(before,raw,sizeof raw);assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    memcpy(before,raw,sizeof raw);assert(film_raw_bad_pixel_clean(raw,12,12)==FILM_OK);
     assert(!memcmp(before,raw,sizeof raw)); /* Coherent edge is not a defect. */
     for (unsigned i = 0; i < 144; ++i) before[i] = 96;
     memcpy(raw, before, sizeof raw);
     raw[3*12+3] = raw[3*12+5] = raw[5*12+3] = 900; /* Three nearby B sites. */
     raw[8*12+9] = 0; /* A weak green dropout that used to render magenta. */
-    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    assert(film_raw_bad_pixel_clean(raw,12,12)==FILM_OK);
     assert(!memcmp(before,raw,sizeof raw));
 
     for (unsigned y = 0; y < 12; ++y) for (unsigned x = 0; x < 12; ++x)
@@ -35,20 +34,20 @@ static void bad_pixels(void)
     memcpy(raw, before, sizeof raw);
     raw[0*12+3] = raw[2*12+5] = raw[4*12+5] = 0; /* Same-phase chain reaching the border. */
     raw[6*12+10] = raw[8*12+10] = 0;
-    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    assert(film_raw_bad_pixel_clean(raw,12,12)==FILM_OK);
     assert(!memcmp(before,raw,sizeof raw));
 
     for (unsigned y = 0; y < 12; ++y) for (unsigned x = 0; x < 12; ++x)
         raw[y*12+x] = x < 6 ? 0 : 96; /* Genuine black region and its edge. */
     memcpy(before, raw, sizeof raw);
-    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    assert(film_raw_bad_pixel_clean(raw,12,12)==FILM_OK);
     assert(!memcmp(before,raw,sizeof raw));
 
     for (unsigned i = 0; i < 144; ++i) raw[i] = 96;
     for (unsigned x = 0; x < 12; ++x) raw[4*12+x] = 900; /* Thin scene detail. */
     raw[8*12+8] = raw[8*12+9] = raw[9*12+8] = raw[9*12+9] = 800; /* Detail in all phases. */
     memcpy(before, raw, sizeof raw);
-    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK&&!memcmp(before,raw,sizeof raw));
+    assert(film_raw_bad_pixel_clean(raw,12,12)==FILM_OK&&!memcmp(before,raw,sizeof raw));
 
     /* ROLL0138: both green sites alongside a small highlight must survive cleanup. */
     static const uint16_t highlight[7][7] = {
@@ -63,12 +62,12 @@ static void bad_pixels(void)
     for (unsigned i = 0; i < 144; ++i) raw[i] = 90;
     for (unsigned y = 0; y < 7; ++y) memcpy(raw + (y+2)*12+2, highlight[y], sizeof highlight[y]);
     memcpy(before, raw, sizeof raw);
-    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK);
+    assert(film_raw_bad_pixel_clean(raw,12,12)==FILM_OK);
     assert(!memcmp(before,raw,sizeof raw));
     FilmRaw10View view = {12,12,raw};
     FilmRawIsp isp = film_raw_isp_default();
     FilmRawScene scene = {0};
-    assert(film_raw_scene_prepare("film-raw-scene/v1",&view,&isp,&scene)==FILM_OK);
+    assert(film_raw_scene_prepare(&view,&isp,&scene)==FILM_OK);
     FilmRgb center = scene.pixels[5*12+5];
     assert(fabsf(center.b-357.f/1023.f)<1e-6f);
     assert(center.g >= 138.f/1023.f && center.g <= 197.f/1023.f);
@@ -78,9 +77,9 @@ static void bad_pixels(void)
     raw[4*12+4] = raw[4*12+6] = raw[6*12+4] = raw[6*12+6] = 1023; /* Ambiguous larger cluster. */
     raw[8*12+9] = 224; /* Regular threshold still applies outside dark flat areas. */
     memcpy(before, raw, sizeof raw);
-    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_OK&&!memcmp(before,raw,sizeof raw));
+    assert(film_raw_bad_pixel_clean(raw,12,12)==FILM_OK&&!memcmp(before,raw,sizeof raw));
     raw[3]=1024;memcpy(before,raw,sizeof raw);
-    assert(film_raw_bad_pixel_clean("film-raw-bad-pixel/v1",raw,12,12)==FILM_CORRUPT&&!memcmp(before,raw,sizeof raw));
+    assert(film_raw_bad_pixel_clean(raw,12,12)==FILM_CORRUPT&&!memcmp(before,raw,sizeof raw));
     puts("PASS hot/dead, exact-zero dropouts and small same-CFA cluster correction; black and detail preserved");
 }
 static void layout(void)

@@ -40,30 +40,30 @@ FilmRawIsp film_raw_isp_default(void);
 FilmStatus film_shot_isp(const FilmFrame *,FilmRawIsp *);
 FilmStatus film_scene_auto_balance(FilmRawScene *);
 FilmStatus film_scene_meter(const FilmRawScene *,float *);
-FilmStatus film_raw_ccm_trial(const char *,FilmRawIsp *);
-FilmStatus film_raw_profile_load(const char *,FILE *,FilmRawIsp *);
-FilmStatus film_raw_scene_prepare(const char *,const FilmRaw10View *,const FilmRawIsp *,FilmRawScene *);
+FilmStatus film_raw_ccm_trial(FilmRawIsp *);
+FilmStatus film_raw_profile_load(FILE *,FilmRawIsp *);
+FilmStatus film_raw_scene_prepare(const FilmRaw10View *,const FilmRawIsp *,FilmRawScene *);
 void film_raw_scene_free(FilmRawScene *);
 /* Reversible half-resolution linear RGB view for interactive darkroom only.
  * Never modifies the cached source scene or replaces final export pixels. */
 FilmStatus film_raw_scene_preview_half(const FilmRawScene *,FilmRawScene *);
 bool film_raw_noise_supported(unsigned gr,unsigned gb);
 FilmStatus film_raw_frame_scene(const FilmFrame *,const FilmDevelopOptions *,FilmRawScene *);
-FilmStatus film_raw_scene_grade(const char *,const FilmRawScene *,const FilmRecipe *,const FilmLut *,const FilmDevelopOptions *,FilmDevelopCanvas *);
-FilmStatus film_raw_scene_probe(const char *,const char *,const char *,const char *,const FilmRecipe *,const FilmDevelopOptions *);
-FilmStatus film_raw10_unpack(const char *source,const uint8_t *wire,size_t bytes,
+FilmStatus film_raw_scene_grade(const FilmRawScene *,const FilmRecipe *,const FilmLut *,const FilmDevelopOptions *,FilmDevelopCanvas *);
+FilmStatus film_raw_scene_probe(const char *,const char *,const char *,const FilmRecipe *,const FilmDevelopOptions *);
+FilmStatus film_raw10_unpack(const uint8_t *wire,size_t bytes,
     unsigned width,unsigned height,uint16_t *samples,size_t capacity);
-FilmStatus film_raw_bad_pixel_clean(const char *,uint16_t *,unsigned,unsigned);
+FilmStatus film_raw_bad_pixel_clean(uint16_t *,unsigned,unsigned);
 /* Output structs must be zero-initialized and own no live allocation. Inputs
  * remain caller-owned and immutable; release successful outputs with the
  * matching free function before reusing them. Outputs must not alias inputs. */
-FilmStatus film_raw_isp_prepare(const char *source,const FilmRaw10View *raw,
+FilmStatus film_raw_isp_prepare(const FilmRaw10View *raw,
     const FilmRawIsp *params,FilmRawPrepared *out);
 void film_raw_prepared_free(FilmRawPrepared *prepared);
 FilmStatus film_raw_import(const char *input,const char *output);
 FilmStatus film_raw_frame_prepare(const FilmFrame *,const FilmDevelopOptions *,FilmRawPrepared *);
 FilmStatus film_raw_prepared_halation(FilmRawPrepared *);
 FilmStatus film_raw_export_pair(const FilmFrame *,const FilmLut *,const FilmDevelopOptions *,const char *,const char *);
-FilmStatus film_raw_grade_canvas(const char *source,const FilmRawPrepared *prepared,
+FilmStatus film_raw_grade_canvas(const FilmRawPrepared *prepared,
     const FilmRecipe *recipe,const FilmLut *lut,FilmDevelopCanvas *out);
 #endif

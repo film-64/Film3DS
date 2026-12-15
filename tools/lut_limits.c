@@ -44,7 +44,7 @@ static int measure(FilmRawScene scene,FilmLut *lut,int index)
             FilmDevelopOptions o={.raw_midtones=cases[c][0]};
             FilmDevelopCanvas out={0};
             memset(&counts,0,sizeof counts);
-            if(film_raw_scene_grade("film-raw-scene-grade/v1",&input,&r,lut,&o,&out)!=FILM_OK)return 1;
+            if(film_raw_scene_grade(&input,&r,lut,&o,&out)!=FILM_OK)return 1;
             if(counts.n!=N){film_develop_canvas_free(&out);return 1;}
             for(unsigned j=0;j<N;j++){
                 uint16_t *p=out.pixels+j*3;

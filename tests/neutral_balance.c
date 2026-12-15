@@ -22,7 +22,7 @@ static void verify(FilmRgb color)
     FilmRecipe recipe=film_default_recipe();recipe.white_balance=result.balance;recipe.grain_amount=0;
     recipe.input_tone.value[FILM_TONE_EV]=0;recipe.base_saturation=0;recipe.profile.strength=0;
     FilmDevelopCanvas canvas={0};
-    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&recipe,NULL,NULL,&canvas)==FILM_OK);
+    assert(film_raw_scene_grade(&scene,&recipe,NULL,NULL,&canvas)==FILM_OK);
     assert(canvas.pixels);
     for(unsigned i=0;i<64;++i){
         assert(abs((int)canvas.pixels[i*3]-(int)canvas.pixels[i*3+1])<2000);

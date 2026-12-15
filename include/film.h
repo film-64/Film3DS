@@ -128,7 +128,7 @@ typedef struct FilmDevelopOptions {
     float raw_shadows,raw_midtones,raw_highlights; /* scene EV offsets, -2.5..2.5 */
     float raw_shoulder,raw_local,raw_local_limit; /* late knee (0=off), strength, EV bound */
 } FilmDevelopOptions;
-FilmStatus film_darkroom_denoise(const char *,FilmRgb *,unsigned,unsigned,float);
+FilmStatus film_darkroom_denoise(FilmRgb *,unsigned,unsigned,float);
 
 typedef struct FilmRecipe {
     FilmAspect aspect;

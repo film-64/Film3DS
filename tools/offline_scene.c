@@ -37,7 +37,7 @@ static int sweep(const FilmRawScene *scene, const FilmLut *lut)
         recipe.input_tone.value[FILM_TONE_EV]=cases[i][0];
         recipe.output_tone.value[FILM_TONE_MID]=cases[i][2];
         recipe.tone.value[FILM_TONE_SATURATION]=cases[i][3];
-        if (film_raw_scene_grade("film-raw-scene-grade/v1",scene,&recipe,lut,&options,&canvas)!=FILM_OK)
+        if (film_raw_scene_grade(scene,&recipe,lut,&options,&canvas)!=FILM_OK)
             return 1;
         size_t n=3*scene->width*scene->height;
         int failed=fwrite(canvas.pixels,sizeof(uint16_t),n,stdout)!=n;
@@ -67,7 +67,7 @@ static int compare_looks(int argc, char **argv)
     FilmRawIsp isp=film_raw_isp_default();
     FilmDevelopOptions options={0};
     if (status==FILM_OK && (grid ? params[7]!=0 : !strcmp(argv[3],"looks-ccm"))) {
-        status=film_raw_ccm_trial("film-raw-ccm-trial/v1",&isp);
+        status=film_raw_ccm_trial(&isp);
         options.raw_isp=&isp;
     }
     if (grid && status==FILM_OK) {
@@ -114,7 +114,7 @@ static int compare_looks(int argc, char **argv)
             }
             recipe.input_tone.value[FILM_TONE_EV]=legal;
             size_t n=3*scene.width*scene.height;
-            failed=film_raw_scene_grade("film-raw-scene-grade/v1",&input,&recipe,i==3?NULL:&lut,NULL,&canvas)!=FILM_OK ||
+            failed=film_raw_scene_grade(&input,&recipe,i==3?NULL:&lut,NULL,&canvas)!=FILM_OK ||
                    fwrite(canvas.pixels,sizeof(uint16_t),n,stdout)!=n;
             film_develop_canvas_free(&canvas);
         }
@@ -156,7 +156,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[4],"sweep")) failed=sweep(&scene,&lut);
     else {
         size_t n=scene.width*scene.height;
-        if (film_raw_scene_grade("film-raw-scene-grade/v1",&scene,&recipe,&lut,NULL,&canvas)!=FILM_OK) goto done;
+        if (film_raw_scene_grade(&scene,&recipe,&lut,NULL,&canvas)!=FILM_OK) goto done;
         failed=fwrite(scene.pixels,sizeof(FilmRgb),n,stdout)!=n ||
                fwrite(canvas.pixels,sizeof(uint16_t),3*n,stdout)!=3*n;
     }

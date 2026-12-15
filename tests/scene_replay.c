@@ -40,7 +40,7 @@ int main(int argc,char **argv)
             if(j==0)opts.meter_ev=0;
             if(j==2)opts.curve_cache=NULL;
             FilmDevelopCanvas a={0};
-            assert(film_raw_scene_grade("film-raw-scene-grade/v1",&grid,&f.recipe,&lut,&opts,&a)==FILM_OK);
+            assert(film_raw_scene_grade(&grid,&f.recipe,&lut,&opts,&a)==FILM_OK);
             if(j<2)for(unsigned i=0;i<3600;i++)mean[j]+=a.pixels[i]/(3600.*65535.);
             if(j==1){base=a;continue;}
             if(j==2)for(unsigned i=0;i<3600;i++){
