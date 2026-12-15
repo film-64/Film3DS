@@ -49,7 +49,6 @@ typedef struct {
     FilmCamera *camera;
     FILE *log;
     FilmFrame frame;
-    const char *capture_mode;
     unsigned id;
     uint64_t shutter_tick;
     unsigned timed_exposure_mode, timed_zoom;
@@ -985,7 +984,6 @@ static int64_t shutter_elapsed_us(uint64_t start, uint64_t end)
 static void save_capture(void *argument)
 {
     CaptureSave *save = argument;
-    atomic_store(&save->camera->capture_phase,FILM_CAPTURE_VERIFY);
     if(save->log&&atomic_load(&save->camera->debug_mode)){fprintf(save->log,"RAW acquisition begin mode=%u expected_step=%d\n",save->camera->exposure_mode,save->expected_step);fflush(save->log);}
     if (save->camera->exposure_mode == FILM_EXPOSURE_MANUAL && save->camera->exposure.step != save->expected_step)
         save->acquisition.capture_status = FILM_STATE;
@@ -1050,9 +1048,11 @@ static bool finish_capture(bool wait)
     const char *camera = raw->camera_outcome == FILM_RAW_CAMERA_LOST ? "CAM unavailable; L reopens" :
         raw->camera_outcome == FILM_RAW_CAMERA_RESTORED ? "CAM restored" : "CAM unchanged";
     snprintf(app.status, sizeof app.status, "%s | %s", photo, camera);
+    const char *mode = save->shutter_intent == FILM_SHUTTER_GRAY_PAIR ? "DNG + F3Y" :
+        save->shutter_intent == FILM_SHUTTER_DNG ? "DNG" : "DNG + F3E";
     if (app.log) fprintf(app.log, "%s #%04u raw_valid=%u capture=%s camera=%u restore=%s "
         "written=%u write=%s verify=%s\n",
-        save->capture_mode, save->id, raw->raw_valid, film_status_name(raw->capture_status),
+        mode, save->id, raw->raw_valid, film_status_name(raw->capture_status),
         raw->camera_outcome, film_status_name(raw->restore_status),
         saved, raw->raw_valid ? film_status_name(save->result.write_status) : "not_attempted",
         saved ? film_status_name(save->result.verification_status) : "not_attempted");
@@ -1119,17 +1119,14 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
     }
     film_roll_scene_discard(&app.decoded);
     app.darkroom_id = 0;
-    save->acquisition.capture_status = FILM_STATE;
     save->shutter_tick = shutter_tick;
     save->timed_exposure_mode = app.camera.exposure_mode;
     save->timed_zoom = app.camera.zoom;
     save->expected_step = app.camera_values[FILM_CAM_EXPOSURE];
     save->id = app.next_number;
     save->shutter_intent = intent;
-    save->capture_mode = "DNG";
     save->frame.recipe = film_ui_capture_recipe(&app.ui);
     if (intent == FILM_SHUTTER_SHOT_REFERENCE||intent==FILM_SHUTTER_DR) {
-        save->capture_mode = "DNG + F3E";
         save->matrix = film_exposure_matrix_default();
         save->matrix.exposure_mode = FILM_EXPOSURE_NATIVE_AE;
         save->matrix.native_level = app.camera.native_ae_level;
@@ -1155,7 +1152,6 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
         uint8_t *pixels=malloc(640u*480u*2u);
         if(!pixels){update_status("Gray pair: memory",FILM_NOMEM,0);*save=(CaptureSave){0};return false;}
         memcpy(pixels,app.camera.preview_dma[app.camera.preview_pending^1],640u*480u*2u);
-        save->capture_mode = "DNG + F3Y";
         save->gray_pair=(FilmGrayPair){
             .preview={640,480,FILM_YUYV,pixels},.yuv=app.camera_yuv,
             .meter_region=app.camera.ae_window,
