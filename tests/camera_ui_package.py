@@ -206,7 +206,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("open_selected_original",save)
         self.assertNotIn("film_raw_export_pair",save)
         self.assertIn("if (!app.room.preview.pixels)",save)
-        self.assertIn("bool use_half = raw && !output_only && bench_timing && !interactive;",text)
+        self.assertIn("bool use_half = raw && !output_only && bench_timing && !reference;",text)
         self.assertNotIn("darkroom_preview_fast",text)
         self.assertIn("preview_darkroom(true)",save)
         dispatch = text.split("/* DARKROOM_PREVIEW_INPUT_BEGIN */", 1)[1].split("/* DARKROOM_PREVIEW_INPUT_END */", 1)[0]
@@ -455,7 +455,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual(room.count("film_develop_canvas_render_pair("),1)
         self.assertNotIn("film_develop_canvas_render(",room)
         main=(ROOT/"source/platform/main_3ds.c").read_text()
-        self.assertIn("if (settings.grain_gpu) {\n        options.output_renderer = film_3ds_canvas_output;",main)
+        self.assertIn("if (settings->grain_gpu) {\n        options.output_renderer = film_3ds_canvas_output;",main)
         cleanup=main.rsplit("\ncleanup:",1)[1]
         self.assertLess(cleanup.index("film_3ds_develop_release()"),cleanup.index("C3D_Fini()"))
         for name in ("film-grain-gpu-compose/v1","film-darkroom-gpu-output/v1","film-darkroom-render-pair/v1","film-raw-bad-pixel/v1"):

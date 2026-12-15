@@ -748,6 +748,7 @@ static void decode_roll_step(void)
     if (decoded && batch_develop) {
         unsigned calibration = 0;
         status = develop_roll_preset(id, scene, selected ? &app.decoded.calibration : &calibration);
+        if (selected && app.decoded.id && !scene->pixels) film_roll_scene_discard(&app.decoded);
     }
     film_raw_scene_free(&temporary);
     film_roll_decode_advance(batch,status==FILM_OK);
@@ -1235,9 +1236,9 @@ static FilmStatus resolve_grain(FilmDevelopOptions *options)
 
 static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelFormat format,
                                   FilmRawScene *scene, unsigned *calibration,
-                                  FilmDarkroomPreset settings, bool output_only, FilmGpuOutputTiming *bench_timing)
+                                  const FilmDarkroomPreset *settings, FilmExposureMatrix *reference,
+                                  const FilmSceneCurve *curve_cache, bool output_only, FilmGpuOutputTiming *bench_timing)
 {
-    bool interactive = room == &app.room;
     bool timed = !bench_timing && app.debug.debug_mode && app.log;
     uint64_t started = timed ? shutter_ticks() : 0;
     FilmGpuOutputTiming gpu = {0};
@@ -1247,27 +1248,25 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
     FilmCameraColor camera_color;
     FilmDevelopOptions options = {0};
     bool raw = format == FILM_RAW10_RGGB;
-    bool use_half = raw && !output_only && bench_timing && !interactive;
-    bool resident = interactive && raw && scene && scene->pixels;
+    bool use_half = raw && !output_only && bench_timing && !reference;
     FilmStatus status = film_darkroom_prepare_original(ROLLS, PREVIEWS, room, id, format, scene,
-        calibration, &settings, interactive ? &app.shot_matrix : NULL, &frame, &options);
-    if (resident && !scene->pixels) { app.decoded.id = 0; app.darkroom_ready = false; }
+        calibration, settings, reference, &frame, &options);
     if (status == FILM_OK) status = film_lut_catalog_resolve(&app.look_catalog, &app.preview_lut, app.preview_lut_key,
                                                   &frame.recipe, &lut, app.log);
     if (status == FILM_OK && !raw)
         status = load_camera_color(frame.camera, &camera_color, &options.camera_color);
     if (status == FILM_OK) status = resolve_grain(&options);
 
-    options.curve_cache = &app.curves[interactive ? app.darkroom_preset : app.roll_preset];
-    options.grain_renderer = settings.grain_gpu ? film_3ds_grain_layered : film_grain_layered_texture;
-    if (settings.grain == FILM_GRAIN_MEDIUM && app.grain_texture.pixels) options.grain_texture = &app.grain_texture;
-    if (settings.grain_gpu) {
+    options.curve_cache = curve_cache;
+    options.grain_renderer = settings->grain_gpu ? film_3ds_grain_layered : film_grain_layered_texture;
+    if (settings->grain == FILM_GRAIN_MEDIUM && app.grain_texture.pixels) options.grain_texture = &app.grain_texture;
+    if (settings->grain_gpu) {
         options.output_renderer = film_3ds_canvas_output;
         if (timed) options.output_timing = &gpu;
     }
     if (bench_timing) {
         options.output_timing=bench_timing;
-        if (!settings.grain_gpu) options.output_renderer=cost_cpu_output;
+        if (!settings->grain_gpu) options.output_renderer=cost_cpu_output;
 #ifdef FILM_AE_PROBE
         else if(bench_timing->lab_method) options.output_renderer=film_3ds_lab_output;
 #endif
@@ -1292,7 +1291,7 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
             " output_us=%" PRId64 " cpu_prepare_us=%" PRId64 " upload_flush_us=%" PRId64
             " submit_us=%" PRId64 " sync_transfer_us=%" PRId64 " queue_wait_cache_us=%" PRId64
             " readback_layout_us=%" PRId64 " tiles=%u partitioned=%u\n",
-            id, settings.grain_gpu ? "GPU" : "CPU", use_half, film_status_name(status),
+            id, settings->grain_gpu ? "GPU" : "CPU", use_half, film_status_name(status),
             shutter_elapsed_us(started, shutter_ticks()), shutter_elapsed_us(0, gpu.output_ticks),
             shutter_elapsed_us(0, gpu.cpu_prepare_ticks), shutter_elapsed_us(0, gpu.upload_ticks),
             shutter_elapsed_us(0, gpu.submit_ticks), shutter_elapsed_us(0, gpu.transfer_ticks),
@@ -1313,8 +1312,14 @@ static void preview_darkroom(bool output_only)
 {
     if (!app.darkroom_ready) { update_status("Develop recipe", FILM_STATE, 0); return; }
     FilmRawScene *scene = app.decoded.id == app.darkroom_id ? &app.decoded.scene : NULL;
+    bool resident = scene && scene->pixels;
     FilmStatus status = render_darkroom(&app.room, app.darkroom_id, app.darkroom_format, scene,
-                                       &app.decoded.calibration, app.settings, output_only,NULL);
+        &app.decoded.calibration, &app.settings, &app.shot_matrix,
+        &app.curves[app.darkroom_preset], output_only, NULL);
+    if (resident && !scene->pixels) {
+        film_roll_scene_discard(&app.decoded);
+        app.darkroom_ready = false;
+    }
     if (status != FILM_OK) {
         snprintf(app.status,sizeof app.status,"Preview %s %s (%s)",app.room.failure_phase?app.room.failure_phase:"load",
                  film_status_name(status),app.settings.grain_gpu?"GPU":"CPU");
@@ -1382,7 +1387,8 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
 {
     FilmDarkroom output = {0};
     FilmPixelFormat format = scene->pixels ? FILM_RAW10_RGGB : FILM_YUYV;
-    FilmStatus status = render_darkroom(&output, id, format, scene, calibration, app.presets[app.roll_preset], true,NULL);
+    FilmStatus status = render_darkroom(&output, id, format, scene, calibration,
+        &app.presets[app.roll_preset], NULL, &app.curves[app.roll_preset], true, NULL);
     if (status == FILM_OK) status = save_versioned_jpeg(&output, id, false);
     film_darkroom_discard(&output);
     if (app.log) fprintf(app.log, "source=film-roll-preset-develop/v1 id=%04u preset=%u status=%s\n",
