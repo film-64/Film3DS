@@ -70,11 +70,11 @@ typedef struct {
 
 typedef struct {
     FilmUi ui;
-    FilmDarkroomPreset settings, presets[PRESET_COUNT], batch_preset;
+    FilmDarkroomPreset settings, presets[PRESET_COUNT];
     FilmSceneCurve curves[PRESET_COUNT];
     FilmStatus preset_status[PRESET_COUNT];
     unsigned darkroom_preset, roll_preset;
-    bool preset_confirm, batch_develop;
+    bool preset_confirm;
     bool roll_jpg;
     char roll_file_name[20];
     char pending_export_name[JPEG_NAME_BYTES];
@@ -689,7 +689,6 @@ static void roll_delete_input(u32 keys)
 static void load_roll(void)
 {
     app.ui = film_ui_new(film_roll_scan_originals(ROLLS, app.photos, &app.next_number));
-    app.ui.looks = app.look_catalog.count + 1;
 }
 
 static void import_raw_on_device(void)
@@ -731,24 +730,24 @@ static void prepare_selected_preview(void)
         film_darkroom_discard(&app.room);
         app.darkroom_id=0;
         app.darkroom_ready=false;
-        app.batch_preset = app.presets[app.roll_preset];
-        app.batch_develop = app.roll_preset && !film_darkroom_preset_is_default(&app.batch_preset);
     }
 }
 
 static void decode_roll_step(void)
 {
     FilmRollDecode *batch=&app.roll_decode;
+    /* While decode_active, the input loop cannot change the Roll preset or its saved values. */
+    bool batch_develop = app.roll_preset && !film_darkroom_preset_is_default(&app.presets[app.roll_preset]);
     unsigned id=batch->decode_ids[batch->decode_position];
     film_roll_scene_discard(&app.decoded);
     bool selected=id==app.photos[app.ui.selection];
     FilmRawScene temporary = {0};
     FilmRawScene *scene = selected ? &app.decoded.scene : &temporary;
     FilmStatus status=film_roll_decode("film-roll-decode/v1",ROLLS,PREVIEWS,id,
-        selected || app.batch_develop ? scene : NULL,selected?&app.decoded.recipe:NULL);
+        selected || batch_develop ? scene : NULL,selected?&app.decoded.recipe:NULL);
     bool decoded = status == FILM_OK;
     if(decoded&&app.decoded.scene.pixels){app.decoded.id=id;}
-    if (decoded && app.batch_develop) {
+    if (decoded && batch_develop) {
         unsigned calibration = 0;
         status = develop_roll_preset(id, scene, selected ? &app.decoded.calibration : &calibration);
     }
@@ -770,7 +769,7 @@ static void decode_roll_step(void)
             stage,film_status_name(status),e);
     }
     else if (status != FILM_OK) update_status("Decoded; preset output failed",status,0);
-    else if (!batch->decode_active && !app.batch_develop) update_status("Decoded; A: darkroom",FILM_OK,0);
+    else if (!batch->decode_active && !batch_develop) update_status("Decoded; A: darkroom",FILM_OK,0);
 }
 
 static void sync_darkroom(void)
@@ -800,7 +799,6 @@ static void sync_darkroom(void)
     }
     app.presets[0] = app.settings;
     if (app.darkroom_preset) app.settings = app.presets[app.darkroom_preset];
-    app.ui.look = film_lut_catalog_find(&app.look_catalog, app.settings.recipe.lut_id);
     if (status != FILM_OK){
         film_roll_scene_discard(&app.decoded);
         update_status("Roll SELECT: decode first", status, 0);
@@ -810,14 +808,14 @@ static void sync_darkroom(void)
 
 static void change_darkroom_look(int direction)
 {
-    unsigned index = (app.ui.look + app.ui.looks + direction) % app.ui.looks;
+    unsigned count = app.look_catalog.count + 1;
+    unsigned current = film_lut_catalog_find(&app.look_catalog, app.settings.recipe.lut_id);
+    unsigned index = (current + count + direction) % count;
     const FilmLook *look = index ? &app.look_catalog.looks[index - 1] : NULL;
     const char *id = look ? look->key : "";
     if (!strcmp(id, app.settings.recipe.lut_id)) return;
     FilmProfile preset = film_default_recipe().profile;
     film_ui_select_look(&app.settings.recipe, NULL, id, &preset);
-    app.ui.look = index;
-
 }
 
 static void select_darkroom_preset(unsigned tab)
@@ -826,7 +824,6 @@ static void select_darkroom_preset(unsigned tab)
     if (!app.darkroom_preset) app.presets[0] = app.settings;
     app.darkroom_preset = tab;
     app.settings = app.presets[tab];
-    app.ui.look = film_lut_catalog_find(&app.look_catalog, app.settings.recipe.lut_id);
     film_darkroom_discard(&app.room);
     roll_show_selection();
     if (app.preset_status[tab] == FILM_OK)
@@ -1390,7 +1387,7 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
 {
     FilmDarkroom output = {0};
     FilmPixelFormat format = scene->pixels ? FILM_RAW10_RGGB : FILM_YUYV;
-    FilmStatus status = render_darkroom(&output, id, format, scene, calibration, app.batch_preset, true,NULL);
+    FilmStatus status = render_darkroom(&output, id, format, scene, calibration, app.presets[app.roll_preset], true,NULL);
     if (status == FILM_OK) status = save_versioned_jpeg(&output, id, false);
     film_darkroom_discard(&output);
     if (app.log) fprintf(app.log, "source=film-roll-preset-develop/v1 id=%04u preset=%u status=%s\n",
