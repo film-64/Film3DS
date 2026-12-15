@@ -141,7 +141,19 @@ static void preview(void)
     assert(format==FILM_RAW10_RGGB && resident_cache.id==1 && !source.source.pixels);
     assert(!memcmp(resident_cache.scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
     film_frame_free(&source);
-    film_roll_scene_discard(&resident_cache);
+    char legacy[512];
+    snprintf(legacy,sizeof legacy,"%s/ROLL0002.F3S",directory);
+    assert(film_frame_write(legacy,&native)==FILM_OK);
+    assert(film_roll_decode("film-roll-decode/v1",directory,directory,2,NULL,NULL)==FILM_OK);
+    source=(FilmFrame){.recipe=film_default_recipe()};
+    assert(film_roll_scene_load(directory,directory,2,&resident_cache,&format,&source)==FILM_OK);
+    assert(format==FILM_YUYV && !resident_cache.id && !resident_cache.scene.pixels);
+    assert(source.source.width==16 && source.source.height==12 &&
+           !memcmp(source.source.pixels,native.source.pixels,384));
+    film_frame_free(&source);
+    assert(unlink(legacy)==0);
+    snprintf(legacy,sizeof legacy,"%s/ROLL0002.JPG",directory);assert(unlink(legacy)==0);
+    snprintf(legacy,sizeof legacy,"%s/ROLL0002.F3I",directory);assert(unlink(legacy)==0);
     FilmDarkroomPreset preset=film_darkroom_preset_default();
     preset.recipe.grain_amount=0;
     preset.shot_curve_mode=0;
@@ -219,6 +231,10 @@ static void preview(void)
     assert(!memcmp(cached.preview.pixels,fresh.preview.pixels,film_image_bytes(fresh.preview.width,fresh.preview.height,FILM_RGB24)));
     FilmRawIsp calibration=film_raw_isp_default();options.raw_isp=&calibration;
     assert(film_darkroom_scene_preview(&cached,&scene,&raw.recipe,NULL,&options)==FILM_STATE);
+    assert(!cached.preview.pixels && !cached.composition_view.pixels && !cached.canvas.pixels);
+    assert(film_darkroom_render_output("film-darkroom-output-render/v1",&fresh,&raw,&scene,NULL,&options)==FILM_STATE);
+    assert(!fresh.preview.pixels && !fresh.composition_view.pixels && !fresh.canvas.pixels);
+    assert(film_darkroom_finish(&fresh,true,NULL)==FILM_STATE);
     film_darkroom_discard(&cached);film_darkroom_discard(&fresh);
     film_raw_scene_free(&scene);film_raw_scene_free(&direct);raw.recipe=film_default_recipe();
     FilmImage plain={0},edited={0};

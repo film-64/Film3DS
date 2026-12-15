@@ -1377,7 +1377,7 @@ static FilmStatus save_versioned_jpeg(FilmDarkroom *room, unsigned id, bool inte
         if (interactive) memcpy(app.pending_export_name, filename, sizeof filename);
         snprintf(app.status, sizeof app.status, "JPEG saved %s", filename);
         film_log(app.log, app.status, status, 0);
-    }
+    } else film_darkroom_discard(room);
     return status;
 }
 
@@ -1388,7 +1388,7 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
     FilmStatus status = render_darkroom(&output, id, format, scene, calibration,
         &app.presets[app.roll_preset], NULL, &app.curves[app.roll_preset], true, NULL);
     if (status == FILM_OK) status = save_versioned_jpeg(&output, id, false);
-    film_darkroom_discard(&output);
+    else film_darkroom_discard(&output);
     if (app.log) fprintf(app.log, "source=film-roll-preset-develop/v1 id=%04u preset=%u status=%s\n",
                         id, app.roll_preset + 1, film_status_name(status));
     return status;
@@ -1405,7 +1405,6 @@ static void save_darkroom_preview(void)
         if (!app.room.preview.pixels) return;
     }
     FilmStatus status = save_versioned_jpeg(&app.room, app.darkroom_id, true);
-    film_darkroom_discard(&app.room);
     if (status != FILM_OK) update_status("Save preview", status, 0);
 }
 
@@ -2201,7 +2200,8 @@ int main(int argc, char **argv)
         if (app.ui.page==FILM_DARKROOM && keys==KEY_SELECT && !app.probe_title) {
             save_darkroom_preview();draw(top,bottom);continue;
         }
-        if (app.room.preview.pixels && (keys&(KEY_X|KEY_L|KEY_R|KEY_START|KEY_ZL|KEY_ZR)))
+        if ((app.room.preview.pixels || app.room.composition_view.pixels) &&
+            (keys&(KEY_X|KEY_L|KEY_R|KEY_START|KEY_ZL|KEY_ZR)))
             film_darkroom_discard(&app.room);
         /* DARKROOM_PREVIEW_INPUT_END */
         if(keys==KEY_SELECT && app.ui.page==FILM_ROLL && !app.roll_jpg) {
