@@ -554,8 +554,8 @@ static void roll_show_selection(void)
     if (film_roll_original_path(original, sizeof original, ROLLS, id) != FILM_OK) original[0] = 0;
     const char *basename = strrchr(original, '/');
     snprintf(app.roll_file_name, sizeof app.roll_file_name, "%s", basename ? basename + 1 : original);
-    FilmImage image={0};FilmRollPair pair={0};
-    FilmStatus status=film_roll_jpeg_preview("film-roll-jpeg-preview/v1",PREVIEWS,id,&pair,&image);
+    FilmImage image={0};
+    FilmStatus status=film_roll_jpeg_preview("film-roll-jpeg-preview/v1",PREVIEWS,id,NULL,&image);
     if(status==FILM_OK){
         show_image(&image,FILM_601_FULL);
         roll_show_thumbnail(app.ui.selection, app.roll.first, id, &image);
@@ -797,10 +797,8 @@ static void sync_darkroom(void)
     if (status == FILM_OK && app.darkroom_format == FILM_RAW10_RGGB)
         film_darkroom_apply_raw_curve_preset(draft, &app.shot_matrix, 0);
     if (app.darkroom_preset) app.settings = app.presets[app.darkroom_preset];
-    if (status != FILM_OK){
-        film_roll_scene_discard(&app.decoded);
+    if (status != FILM_OK)
         update_status("Roll SELECT: decode first", status, 0);
-    }
     film_frame_free(&frame);
 }
 

@@ -131,8 +131,11 @@ static void preview(void)
     assert(source.recipe.input_tone.value[FILM_TONE_EV]==.5f);
     assert(!memcmp(resident_cache.scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
     film_frame_free(&source);
-    film_roll_scene_discard(&resident_cache);
+    source=(FilmFrame){.recipe=film_default_recipe()};
+    assert(film_roll_scene_load(directory,directory,2,&resident_cache,&format,&source)==FILM_IO);
     assert(!resident_cache.scene.pixels && !resident_cache.id && !resident_cache.calibration);
+    assert(!source.source.pixels && !source.source.width && !source.source.height);
+    film_frame_free(&source);
     source=(FilmFrame){.recipe=film_default_recipe()};
     assert(film_roll_scene_load(directory,directory,1,&resident_cache,&format,&source)==FILM_OK);
     assert(format==FILM_RAW10_RGGB && resident_cache.id==1 && !source.source.pixels);

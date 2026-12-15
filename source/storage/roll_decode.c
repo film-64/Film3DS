@@ -184,11 +184,12 @@ FilmStatus film_roll_scene_load(const char *originals, const char *previews, uns
 
     char path[512];
     status = film_roll_original_path(path, sizeof path, originals, id);
-    if (status != FILM_OK) return status;
     /* Standard DNG uses the default recipe. Legacy F3S embeds its own. */
-    if (!raw || !strcasecmp(path + strlen(path) - 4, ".F3S")) {
+    if (status == FILM_OK && (!raw || !strcasecmp(path + strlen(path) - 4, ".F3S")))
         status = film_roll_read_paired_frame(path, &pair, frame);
-        if (status != FILM_OK) return status;
+    if (status != FILM_OK) {
+        film_roll_scene_discard(cache);
+        return status;
     }
     if (raw) {
         cache->id = id;
