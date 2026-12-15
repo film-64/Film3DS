@@ -8,5 +8,5 @@ typedef struct {
     FilmStatus (*busy)(void *,bool *);
     void (*delay)(void *,unsigned);
 } FilmCameraStopIo;
-FilmStatus film_camera_stop_transaction(const char *,FilmCameraStopIo,bool *dma_safe);
+FilmStatus film_camera_stop_transaction(FilmCameraStopIo,bool *dma_safe);
 #endif

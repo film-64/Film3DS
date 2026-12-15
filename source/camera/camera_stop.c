@@ -1,9 +1,7 @@
 #include "camera_stop.h"
-#include "film_runtime_contract.h"
-FilmStatus film_camera_stop_transaction(const char *source,FilmCameraStopIo io,bool *dma_safe)
+FilmStatus film_camera_stop_transaction(FilmCameraStopIo io,bool *dma_safe)
 {
     if(!dma_safe)return FILM_INVALID;*dma_safe=false;
-    if(!film_runtime_source_is(source, "film-camera-stop/v1"))return FILM_STATE;
     if(!io.stop||!io.clear||!io.busy||!io.delay)return FILM_INVALID;
     FilmStatus stopped=io.stop(io.context),cleared=io.clear(io.context);
     for(unsigned i=0;i<20;++i){bool busy=true;FilmStatus s=io.busy(io.context,&busy);

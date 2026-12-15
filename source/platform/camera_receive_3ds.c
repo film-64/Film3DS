@@ -23,7 +23,7 @@ uint32_t film_camera_receive_wait(FilmCamera *camera,uint32_t event,FILE *trace,
     if(!received||!camera)return MAKERESULT(RL_PERMANENT,RS_INVALIDARG,RM_CAM,RD_INVALID_RESULT_VALUE);
     *received=false;
     ReceiveContext context={.camera=camera,.event=event,.log=trace};
-    FilmStatus completion=film_camera_receive_complete("film-camera-receive-complete/v1",
+    FilmStatus completion=film_camera_receive_complete(
         (FilmCameraReceiveIo){&context,receive_wait,receive_finished,receive_now,receive_delay});
     *received=completion==FILM_OK;
     Result rc=*received?0:R_FAILED(context.result)?context.result:MAKERESULT(RL_PERMANENT,RS_INVALIDSTATE,RM_CAM,RD_TIMEOUT);

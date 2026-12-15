@@ -142,12 +142,11 @@ static void delay_io(void *v,unsigned ms){assert(ms==10);++((Stop *)v)->delays;}
 static void safe_stop(void)
 {
     Stop s={0};bool safe=true;FilmCameraStopIo io={&s,stop_io,clear_io,busy_io,delay_io};
-    assert(film_camera_stop_transaction("scheduler_decision:admitted",io,&safe)==FILM_STATE&&!safe&&!s.stops);
-    assert(film_camera_stop_transaction("film-camera-stop/v1",io,&safe)==FILM_OK&&safe&&s.stops==1&&s.clears==1&&s.polls==3);
-    s=(Stop){.stuck=true};assert(film_camera_stop_transaction("film-camera-stop/v1",io,&safe)==FILM_DEVICE&&!safe&&s.polls==20&&s.delays==19);
-    s=(Stop){.stop_error=true};assert(film_camera_stop_transaction("film-camera-stop/v1",io,&safe)==FILM_DEVICE&&!safe);
-    s=(Stop){.clear_error=true};assert(film_camera_stop_transaction("film-camera-stop/v1",io,&safe)==FILM_DEVICE&&!safe);
-    s=(Stop){.read_error=true};assert(film_camera_stop_transaction("film-camera-stop/v1",io,&safe)==FILM_CORRUPT&&!safe&&s.polls==1);
+    assert(film_camera_stop_transaction(io,&safe)==FILM_OK&&safe&&s.stops==1&&s.clears==1&&s.polls==3);
+    s=(Stop){.stuck=true};assert(film_camera_stop_transaction(io,&safe)==FILM_DEVICE&&!safe&&s.polls==20&&s.delays==19);
+    s=(Stop){.stop_error=true};assert(film_camera_stop_transaction(io,&safe)==FILM_DEVICE&&!safe);
+    s=(Stop){.clear_error=true};assert(film_camera_stop_transaction(io,&safe)==FILM_DEVICE&&!safe);
+    s=(Stop){.read_error=true};assert(film_camera_stop_transaction(io,&safe)==FILM_CORRUPT&&!safe&&s.polls==1);
     puts("PASS bounded camera idle proof, stop/clear/read faults, no DMA release without proof and no recapture");
 }
 static void raw_only_shutter(void)
@@ -187,21 +186,20 @@ static void event_delay(void *v,unsigned ms){Receive *r=v;assert(ms==1);++r->del
 static void receive_completion(void)
 {
     Receive r={0};FilmCameraReceiveIo io={&r,event_wait,event_finished,event_now,event_delay};
-    assert(film_camera_receive_complete("unknown",io)==FILM_STATE&&!r.waits);
-    assert(film_camera_receive_complete("film-camera-receive-complete/v1",io)==FILM_OK&&r.waits==1&&r.polls==3&&r.delays==2);
+    assert(film_camera_receive_complete(io)==FILM_OK&&r.waits==1&&r.polls==3&&r.delays==2);
     /* Manual startup regression: first seed is complete immediately; the
      * next event precedes its finished flag. Both must finish without rearm. */
     r=(Receive){.immediate=true};
-    assert(film_camera_receive_complete("film-camera-receive-complete/v1",io)==FILM_OK&&r.waits==1&&r.polls==1&&!r.delays);
+    assert(film_camera_receive_complete(io)==FILM_OK&&r.waits==1&&r.polls==1&&!r.delays);
     r=(Receive){0};
     bool legacy_finished=true;
     assert(event_wait(&r,1500)==FILM_OK&&event_finished(&r,&legacy_finished)==FILM_OK&&!legacy_finished);
     /* The deployed one-read branch rejects this exact transition. */
     r=(Receive){0};
-    assert(film_camera_receive_complete("film-camera-receive-complete/v1",io)==FILM_OK&&r.waits==1&&r.polls==3&&r.delays==2);
-    r=(Receive){.never=true};assert(film_camera_receive_complete("film-camera-receive-complete/v1",io)==FILM_DEVICE&&r.waits==1&&r.polls==1501&&r.delays==1500);
-    r=(Receive){.wait_error=true};assert(film_camera_receive_complete("film-camera-receive-complete/v1",io)==FILM_DEVICE&&r.waits==1&&!r.polls);
-    r=(Receive){.read_error=true};assert(film_camera_receive_complete("film-camera-receive-complete/v1",io)==FILM_CORRUPT&&r.waits==1&&r.polls==1&&!r.delays);
+    assert(film_camera_receive_complete(io)==FILM_OK&&r.waits==1&&r.polls==3&&r.delays==2);
+    r=(Receive){.never=true};assert(film_camera_receive_complete(io)==FILM_DEVICE&&r.waits==1&&r.polls==1501&&r.delays==1500);
+    r=(Receive){.wait_error=true};assert(film_camera_receive_complete(io)==FILM_DEVICE&&r.waits==1&&!r.polls);
+    r=(Receive){.read_error=true};assert(film_camera_receive_complete(io)==FILM_CORRUPT&&r.waits==1&&r.polls==1&&!r.delays);
     puts("PASS receive event plus actual finished proof, transient false waits same frame, bounded timeout, no rearm/recapture and read fault rejection");
 }
 static void gesture(void)

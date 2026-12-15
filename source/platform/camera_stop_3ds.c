@@ -11,7 +11,7 @@ static void delay(void *ctx,unsigned ms){(void)ctx;svcSleepThread((s64)ms*100000
 uint32_t film_camera_stop_port(unsigned port,FILE *log,bool *dma_safe)
 {
     if(!dma_safe)return MAKERESULT(RL_PERMANENT,RS_INVALIDARG,RM_CAM,RD_INVALID_RESULT_VALUE);
-    StopContext c={.port=port,.log=log};FilmStatus s=film_camera_stop_transaction("film-camera-stop/v1",(FilmCameraStopIo){&c,stop,clear,busy,delay},dma_safe);
+    StopContext c={.port=port,.log=log};FilmStatus s=film_camera_stop_transaction((FilmCameraStopIo){&c,stop,clear,busy,delay},dma_safe);
     if(log){fprintf(log,"CAM stop status=%s dma_safe=%u\n",film_status_name(s),*dma_safe);fflush(log);}
     return s==FILM_OK?0:R_FAILED(c.error)?c.error:MAKERESULT(RL_PERMANENT,RS_INVALIDSTATE,RM_CAM,RD_INVALID_RESULT_VALUE);
 }

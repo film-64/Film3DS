@@ -8,5 +8,5 @@ typedef struct {
     uint64_t (*now_ms)(void *);
     void (*delay)(void *,unsigned);
 } FilmCameraReceiveIo;
-FilmStatus film_camera_receive_complete(const char *,FilmCameraReceiveIo);
+FilmStatus film_camera_receive_complete(FilmCameraReceiveIo);
 #endif

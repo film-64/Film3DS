@@ -1,8 +1,6 @@
 #include "camera_receive.h"
-#include "film_runtime_contract.h"
-FilmStatus film_camera_receive_complete(const char *source,FilmCameraReceiveIo io)
+FilmStatus film_camera_receive_complete(FilmCameraReceiveIo io)
 {
-    if(!film_runtime_source_is(source, "film-camera-receive-complete/v1"))return FILM_STATE;
     if(!io.wait||!io.finished||!io.now_ms||!io.delay)return FILM_INVALID;
     uint64_t start=io.now_ms(io.context);
     FilmStatus s=io.wait(io.context,1500);if(s!=FILM_OK)return s;
