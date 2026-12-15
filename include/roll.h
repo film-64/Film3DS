@@ -14,8 +14,7 @@ enum {FILM_ROLL_MAX_PHOTOS=9999};
 typedef struct {
     bool decode_selection[FILM_ROLL_MAX_PHOTOS+1];
     uint16_t decode_ids[FILM_ROLL_MAX_PHOTOS];
-    unsigned decode_count,decode_position;
-    bool decode_active;
+    unsigned decode_count,decode_position; /* Zero count means idle. */
 } FilmRollDecode;
 FilmStatus film_roll_decode_toggle(FilmRollDecode *,unsigned);
 FilmStatus film_roll_decode_begin(FilmRollDecode *,const uint16_t *,unsigned,unsigned);

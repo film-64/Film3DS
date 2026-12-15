@@ -141,22 +141,24 @@ static void decode_selection(void)
     FilmRollDecode *batch=calloc(1,sizeof *batch);assert(batch);
     uint16_t ids[]={1,3,8};
     assert(film_roll_decode_begin(batch,ids,3,1)==FILM_OK);
-    assert(batch->decode_active&&batch->decode_count==1&&batch->decode_ids[0]==3);
+    assert(batch->decode_count==1&&batch->decode_ids[0]==3);
     assert(film_roll_decode_toggle(batch,1)==FILM_STATE);
-    film_roll_decode_advance(batch,true);assert(!batch->decode_active);
+    assert(film_roll_decode_begin(batch,ids,3,0)==FILM_STATE && batch->decode_count==1 && !batch->decode_position);
+    film_roll_decode_advance(batch,true);assert(!batch->decode_count && !batch->decode_position);
+    film_roll_decode_advance(batch,true);assert(!batch->decode_count && !batch->decode_position);
     assert(film_roll_decode_toggle(batch,1)==FILM_OK&&film_roll_decode_toggle(batch,8)==FILM_OK);
     assert(film_roll_decode_begin(batch,ids,3,1)==FILM_OK&&batch->decode_count==2);
     assert(batch->decode_ids[0]==1&&batch->decode_ids[1]==8);
     film_roll_decode_advance(batch,true);
     assert(batch->decode_position==1&&!batch->decode_selection[1]&&batch->decode_selection[8]);
-    film_roll_decode_cancel(batch);assert(!batch->decode_active&&batch->decode_selection[8]);
+    film_roll_decode_cancel(batch);assert(!batch->decode_count && !batch->decode_position&&batch->decode_selection[8]);
     assert(film_roll_decode_begin(batch,ids,3,0)==FILM_OK&&batch->decode_ids[0]==8);
-    film_roll_decode_advance(batch,false);assert(!batch->decode_active&&batch->decode_selection[8]);
+    film_roll_decode_advance(batch,false);assert(!batch->decode_count && !batch->decode_position&&batch->decode_selection[8]);
     film_roll_decode_cancel(batch);batch->decode_selection[1]=batch->decode_selection[8]=true;
     assert(film_roll_decode_begin(batch,ids,3,0)==FILM_OK&&batch->decode_count==2);
     assert(batch->decode_ids[0]==8&&batch->decode_ids[1]==1); /* Selected scene is retained last. */
     film_roll_decode_cancel(batch);
-    uint16_t bad[]={3,3};assert(film_roll_decode_begin(batch,bad,2,0)==FILM_INVALID&&!batch->decode_active);
+    uint16_t bad[]={3,3};assert(film_roll_decode_begin(batch,bad,2,0)==FILM_INVALID&&!batch->decode_count && !batch->decode_position);
     free(batch);puts("PASS single decode, marked-ID snapshot, one-at-a-time advance, cancel/error retain unprocessed selection");
 }
 

@@ -733,7 +733,7 @@ static void prepare_selected_preview(void)
 static void decode_roll_step(void)
 {
     FilmRollDecode *batch=&app.roll_decode;
-    /* While decode_active, the input loop cannot change the Roll preset or its saved values. */
+    /* While a decode batch is active, the input loop cannot change the Roll preset or its saved values. */
     bool batch_develop = app.roll_preset && !film_darkroom_preset_is_default(&app.presets[app.roll_preset]);
     unsigned id=batch->decode_ids[batch->decode_position];
     film_roll_scene_discard(&app.decoded);
@@ -766,7 +766,7 @@ static void decode_roll_step(void)
             stage,film_status_name(status),e);
     }
     else if (status != FILM_OK) update_status("Decoded; preset output failed",status,0);
-    else if (!batch->decode_active && !batch_develop) update_status("Decoded; A: darkroom",FILM_OK,0);
+    else if (!batch->decode_count && !batch_develop) update_status("Decoded; A: darkroom",FILM_OK,0);
 }
 
 static void sync_darkroom(void)
@@ -2137,7 +2137,7 @@ int main(int argc, char **argv)
             continue;
         }
 
-        if(app.roll_decode.decode_active){
+        if(app.roll_decode.decode_count){
             if(keys&KEY_START)break;
             if(keys&KEY_B){film_roll_decode_cancel(&app.roll_decode);update_status("Decode stopped",FILM_OK,0);}
             else{
