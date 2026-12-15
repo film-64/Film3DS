@@ -411,8 +411,6 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual((rule["compute"],rule["lane_admission"],rule["override"],rule["proof"],rule["retries"]),
                          (True,False,None,"local_trace",0))
         probe=(ROOT/"source/platform/gpu_cost_3ds.inc").read_text()
-        self.assertLess(probe.index('strcmp(source,"film-darkroom-gpu-cost/v1")'),probe.index('mkdir('))
-        self.assertLess(probe.index('!film_runtime_source_valid(source)'),probe.index('render_darkroom('))
         self.assertLess(probe.index('elapsed=cost_us'),probe.index('sample=cost_sample'))
         self.assertIn("app.decoded.id!=app.darkroom_id",probe)
         self.assertNotIn("film_roll_open_original(",probe)
@@ -428,7 +426,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("lab_colors(",probe.split("for(unsigned pass=",1)[1])
         lab=(ROOT/"source/platform/color_lab_3ds.inc").read_text()
         self.assertIn("film_roll_open_original(ROLLS, PREVIEWS, app.darkroom_id",lab)
-        self.assertIn('film_render_lab("film-darkroom-comparison/v1"',lab)
+        self.assertIn('film_render_lab(',lab)
         self.assertIn("lab_method",RUNTIME_INTERNAL_FIELDS)
         compute=(ROOT/"source/debug/render_lab.c").read_text()
         for token in ("film_raw_profile_load","film_gray_curve_read","display-gray","display-color"):

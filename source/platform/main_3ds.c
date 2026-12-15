@@ -1179,11 +1179,10 @@ static void serve_selected_evidence(C3D_RenderTarget *top,C3D_RenderTarget *bott
     app.probe_title=NULL;update_status(served?"Recovery ended; L: reopen camera":"Recovery snapshot failed",served?FILM_OK:FILM_IO,0);
 }
 
-static FilmStatus cost_cpu_output(const char *source,const FilmDevelopCanvas *canvas,
+static FilmStatus cost_cpu_output(const FilmDevelopCanvas *canvas,
     const FilmRecipe *recipe,const FilmDevelopOptions *options,FilmImage *out)
 {
-    if(!source || strcmp(source,"film-darkroom-gpu-output/v1") || !film_runtime_source_valid(source) ||
-       !film_runtime_source_valid("film-darkroom-gpu-cost/v1") || !options || !options->output_timing)return FILM_STATE;
+    if(!options || !options->output_timing)return FILM_STATE;
     FilmDevelopOptions cpu=*options;
     cpu.output_renderer=NULL;
     cpu.output_timing=NULL;

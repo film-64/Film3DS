@@ -20,11 +20,8 @@ static uint64_t cost_us(uint64_t ticks)
 
 #include "color_lab_3ds.inc"
 
-static void gpu_cost_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTarget *bottom)
+static void gpu_cost_probe(C3D_RenderTarget *top,C3D_RenderTarget *bottom)
 {
-    if(!source || strcmp(source,"film-darkroom-gpu-cost/v1") || !film_runtime_source_valid(source))return;
-    if(!film_runtime_source_valid("film-darkroom-comparison/v1") ||
-       !film_runtime_source_valid("film-gpu-combiner-lab/v1"))return;
     app.probe_title="RENDER LAB   /   Color + GPU";
     memset(app.probe_rows,0,sizeof app.probe_rows);
     char *msg=app.probe_rows[0];

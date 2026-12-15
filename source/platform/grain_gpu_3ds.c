@@ -91,8 +91,7 @@ static FilmStatus upload(const FilmImage *im,unsigned x0,unsigned y0,unsigned tw
     for(unsigned y=0;y<SIDE;++y){
         size_t base=(size_t)(y0+y)*im->width+x0;
         if(y<th){
-            FilmStatus status=film_grain_gpu_mask_row("film-grain-gpu-compose/v1",
-                gpu_workspace.planes+3*base,gpu_workspace.sigma+base,gpu_workspace.response_code+base,tw,row);
+            FilmStatus status=film_grain_gpu_mask_row(gpu_workspace.planes+3*base,gpu_workspace.sigma+base,gpu_workspace.response_code+base,tw,row);
             if(status!=FILM_OK)return status;
         }
         for(unsigned x=0;x<SIDE;++x){
@@ -224,15 +223,13 @@ static FilmStatus render_tile(FilmImage *out,unsigned x0,unsigned y0,unsigned tw
     }
     return FILM_OK;
 }
-FilmStatus film_3ds_grain_layered(const char *source,FilmImage *im,const FilmLayeredGrain *p,
+FilmStatus film_3ds_grain_layered(FilmImage *im,const FilmLayeredGrain *p,
     const FilmGrainProfile *profile,const FilmGrainTexture *texture)
 {
-    if(!source||strcmp(source,"film-grain-layered/v1")||!film_runtime_source_valid(source)||
-       !film_runtime_source_valid("film-grain-gpu-compose/v1"))return FILM_STATE;
     if(!im||!im->pixels||im->format!=FILM_RGB24||!film_image_bytes(im->width,im->height,im->format)||!p)return FILM_INVALID;
-    if(!p->amount)return film_grain_layered_mix("film-grain-layered/v1",im,p,profile,texture,NULL);
+    if(!p->amount)return film_grain_layered_mix(im,p,profile,texture,NULL);
     FilmStatus s=reserve((size_t)im->width*im->height);if(s!=FILM_OK)return s;
-    s=film_grain_response_prepare("film-grain-gpu-compose/v1",im,p,profile,texture,gpu_workspace.planes,gpu_workspace.sigma,gpu_workspace.response_code);
+    s=film_grain_response_prepare(im,p,profile,texture,gpu_workspace.planes,gpu_workspace.sigma,gpu_workspace.response_code);
     if(s!=FILM_OK||!p->amount)return s;
     FilmImage result={0};s=film_image_alloc(&result,im->width,im->height,FILM_RGB24);
     for(unsigned y=0;s==FILM_OK&&y<im->height;y+=CORE)for(unsigned x=0;s==FILM_OK&&x<im->width;x+=CORE){
@@ -309,10 +306,9 @@ static FilmStatus prepare_photo(const FilmDevelopCanvas *canvas,FilmRect crop,Fi
     if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - ticks;
     return FILM_OK;
 }
-static FilmStatus canvas_output(const char *source,const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
+static FilmStatus canvas_output(const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
     const FilmDevelopOptions *options,FilmImage *out,unsigned method)
 {
-    if(!source||strcmp(source,"film-darkroom-gpu-output/v1")||!film_runtime_source_valid(source))return FILM_STATE;
     if(!canvas||!canvas->pixels||!recipe||!options||!out||out->pixels||film_recipe_validate(recipe)!=FILM_OK)return FILM_INVALID;
     FilmGpuOutputTiming *timing = options->output_timing;
     if (timing) *timing = (FilmGpuOutputTiming){0};
@@ -344,7 +340,7 @@ static FilmStatus canvas_output(const char *source,const FilmDevelopCanvas *canv
         .coarse=options->grain==FILM_GRAIN_FINE?.2f:options->grain==FILM_GRAIN_COARSE?.8f:.5f,
         .shadow=options->grain_shadow,.mid=options->grain_mid,.highlight=options->grain_highlight,
         .reference_width=crop.width,.seed=recipe->grain_seed};
-    if(s==FILM_OK&&grain)s=film_grain_response_prepare("film-grain-gpu-compose/v1",&result,&p,options->grain_profile,
+    if(s==FILM_OK&&grain)s=film_grain_response_prepare(&result,&p,options->grain_profile,
         options->grain_texture,gpu_workspace.planes,gpu_workspace.sigma,gpu_workspace.response_code);
     if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - response_started;
     for(unsigned y=0;s==FILM_OK&&y<result.height;y+=CORE)for(unsigned x=0;s==FILM_OK&&x<result.width;x+=CORE){
@@ -358,29 +354,29 @@ static FilmStatus canvas_output(const char *source,const FilmDevelopCanvas *canv
     return s;
 }
 
-FilmStatus film_3ds_canvas_output(const char *source,const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
+FilmStatus film_3ds_canvas_output(const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
     const FilmDevelopOptions *options,FilmImage *out)
 {
-    return canvas_output(source,canvas,recipe,options,out,FILM_LAB_NORMAL);
+    return canvas_output(canvas,recipe,options,out,FILM_LAB_NORMAL);
 }
 
 #ifdef FILM_AE_PROBE
-FilmStatus film_3ds_lab_output(const char *source,const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
+FilmStatus film_3ds_lab_output(const FilmDevelopCanvas *canvas,const FilmRecipe *recipe,
     const FilmDevelopOptions *options,FilmImage *out)
 {
-    if(!film_runtime_source_valid("film-gpu-combiner-lab/v1") || !options || !options->output_timing ||
+    if(!options || !options->output_timing ||
        !recipe || recipe->filter!=FILM_BILINEAR || recipe->sharpness || !options->layered_grain)return FILM_STATE;
     unsigned method=options->output_timing->lab_method;
     if(method==FILM_LAB_TEV || method==FILM_LAB_OVERLAY){
         if(recipe->grain_amount)return FILM_STATE;
-        return canvas_output(source,canvas,recipe,options,out,method);
+        return canvas_output(canvas,recipe,options,out,method);
     }
     if(method!=FILM_LAB_HYBRID || !options->grain_profile || !out || out->pixels)return FILM_STATE;
     FilmRecipe resize=*recipe;
     resize.grain_amount=0;
     FilmImage tmp={0};
     FilmRect crop;
-    FilmStatus s=canvas_output(source,canvas,&resize,options,&tmp,0);
+    FilmStatus s=canvas_output(canvas,&resize,options,&tmp,0);
     uint64_t start=svcGetSystemTick();
     if(s==FILM_OK)s=film_composition_rect(canvas->width,canvas->height,recipe,&crop);
     if(s==FILM_OK){
@@ -388,7 +384,7 @@ FilmStatus film_3ds_lab_output(const char *source,const FilmDevelopCanvas *canva
             .coarse=options->grain==FILM_GRAIN_FINE?.2f:options->grain==FILM_GRAIN_COARSE?.8f:.5f,
             .shadow=options->grain_shadow,.mid=options->grain_mid,.highlight=options->grain_highlight,
             .reference_width=crop.width,.seed=recipe->grain_seed};
-        s=film_grain_layered_texture("film-grain-layered/v1",&tmp,&p,options->grain_profile,options->grain_texture);
+        s=film_grain_layered_texture(&tmp,&p,options->grain_profile,options->grain_texture);
     }
     options->output_timing->hybrid_cpu_ticks=svcGetSystemTick()-start;
     options->output_timing->output_ticks+=options->output_timing->hybrid_cpu_ticks;

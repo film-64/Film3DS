@@ -501,7 +501,7 @@ static FilmStatus layered_render(FilmImage *image,const FilmRecipe *p,const Film
         .coarse=o->grain==FILM_GRAIN_FINE?.2f:o->grain==FILM_GRAIN_COARSE?.8f:.5f,
         .shadow=o->grain_shadow,.mid=o->grain_mid,.highlight=o->grain_highlight,
         .reference_width=reference_width,.seed=p->grain_seed};
-    return o->grain_renderer("film-grain-layered/v1",image,&grain,o->grain_profile,o->grain_texture);
+    return o->grain_renderer(image,&grain,o->grain_profile,o->grain_texture);
 }
 
 void film_develop_canvas_free(FilmDevelopCanvas *canvas)
@@ -517,7 +517,7 @@ FilmStatus film_develop_canvas_render(const FilmDevelopCanvas *canvas, const Fil
         film_recipe_validate(p)!=FILM_OK || (options && options->adaptive_grain && (unsigned)options->grain>=FILM_GRAIN_COUNT))
         return FILM_INVALID;
     if(!full_preview&&options&&options->output_renderer)
-        return options->output_renderer("film-darkroom-gpu-output/v1",canvas,p,options,out);
+        return options->output_renderer(canvas,p,options,out);
     FilmRect crop={0,0,canvas->width,canvas->height}, target=crop;
     if (!full_preview) {
         unsigned w,h;

@@ -251,10 +251,10 @@ static void app(void)
     FilmImage image={0};assert(film_develop_with_options(&loaded,NULL,&o,&image)==FILM_OK);assert(image.width==16&&image.height==12);
     FilmImage reference={0};assert(film_image_alloc(&reference,16,12,FILM_RGB24)==FILM_OK);memcpy(reference.pixels,image.pixels,576);
     FilmLayeredGrain grain={.amount=.5f,.size=1,.coarse=.5f,.shadow=.8f,.mid=1.1f,.highlight=.7f,.reference_width=16,.seed=64};
-    assert(film_grain_layered_mix("film-grain-layered/v1",&image,&grain,&profile,NULL,fail_mix)==FILM_DEVICE);
+    assert(film_grain_layered_mix(&image,&grain,&profile,NULL,fail_mix)==FILM_DEVICE);
     assert(!memcmp(reference.pixels,image.pixels,576));
-    assert(film_grain_layered_mix("film-grain-layered/v1",&image,&grain,&profile,NULL,sum_mix)==FILM_OK);
-    assert(film_grain_layered_texture("film-grain-layered/v1",&reference,&grain,&profile,NULL)==FILM_OK);
+    assert(film_grain_layered_mix(&image,&grain,&profile,NULL,sum_mix)==FILM_OK);
+    assert(film_grain_layered_texture(&reference,&grain,&profile,NULL)==FILM_OK);
     assert(!memcmp(reference.pixels,image.pixels,576));assert(!memcmp(before,f.source.pixels,384));
     char plain[128],look[128];snprintf(plain,sizeof plain,"%s-plain.jpg",file);snprintf(look,sizeof look,"%s-look.jpg",file);
     assert(film_raw_export_pair(&loaded,NULL,&o,plain,look)==FILM_OK);

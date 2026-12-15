@@ -292,17 +292,17 @@ static void grain(void)
     FilmGrainProfile profile;FILE *f=fopen("romfs/grain/medium.f3g","rb");assert(f);
     assert(film_grain_profile_load(f,&profile)==FILM_OK);fclose(f);
     FilmLayeredGrain p={.amount=0,.size=1,.coarse=.5f,.shadow=1,.mid=1,.highlight=1,.reference_width=384,.seed=1616};
-    assert(film_grain_layered("film-grain-layered/v1",&a,&p,&profile)==FILM_OK);assert(!memcmp(a.pixels,b.pixels,bytes));
-    p.amount=.5f;assert(film_grain_layered("film-grain-layered/v1",&a,&p,&profile)==FILM_OK);
-    assert(film_grain_layered("film-grain-layered/v1",&b,&p,&profile)==FILM_OK);assert(!memcmp(a.pixels,b.pixels,bytes));
+    assert(film_grain_layered(&a,&p,&profile)==FILM_OK);assert(!memcmp(a.pixels,b.pixels,bytes));
+    p.amount=.5f;assert(film_grain_layered(&a,&p,&profile)==FILM_OK);
+    assert(film_grain_layered(&b,&p,&profile)==FILM_OK);assert(!memcmp(a.pixels,b.pixels,bytes));
     double mean=0,square=0;for(unsigned i=0;i<384*256;++i){int d=(int)a.pixels[3*i]-128;mean+=d;square+=d*d;assert(a.pixels[3*i]==a.pixels[3*i+1]&&a.pixels[3*i]==a.pixels[3*i+2]);}
     mean/=384*256;square=sqrt(square/(384*256));assert(fabs(mean)<1.5 && square>4 && square<9);
     memset(b.pixels,128,bytes);p.seed++;
-    assert(film_grain_layered("film-grain-layered/v1",&b,&p,&profile)==FILM_OK);assert(memcmp(a.pixels,b.pixels,bytes));
-    assert(film_grain_layered("unknown",&b,&p,&profile)==FILM_STATE);
-    memset(a.pixels,0,bytes);assert(film_grain_layered("film-grain-layered/v1",&a,&p,&profile)==FILM_OK);
+    assert(film_grain_layered(&b,&p,&profile)==FILM_OK);assert(memcmp(a.pixels,b.pixels,bytes));
+
+    memset(a.pixels,0,bytes);assert(film_grain_layered(&a,&p,&profile)==FILM_OK);
     for(size_t i=0;i<bytes;++i)assert(!a.pixels[i]);
-    memset(a.pixels,255,bytes);assert(film_grain_layered("film-grain-layered/v1",&a,&p,&profile)==FILM_OK);
+    memset(a.pixels,255,bytes);assert(film_grain_layered(&a,&p,&profile)==FILM_OK);
     for(size_t i=0;i<bytes;++i)assert(a.pixels[i]==255);
     printf("PASS layered grain deterministic density response: mean delta %.3f RMS %.3f\n",mean,square);
     film_image_free(&a);film_image_free(&b);

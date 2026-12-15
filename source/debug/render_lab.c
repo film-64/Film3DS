@@ -86,10 +86,9 @@ static FilmStatus ramp(const char *dir)
     return fclose(f)==0 && ok?FILM_OK:FILM_IO;
 }
 
-FilmStatus film_render_lab(const char *source,FilmRenderLab *lab,const FilmFrame *frame,
+FilmStatus film_render_lab(FilmRenderLab *lab,const FilmFrame *frame,
                            const FilmLut *look,const FilmLut *fuji)
 {
-    if(!source || strcmp(source,"film-darkroom-comparison/v1") || !film_runtime_source_valid(source))return FILM_STATE;
     if(!lab||!lab->dir||!lab->now_us||!lab->next||!frame||
        frame->source.format!=FILM_RAW10_RGGB||!frame->source.pixels)return FILM_INVALID;
     char path[512];

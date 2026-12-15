@@ -4,15 +4,15 @@
 #include "layered_grain.h"
 /* GPU completion may replace pixels. Input must own film_image_alloc memory;
  * failure preserves it, success transfers the completed image without copying. */
-FilmStatus film_3ds_grain_layered(const char *,FilmImage *,const FilmLayeredGrain *,
+FilmStatus film_3ds_grain_layered(FilmImage *,const FilmLayeredGrain *,
     const FilmGrainProfile *,const FilmGrainTexture *);
 void film_3ds_develop_release(void);
-FilmStatus film_3ds_canvas_output(const char *,const FilmDevelopCanvas *,const FilmRecipe *,
+FilmStatus film_3ds_canvas_output(const FilmDevelopCanvas *,const FilmRecipe *,
     const FilmDevelopOptions *,FilmImage *);
 
 enum { FILM_LAB_NORMAL, FILM_LAB_TEV, FILM_LAB_OVERLAY, FILM_LAB_HYBRID };
 #ifdef FILM_AE_PROBE
-FilmStatus film_3ds_lab_output(const char *,const FilmDevelopCanvas *,const FilmRecipe *,
+FilmStatus film_3ds_lab_output(const FilmDevelopCanvas *,const FilmRecipe *,
     const FilmDevelopOptions *,FilmImage *);
 #endif
 typedef struct FilmGpuOutputTiming {

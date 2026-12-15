@@ -9,5 +9,5 @@ typedef struct {
     bool cancelled;
 } FilmRenderLab;
 /* Probe-only, synchronous. Destination is a fresh local debug directory. */
-FilmStatus film_render_lab(const char *,FilmRenderLab *,const FilmFrame *,const FilmLut *,const FilmLut *);
+FilmStatus film_render_lab(FilmRenderLab *,const FilmFrame *,const FilmLut *,const FilmLut *);
 #endif

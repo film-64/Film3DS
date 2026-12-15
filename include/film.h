@@ -96,9 +96,9 @@ struct FilmGrainTexture;
 struct FilmRecipe;
 struct FilmDevelopOptions;
 struct FilmGpuOutputTiming;
-typedef FilmStatus (*FilmCanvasRenderer)(const char *,const FilmDevelopCanvas *,
+typedef FilmStatus (*FilmCanvasRenderer)(const FilmDevelopCanvas *,
     const struct FilmRecipe *,const struct FilmDevelopOptions *,FilmImage *);
-typedef FilmStatus (*FilmLayeredGrainRenderer)(const char *,FilmImage *,
+typedef FilmStatus (*FilmLayeredGrainRenderer)(FilmImage *,
     const struct FilmLayeredGrain *,const FilmGrainProfile *,const struct FilmGrainTexture *);
 enum { FILM_CURVE_STEPS=256 };
 typedef struct {

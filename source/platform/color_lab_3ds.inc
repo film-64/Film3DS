@@ -31,7 +31,7 @@ static FilmStatus lab_colors(FilmRenderLab *lab,FilmRawScene *uncalibrated)
            (!fuji.has_transfer || fuji.input!=FILM_FLOG2C || fuji.output!=FILM_REC709))film_lut_free(&fuji);
         break;
     }
-    s=film_render_lab("film-darkroom-comparison/v1",lab,&frame,
+    s=film_render_lab(lab,&frame,
         selected.samples?&selected:NULL,fuji.samples?&fuji:NULL);
     film_lut_free(&selected);
     film_lut_free(&fuji);

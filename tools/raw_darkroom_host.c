@@ -138,7 +138,7 @@ int main(int argc,char **argv)
         if(s==FILM_OK)s=film_develop_canvas_render(&canvas,&recipe,NULL,true,&image);
         film_develop_canvas_free(&canvas);
         if(s==FILM_OK)s=save(argv[3],variant?"look":"plain",&image,recipe.jpeg_quality);
-        if(s==FILM_OK)s=film_grain_layered_texture("film-grain-layered/v1",&image,&c.grain,&grain,has_texture?&texture:NULL);
+        if(s==FILM_OK)s=film_grain_layered_texture(&image,&c.grain,&grain,has_texture?&texture:NULL);
         if(s==FILM_OK)s=save(argv[3],variant?"look-grain":"plain-grain",&image,recipe.jpeg_quality);
         film_image_free(&image);if(s!=FILM_OK)goto done;
     }

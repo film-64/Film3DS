@@ -114,9 +114,9 @@ static unsigned compose(unsigned photo,const uint8_t m[5])
     unsigned v=quant(2.f*photo*gain/255);v=quant(v+(photo?m[3]:0));return v>m[4]?v-m[4]:0;
 }
 static unsigned grain_calls;
-static FilmStatus counted(const char *source,FilmImage *image,const FilmLayeredGrain *p,
+static FilmStatus counted(FilmImage *image,const FilmLayeredGrain *p,
     const FilmGrainProfile *profile,const FilmGrainTexture *texture)
-{++grain_calls;return film_grain_layered_texture(source,image,p,profile,texture);}
+{++grain_calls;return film_grain_layered_texture(image,p,profile,texture);}
 static void grain_and_pair(void)
 {
     FilmGrainProfile profile;FILE *file=fopen("romfs/grain/medium.f3g","rb");
@@ -128,30 +128,30 @@ static void grain_and_pair(void)
     float *planes=malloc(count*3*sizeof(float)),*again=malloc(count*3*sizeof(float)),*sigma=malloc(count*sizeof(float)),*second=malloc(count*sizeof(float));
     uint8_t *tone=malloc(count),*tone2=malloc(count);assert(planes&&again&&sigma&&second&&tone&&tone2);
     FilmLayeredGrain p={.amount=.5f,.size=1,.coarse=.5f,.shadow=.8f,.mid=1.1f,.highlight=.7f,.reference_width=510,.seed=1234};
-    uint8_t m[5]={9,9,9,9,9},before[5];memcpy(before,m,5);float zero[3]={0};
-    assert(film_grain_gpu_masks("unknown",zero,0,0,m)==FILM_STATE&&!memcmp(m,before,5));
-    float huge[3]={1000,0,0};assert(film_grain_gpu_masks("film-grain-gpu-compose/v1",huge,.7f,0,m)==FILM_UNSUPPORTED&&!memcmp(m,before,5));
+    uint8_t m[5]={9,9,9,9,9},before[5];memcpy(before,m,5);
+
+    float huge[3]={1000,0,0};assert(film_grain_gpu_masks(huge,.7f,0,m)==FILM_UNSUPPORTED&&!memcmp(m,before,5));
     unsigned maximum=0,peak_input=0,peak_actual=0,peak_expected=0;
     for(unsigned kind=0;kind<3;++kind){p.coarse=kind==0?.2f:kind==1?.5f:.8f;
-        assert(film_grain_response_prepare("film-grain-gpu-compose/v1",&frame.source,&p,&profile,NULL,planes,sigma,tone)==FILM_OK);
-        assert(film_grain_response_prepare("film-grain-gpu-compose/v1",&frame.source,&p,&profile,NULL,again,second,tone2)==FILM_OK);
+        assert(film_grain_response_prepare(&frame.source,&p,&profile,NULL,planes,sigma,tone)==FILM_OK);
+        assert(film_grain_response_prepare(&frame.source,&p,&profile,NULL,again,second,tone2)==FILM_OK);
         uint8_t row[254][5];
-        assert(film_grain_gpu_mask_row("fake",planes,sigma,tone,254,row)==FILM_STATE);
-        assert(film_grain_gpu_mask_row("film-grain-gpu-compose/v1",planes,sigma,tone,255,row)==FILM_INVALID);
-        assert(film_grain_gpu_mask_row("film-grain-gpu-compose/v1",planes,sigma,tone,254,row)==FILM_OK);
+
+        assert(film_grain_gpu_mask_row(planes,sigma,tone,255,row)==FILM_INVALID);
+        assert(film_grain_gpu_mask_row(planes,sigma,tone,254,row)==FILM_OK);
         for(unsigned x=0;x<254;x++){
             uint8_t single[5];
-            assert(film_grain_gpu_masks("film-grain-gpu-compose/v1",planes+3*x,sigma[x],tone[x],single)==FILM_OK);
+            assert(film_grain_gpu_masks(planes+3*x,sigma[x],tone[x],single)==FILM_OK);
             assert(!memcmp(row[x],single,5));
         }
         assert(!memcmp(planes,again,count*3*sizeof(float))&&!memcmp(sigma,second,count*sizeof(float)));
         FilmImage reference={0};assert(film_image_alloc(&reference,510,258,FILM_RGB24)==FILM_OK);memcpy(reference.pixels,frame.source.pixels,count*3);
-        assert(film_grain_layered_texture("film-grain-layered/v1",&reference,&p,&profile,NULL)==FILM_OK);
+        assert(film_grain_layered_texture(&reference,&p,&profile,NULL)==FILM_OK);
         for(unsigned y0=0;y0<258;y0+=254)for(unsigned x0=0;x0<510;x0+=254)
             for(unsigned y=y0;y<258&&y<y0+254;++y)for(unsigned x=x0;x<510&&x<x0+254;++x){
                 size_t i=(size_t)y*510+x;uint8_t a[5],b[5];
-                assert(film_grain_gpu_masks("film-grain-gpu-compose/v1",planes+3*i,sigma[i],tone[i],a)==FILM_OK);
-                assert(film_grain_gpu_masks("film-grain-gpu-compose/v1",again+3*i,second[i],tone2[i],b)==FILM_OK&&!memcmp(a,b,5));
+                assert(film_grain_gpu_masks(planes+3*i,sigma[i],tone[i],a)==FILM_OK);
+                assert(film_grain_gpu_masks(again+3*i,second[i],tone2[i],b)==FILM_OK&&!memcmp(a,b,5));
                 unsigned actual=compose(frame.source.pixels[3*i],a),expected=reference.pixels[3*i];
                 unsigned error=actual>expected?actual-expected:expected-actual;if(error>maximum){maximum=error;peak_input=frame.source.pixels[3*i];peak_actual=actual;peak_expected=expected;}
             }
@@ -162,18 +162,18 @@ static void grain_and_pair(void)
     for(unsigned y=0;y<258;++y)for(unsigned x=0;x<510;++x){size_t i=((size_t)y*510+x)*3;
         frame.source.pixels[i]=x%256;frame.source.pixels[i+1]=255-x%256;frame.source.pixels[i+2]=y%256;}
     p.coarse=.5f;
-    assert(film_grain_response_prepare("film-grain-gpu-compose/v1",&frame.source,&p,&profile,NULL,planes,sigma,tone)==FILM_OK);
+    assert(film_grain_response_prepare(&frame.source,&p,&profile,NULL,planes,sigma,tone)==FILM_OK);
     FilmImage color={0};assert(film_image_alloc(&color,510,258,FILM_RGB24)==FILM_OK);memcpy(color.pixels,frame.source.pixels,count*3);
-    assert(film_grain_layered_texture("film-grain-layered/v1",&color,&p,&profile,NULL)==FILM_OK);
+    assert(film_grain_layered_texture(&color,&p,&profile,NULL)==FILM_OK);
     unsigned color_max=0;
-    for(size_t i=0;i<count;++i){assert(film_grain_gpu_masks("film-grain-gpu-compose/v1",planes+3*i,sigma[i],tone[i],m)==FILM_OK);
+    for(size_t i=0;i<count;++i){assert(film_grain_gpu_masks(planes+3*i,sigma[i],tone[i],m)==FILM_OK);
         for(unsigned c=0;c<3;++c){unsigned actual=compose(frame.source.pixels[3*i+c],m),expected=color.pixels[3*i+c];
             unsigned error=actual>expected?actual-expected:expected-actual;if(error>color_max)color_max=error;}}
     fprintf(stderr,"color affine max=%u\n",color_max);assert(color_max<=8);film_image_free(&color);
-    assert(film_grain_response_prepare("scheduler_decision:admitted",&frame.source,&p,&profile,NULL,again,second,tone2)==FILM_STATE);
-    p.seed++;assert(film_grain_response_prepare("film-grain-gpu-compose/v1",&frame.source,&p,&profile,NULL,again,second,tone2)==FILM_OK);
+
+    p.seed++;assert(film_grain_response_prepare(&frame.source,&p,&profile,NULL,again,second,tone2)==FILM_OK);
     assert(memcmp(planes,again,count*3*sizeof(float)));
-    p.size=2;assert(film_grain_response_prepare("film-grain-gpu-compose/v1",&frame.source,&p,&profile,NULL,again,second,tone2)==FILM_OK);
+    p.size=2;assert(film_grain_response_prepare(&frame.source,&p,&profile,NULL,again,second,tone2)==FILM_OK);
     assert(memcmp(planes,again,count*3*sizeof(float)));
     free(planes);free(again);free(sigma);free(second);free(tone);free(tone2);
     frame.recipe.grain_amount=.5f;frame.recipe.crop_percent=50;frame.recipe.scale=FILM_150;
@@ -200,8 +200,6 @@ static void grain_and_pair(void)
 }
 int main(void)
 {
-    assert(film_runtime_source_valid("film-darkroom-gpu-cost/v1"));
-    assert(!film_runtime_source_valid("film-darkroom-gpu-cost/fake"));
     uint64_t us[3][2]={{3000,1000},{90000,1000},{4000,2000}};
     double ratio,saved;
     assert(film_cost_summary(us,&ratio,&saved)&&ratio==3&&saved==2);

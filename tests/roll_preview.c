@@ -328,7 +328,7 @@ static double range_min=0,range_max=0;
 static FilmStatus quantized_mix(unsigned w,unsigned h,const float *planes,float *noise)
 {
     size_t count=(size_t)w*h;float scale=0;
-    assert(film_grain_gpu_encoding("film-grain-gpu-mix/v1",planes,count,&scale)==FILM_OK);
+    assert(film_grain_gpu_encoding(planes,count,&scale)==FILM_OK);
     for(size_t i=0;i<count;++i){unsigned sum=0;float expected=0;
         for(unsigned c=0;c<3;++c){float v=planes[3*i+c];range_min=fmin(range_min,v);range_max=fmax(range_max,v);
             float code=42+scale*v;assert(code>=1.99f&&code<=82.01f);sum+=(unsigned)lroundf(code);expected+=v;}
@@ -351,16 +351,16 @@ static void yuyv_grain(void)
         assert(ps==FILM_OK);assert(room.preview.pixels);film_darkroom_discard(&room);
         FilmImage image={0};assert(film_rgb24(&frame.source,frame.recipe.yuv,&image)==FILM_OK);
         FilmLayeredGrain p={.amount=.5f,.size=1,.coarse=kind==0?.2f:kind==2?.8f:.5f,.shadow=.8f,.mid=1.1f,.highlight=.7f,.reference_width=image.width,.seed=UINT32_C(0x9e3779b8)};
-        assert(film_grain_layered_mix("film-grain-layered/v1",&image,&p,&profile,o.grain_texture,quantized_mix)==FILM_OK);film_image_free(&image);
+        assert(film_grain_layered_mix(&image,&p,&profile,o.grain_texture,quantized_mix)==FILM_OK);film_image_free(&image);
         if(kind==1)for(unsigned photo=2;photo<=4;++photo){
             assert(film_rgb24(&frame.source,frame.recipe.yuv,&image)==FILM_OK);
             p.seed=UINT32_C(1)^(UINT32_C(0x9e3779b9)*photo);
-            assert(film_grain_layered_mix("film-grain-layered/v1",&image,&p,&profile,o.grain_texture,quantized_mix)==FILM_OK);film_image_free(&image);
+            assert(film_grain_layered_mix(&image,&p,&profile,o.grain_texture,quantized_mix)==FILM_OK);film_image_free(&image);
         }
     }
     float tail[]={-7,2,1,6,-1,.2f};float scale=0;
-    assert(film_grain_gpu_encoding("film-grain-gpu-mix/v1",tail,2,&scale)==FILM_OK&&scale<8);
-    assert(film_grain_gpu_encoding("scheduler_decision:admitted",tail,2,&scale)==FILM_STATE);
+    assert(film_grain_gpu_encoding(tail,2,&scale)==FILM_OK&&scale<8);
+
     film_grain_texture_free(&texture);film_frame_free(&frame);
     printf("PASS YUYV actual darkroom Fine/Medium/Coarse grain and bounded GPU encoding; field range %.3f..%.3f\n",range_min,range_max);
 }
