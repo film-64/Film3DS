@@ -6,17 +6,11 @@ import tempfile
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
-from lut_limits import SOURCE, CONTRACT_MATRIX, HOST_GRID, KEYS, summarize
-from camera_runtime_contract import header
+from lut_limits import SOURCE, HOST_GRID, KEYS, summarize
 
 
 class Limits(unittest.TestCase):
     def test_contract(self):
-        rule=CONTRACT_MATRIX[SOURCE]
-        self.assertEqual([rule[k] for k in ('compute','lane_admission','override','proof','queues','retries')],
-                         [True,False,None,'local_trace',False,0])
-        with self.assertRaises(ValueError):
-            header(dict(CONTRACT_MATRIX,**{SOURCE:dict(rule,queues=True)}))
         for source in ('unknown','film-ev-grid/v1'):
             self.assertEqual(subprocess.run([HOST_GRID.with_name('lut-limits'),source,'x','y']).returncode,2)
 

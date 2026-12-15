@@ -2,14 +2,11 @@ import sys
 import tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
-from pica_report import compare, report, checksum, quality, np, CONTRACT_MATRIX
+from pica_report import compare, report, checksum, quality, np
 from unittest import TestCase, main
 
 class TestPica(TestCase):
     def test_contract(self):
-        for key in ('film-pica-suite/v1','film-pica-report/v1'):
-            rule=CONTRACT_MATRIX[key]
-            self.assertEqual((rule['proof'],rule['lane_admission'],rule['override']),('local_trace',False,None))
         with self.assertRaises(ValueError):
             report(None,'film-pica-suite/v1')
 

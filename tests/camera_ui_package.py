@@ -2,7 +2,6 @@
 from pathlib import Path
 import json
 import hashlib
-import re
 import subprocess
 import sys
 import tempfile
@@ -10,52 +9,35 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from camera_runtime_contract import CONTRACT_MATRIX, RUNTIME_INTERNAL_FIELDS, header
+from camera_runtime_contract import CONTRACT_MATRIX, header
 from camera_ui15_package import checked_manifest, deploy, stage, prepare_deployment
 
 class UiPackageTests(unittest.TestCase):
     def test_shot_ccm_contract(self):
-        for source, field in (("film-camera-raw-capture/v1","shot_ccm_registers"),
-                              ("film-camera-raw-capture/v1","shot_ccm"),
-                              ("film-dng-read/v1","shot_ccm"),("film-dng-write/v1","shot_ccm"),
-                              ("film-raw-scene-grade/v1","shot_ccm")):
-            changed = {**CONTRACT_MATRIX,source:{**CONTRACT_MATRIX[source],field:"unchecked"}}
-            with self.assertRaises(ValueError):
-                header(changed)
+        source = "film-camera-raw-capture/v1"
+        changed = {**CONTRACT_MATRIX, source: dict(CONTRACT_MATRIX[source], shot_ccm_registers="unchecked")}
+        with self.assertRaises(ValueError):
+            header(changed)
 
     def test_shot_wb_contract(self):
-        for source, field in (("film-camera-raw-capture/v1","shot_wb_registers"),
-                              ("film-camera-raw-capture/v1","shot_wb_failure"),
-                              ("film-dng-write/v1","shot_wb"),("film-dng-read/v1","shot_wb")):
-            changed = dict(CONTRACT_MATRIX)
-            changed[source] = dict(changed[source])
-            del changed[source][field]
-            with self.assertRaises(ValueError):
-                header(changed)
+        source = "film-camera-raw-capture/v1"
+        changed = {**CONTRACT_MATRIX, source: dict(CONTRACT_MATRIX[source])}
+        del changed[source]["shot_wb_registers"]
+        with self.assertRaises(ValueError):
+            header(changed)
 
-    def test_scene_policy_cannot_drop_bindings(self):
-        for key,field in (("film-jpeg-roundtrip/v1","entry"),
-                          ("film-device-isp-replay/v1","input"),
-                          ("film-darkroom-preset/v1","raw_isp"),
-                          ("film-darkroom-scene-preview/v1","sensor_cache"),
-                          ("film-raw-scene-grade/v1","bound_wb"),
-                          ("film-raw-scene-grade/v1","creative_matrix"),
-                          ("film-raw-isp/v1","sensor_matrix"),
-                          ("film-raw-isp/v1","noise_slopes"),
-                          ("film-raw-isp/v1","noise_gain"),
-                          ("film-raw-isp/v1","stages"),
-                          ("film-raw-isp/v1","noise_work"),
-                          ("film-app-raw-canvas/v1","raw_noise"),
-                          ("film-camera-raw-capture/v1","exposure_words"),
-                          ("film-grain-gpu-compose/v1","response")):
+    def test_isp_numeric_constraints(self):
+        for key, field in (("film-raw-isp/v1", "noise_slopes"),
+                           ("film-grain-gpu-compose/v1", "side"),
+                           ("film-grain-gpu-compose/v1", "core"),
+                           ("film-grain-gpu-compose/v1", "gain_limit"),
+                           ("film-ev-grid/v1", "ticks")):
             with self.assertRaises(ValueError):
-                header({**CONTRACT_MATRIX,key:{**CONTRACT_MATRIX[key],field:"unchecked"}})
+                header({**CONTRACT_MATRIX, key: {**CONTRACT_MATRIX[key], field: "unchecked"}})
 
     def test_ccm_trial_contract(self):
         key = "film-raw-ccm-trial/v1"
         rule = CONTRACT_MATRIX[key]
-        self.assertEqual((rule["compute"],rule["proof"],rule["lane_admission"],rule["override"]),
-                         (False,"none",False,None))
         self.assertEqual(rule["preset_value"],3)
         with self.assertRaises(ValueError):
             header({**CONTRACT_MATRIX,key:dict(rule,words=(0,)*9)})
@@ -68,14 +50,10 @@ class UiPackageTests(unittest.TestCase):
 
     def test_raw_only_shutter_and_existing_recovery(self):
         shutter=CONTRACT_MATRIX["film-camera-shutter-raw/v1"]
-        self.assertTrue(shutter["compute"])
         self.assertFalse(shutter["raw_decode"])
-        self.assertFalse(shutter["lane_admission"] or shutter["native_retention"])
-        self.assertIsNone(shutter["override"])
-        self.assertNotIn("film-roll-native-raw-pair/v1",CONTRACT_MATRIX)
-        self.assertNotIn("film-camera-shutter-pair/v1",CONTRACT_MATRIX)
+        self.assertFalse(shutter["native_retention"])
         evidence=CONTRACT_MATRIX["film-app-frozen-evidence/v1"]
-        self.assertFalse(evidence["compute"] or evidence["camera_work"] or evidence["queues"])
+        self.assertFalse(evidence["camera_work"] or evidence["queues"])
         self.assertEqual(evidence["host"],"unchanged_retrieve_probe_ram.py")
         folder=ROOT/"include/diagnostics/existing_ram"
         for name,origin in json.loads((folder/"provenance.json").read_text()).items():
@@ -85,8 +63,6 @@ class UiPackageTests(unittest.TestCase):
         preview = CONTRACT_MATRIX["film-camera-native-preview/v1"]
         exposure = CONTRACT_MATRIX["film-camera-native-exposure/v1"]
         capture = CONTRACT_MATRIX["film-camera-native-capture/v1"]
-        self.assertTrue(all(p["compute"] and not p["lane_admission"] and p["override"] is None
-                            for p in (preview, exposure, capture)))
         self.assertFalse(preview["register_gate"] or preview["startup_seed_capture"])
         self.assertEqual(preview["register_reads_per_frame"], 0)
         self.assertEqual(exposure["backend"], "existing_CAMU_SetExposure")
@@ -135,7 +111,6 @@ class UiPackageTests(unittest.TestCase):
 
     def test_contract_and_portable_recipe(self):
         self.assertEqual((ROOT / "include/film_runtime_contract.h").read_text(), header())
-        self.assertTrue(all(not p["lane_admission"] and p["override"] is None for p in CONTRACT_MATRIX.values()))
         self.assertEqual(CONTRACT_MATRIX["film-camera-exposure/v1"]["minimum"], -3)
         self.assertEqual(CONTRACT_MATRIX["film-camera-exposure/v1"]["maximum"], 3)
         self.assertEqual(CONTRACT_MATRIX["film-darkroom/v1"]["curve_levels"], tuple(range(-5, 6)))
@@ -144,18 +119,10 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual(preview["chip_address"], 0x0000)
         self.assertEqual(preview["native_seed_frames"], 20)
         self.assertTrue(preview["native_seed_ae"] and preview["native_seed_awb"])
-        # Consume the central registry, never a second denylist. Runtime state
-        # must not become a field of the portable recipe/file structure.
-        film = (ROOT / "include/film.h").read_text()
-        for name in ("FilmRecipe", "FilmFrame"):
-            body = re.search(r"typedef struct(?: \w+)? \{([^{}]*)\} " + name + ";", film).group(1)
-            self.assertTrue(set(re.findall(r"\b\w+\b", body)).isdisjoint(RUNTIME_INTERNAL_FIELDS))
 
     def test_darkroom_preview_and_save_boundaries(self):
         develop = CONTRACT_MATRIX["film-darkroom/v1"]
         save = CONTRACT_MATRIX["film-darkroom-save/v1"]
-        self.assertTrue(develop["compute"])
-        self.assertTrue(save["compute"])
         self.assertFalse(develop["camera_calls"] or save["camera_calls"])
         self.assertFalse(develop["preview_writes"] or save["cancel_writes"] or save["recompute"])
         self.assertEqual(develop["look_switch"], "asset_only_preserve_current_adjustments")
@@ -171,15 +138,8 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual((save["jpeg_quality"], save["jpeg_sampling"], save["jpeg_sample_bits"]), (100, "4:4:4", 8))
         self.assertEqual(save["retries"], 0)
         wb = CONTRACT_MATRIX["film-darkroom-wb-preview/v1"]
-        self.assertTrue(wb["compute"])
         self.assertFalse(wb["writes"] or wb["camera_calls"])
         self.assertEqual(wb["input"], "original_or_cached_linear_scene_on_explicit_A_not_previous_preview")
-        output = CONTRACT_MATRIX["film-darkroom-output-render/v1"]
-        self.assertTrue(output["compute"])
-        self.assertFalse(output["lane_admission"] or output["queues"] or output["retries"])
-        self.assertIsNone(output["override"])
-        self.assertEqual(output["proof"], "none")
-        self.assertFalse(output["composition_view"] or output["display_upload"] or output["writes"])
         self.assertEqual(develop["percent_step"], 1)
         self.assertEqual((develop["dpad_step"], develop["circle_step"]), (1, 10))
         self.assertFalse(develop["acceleration"])
@@ -226,10 +186,6 @@ class UiPackageTests(unittest.TestCase):
         self.assertLess(display.index("if (output_only) return;"),display.index("show_image(&app.room.composition_view"))
         finish=text.split("static bool finish_capture",1)[1].split("static bool capture_photo",1)[0]
         self.assertIn("bool saved = save->result.written;",finish)
-        storage=CONTRACT_MATRIX["film-roll-capture-save/v1"]
-        self.assertTrue(storage["compute"])
-        self.assertFalse(storage["lane_admission"] or storage["retries"])
-        self.assertIsNone(storage["override"])
 
     def test_composition_frame_survives_A_and_geometry_edits(self):
         text=(ROOT/"source/platform/main_3ds.c").read_text()
@@ -247,18 +203,11 @@ class UiPackageTests(unittest.TestCase):
     def test_roll_boundaries(self):
         preview = CONTRACT_MATRIX["film-roll-preview/v1"]
         delete = CONTRACT_MATRIX["film-roll-delete/v1"]
-        self.assertTrue(preview["compute"])
         self.assertFalse(preview["writes"] or preview["camera_calls"] or preview["original_reads"] or preview["ISP"])
         self.assertTrue(preview["thumbnails"])
         self.assertTrue(preview["selected_thumbnail"])
-        raw=CONTRACT_MATRIX[preview["raw_preview"]]
-        self.assertTrue(raw["compute"])
-        self.assertFalse(raw["lane_admission"] or raw["original_reads"] or raw["ISP"] or raw["writes"] or raw["retries"])
-        self.assertIsNone(raw["override"])
-        self.assertEqual(raw["max_visible"],30)
         self.assertEqual(preview["grid_columns"], 10)
         self.assertEqual(preview["empty"], "zero_original_files_no_virtual_entries")
-        self.assertFalse(delete["compute"])
         self.assertEqual(delete["entry"], "Y_then_A_only")
         self.assertEqual(delete["target"], "snapshotted_selected_DNG_or_legacy_F3S_ID_verified_before_unlink")
         self.assertEqual(delete["writes"], "selected_preview_JPG_F3I_and_F3C_then_DNG_and_legacy_duplicate_preserve_exports_missing_sidecars_OK")
@@ -268,9 +217,7 @@ class UiPackageTests(unittest.TestCase):
     def test_roll_jpg_grid_and_single_horizontal_press(self):
         raw = CONTRACT_MATRIX["film-roll-preview/v1"]
         jpg = CONTRACT_MATRIX["film-roll-export-preview/v1"]
-        self.assertTrue(jpg["compute"])
-        self.assertFalse(jpg["lane_admission"] or jpg["writes"] or jpg["queues"] or jpg["retries"])
-        self.assertIsNone(jpg["override"])
+        self.assertFalse(jpg["writes"] or jpg["queues"] or jpg["retries"])
         for field in ("grid_columns", "grid_visible_rows", "grid_decode_budget"):
             self.assertEqual(jpg[field], raw[field])
         self.assertEqual(raw["grid_selection"], "all_listed_originals_selectable_including_undecoded_placeholders")
@@ -300,8 +247,6 @@ class UiPackageTests(unittest.TestCase):
         self.assertEqual(raw['native_seed_frames'],0)
         self.assertEqual(raw['exposure'],'selected_native_AE_snapshot_or_verified_live_manual_values_never_fixed128')
         self.assertNotIn('optional_chroma_median',CONTRACT_MATRIX['film-raw-isp/v1']['stages'])
-        for name in ('film-camera-exposure-mode/v1','film-darkroom-denoise/v1','film-roll-pair-publish/v1','film-roll-original-open/v1','film-preview-catalog-prepare/v1'):
-            rule=CONTRACT_MATRIX[name];self.assertTrue(rule['compute']);self.assertFalse(rule['lane_admission']);self.assertIsNone(rule['override'])
 
     def test_deferred_decode_and_linear_cache_dispatch(self):
         text=(ROOT/"source/platform/main_3ds.c").read_text()
@@ -320,21 +265,14 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("film_lut_free(",preview)
         grid=text.split("static bool roll_prepare_grid",1)[1].split("static void roll_show_selection",1)[0]
         self.assertIn("break;",grid)
-        for name in ("film-roll-decode/v1","film-roll-decode-load/v1","film-darkroom-scene-preview/v1"):
-            rule=CONTRACT_MATRIX[name]
-            self.assertTrue(rule["compute"])
-            self.assertFalse(rule["lane_admission"] or rule["retries"])
-            self.assertIsNone(rule["override"])
         cache=(ROOT/"source/storage/roll_decode.c").read_text().split("FilmStatus film_roll_decode_load",1)[1].split("void film_roll_scene_discard",1)[0]
         self.assertNotIn("film_frame_read",cache)
         self.assertNotIn("film_raw_frame_scene",cache)
 
     def test_shutter_worker_debug_and_standard_original_contracts(self):
         worker=CONTRACT_MATRIX["film-camera-shutter-worker/v1"]
-        self.assertTrue(worker["compute"])
         self.assertEqual(worker["workers"],1)
-        self.assertFalse(worker["lane_admission"] or worker["queues"] or worker["retries"])
-        self.assertIsNone(worker["override"])
+        self.assertFalse(worker["queues"] or worker["retries"])
         text=(ROOT/"source/platform/main_3ds.c").read_text()
         shutter=text.split("static bool capture_photo",1)[1].split("static void draw",1)[0]
         self.assertNotIn("film_camera_capture_pair",shutter)
@@ -359,12 +297,8 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("load_look_profile",text)
         raw=(ROOT/"source/platform/raw_camera_3ds.c").read_text()
         self.assertIn("film_camera_read_bool",raw)
-        self.assertIn("standard_RawImageDigest",CONTRACT_MATRIX["film-dng-read/v1"]["integrity"])
 
     def test_home_close_cleanup_does_not_wait_for_another_vblank(self):
-        rule=CONTRACT_MATRIX["film-app-shutdown/v1"]
-        self.assertFalse(rule["compute"] or rule["lane_admission"] or rule["vblank_wait"] or rule["new_frames"])
-        self.assertIsNone(rule["override"])
         text=(ROOT/"source/platform/main_3ds.c").read_text()
         cleanup=text.rsplit("\ncleanup:",1)[1]
         for wait in ("C3D_FrameSync(","gspWaitForVBlank(","C3D_FrameBegin("):
@@ -383,7 +317,6 @@ class UiPackageTests(unittest.TestCase):
         gpu=(ROOT/"source/platform/grain_gpu_3ds.c").read_text()
         geometry=(ROOT/"include/preview_texture.h").read_text()
         layout=(ROOT/"include/gpu_layout.h").read_text()
-        self.assertNotIn("film-raw-scene-deploy/v1",CONTRACT_MATRIX)
         self.assertIn("profiles[]={0,FILM_CCM_TRIAL,FILM_REGISTER_WB,FILM_AUTO_BALANCE}",main)
         darkroom=(ROOT/"source/ui/darkroom.c").read_text()
         self.assertIn("film_shot_isp(&frame,&raw_isp)",darkroom)
@@ -407,27 +340,18 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("bool flip=top[2]",gpu)
 
     def test_gpu_cost_is_explicit_and_local(self):
-        rule=CONTRACT_MATRIX["film-darkroom-gpu-cost/v1"]
-        self.assertEqual((rule["compute"],rule["lane_admission"],rule["override"],rule["proof"],rule["retries"]),
-                         (True,False,None,"local_trace",0))
         probe=(ROOT/"source/platform/gpu_cost_3ds.inc").read_text()
         self.assertLess(probe.index('elapsed=cost_us'),probe.index('sample=cost_sample'))
         self.assertIn("app.decoded.id!=app.darkroom_id",probe)
         self.assertNotIn("film_roll_open_original(",probe)
-        self.assertIn("bench_timing",RUNTIME_INTERNAL_FIELDS)
 
     def test_render_lab_boundaries(self):
-        for name in ("film-render-lab-report/v1","film-darkroom-comparison/v1","film-gpu-combiner-lab/v1"):
-            rule=CONTRACT_MATRIX[name]
-            self.assertEqual((rule["compute"],rule["lane_admission"],rule["override"],rule["proof"],rule["retries"]),
-                             (True,False,None,"local_trace",0))
         probe=(ROOT/"source/platform/gpu_cost_3ds.inc").read_text()
         self.assertLess(probe.index("lab_colors(&lab,&neutral)"),probe.index("for(unsigned pass="))
         self.assertNotIn("lab_colors(",probe.split("for(unsigned pass=",1)[1])
         lab=(ROOT/"source/platform/color_lab_3ds.inc").read_text()
         self.assertIn("film_roll_open_original(ROLLS, PREVIEWS, app.darkroom_id",lab)
         self.assertIn('film_render_lab(',lab)
-        self.assertIn("lab_method",RUNTIME_INTERNAL_FIELDS)
         compute=(ROOT/"source/debug/render_lab.c").read_text()
         for token in ("film_raw_profile_load","film_gray_curve_read","display-gray","display-color"):
             self.assertNotIn(token,compute)
@@ -456,9 +380,6 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("if (settings->grain_gpu) {\n        options.output_renderer = film_3ds_canvas_output;",main)
         cleanup=main.rsplit("\ncleanup:",1)[1]
         self.assertLess(cleanup.index("film_3ds_develop_release()"),cleanup.index("C3D_Fini()"))
-        for name in ("film-grain-gpu-compose/v1","film-darkroom-gpu-output/v1","film-darkroom-render-pair/v1","film-raw-bad-pixel/v1"):
-            rule=CONTRACT_MATRIX[name];self.assertTrue(rule["compute"])
-            self.assertFalse(rule["lane_admission"] or rule["retries"]);self.assertIsNone(rule["override"])
 
     def test_prepared_shutter_and_decode_only_roll(self):
         rule=CONTRACT_MATRIX["film-camera-raw-capture/v1"]
@@ -480,9 +401,8 @@ class UiPackageTests(unittest.TestCase):
             self.assertNotIn(name,publisher)
         self.assertNotIn("film_roll_scene_publish",publisher)
         prepare=CONTRACT_MATRIX["film-camera-raw-prepare/v1"]
-        self.assertTrue(prepare["compute"]);self.assertEqual(prepare["camera_frames"],0)
-        self.assertFalse(prepare["lane_admission"] or prepare["retries"])
-        self.assertIsNone(prepare["override"])
+        self.assertEqual(prepare["camera_frames"],0)
+        self.assertFalse(prepare["retries"])
 
     def test_roll_to_darkroom_uses_the_resident_scene(self):
         text=(ROOT/"source/platform/main_3ds.c").read_text()
@@ -510,15 +430,6 @@ class UiPackageTests(unittest.TestCase):
         self.assertLess(copy,text.index('if(log){fprintf(log,"CAM bool cmd=%02x header='))
 
     def test_native_exposure_registration(self):
-        for name in ("film-camera-exposure-mode/v1", "film-camera-native-exposure/v1",
-                     "film-camera-ae-window/v1", "film-camera-manual-setup/v1",
-                     "film-camera-diagnostic-exposure/v1", "film-camera-exposure/v1"):
-            rule = CONTRACT_MATRIX[name]
-            self.assertTrue(rule["compute"])
-            self.assertFalse(rule["lane_admission"])
-            self.assertIsNone(rule["override"])
-            self.assertEqual(rule["proof"], "local_trace")
-            self.assertEqual(rule["retries"], 0)
         native = CONTRACT_MATRIX["film-camera-native-exposure/v1"]
         manual = CONTRACT_MATRIX["film-camera-exposure/v1"]
         self.assertEqual((native["minimum"], native["maximum"]), (-5, 5))

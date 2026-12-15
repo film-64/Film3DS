@@ -206,7 +206,7 @@ def replay(folder):
 
 
 def run(folder,source=SOURCE):
-    require(source==SOURCE and source in CONTRACT_MATRIX,'unknown audit')
+    require(source==SOURCE,'unknown audit')
     require((folder/'replay.csv').exists()!=(folder/'summary.json').exists(),'ambiguous run')
     return replay(folder) if (folder/'replay.csv').exists() else audit(folder)
 

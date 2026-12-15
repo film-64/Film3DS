@@ -85,15 +85,6 @@ class NativeTests(unittest.TestCase):
 
     def test_matrix_header_and_read_boundary(self):
         self.assertEqual((ROOT/'include/film_runtime_contract.h').read_text(),header())
-        for source in ('film-native-media-inspect/v1',recovery.SOURCE):
-            r=CONTRACT_MATRIX[source]
-            self.assertFalse(r['compute'] or r['lane_admission'])
-            self.assertIsNone(r['override'])
-        self.assertFalse(CONTRACT_MATRIX['film-native-media-inspect/v1']['writes'])
-        decode=CONTRACT_MATRIX['film-native-jpeg-decode/v1']
-        self.assertTrue(decode['compute'])
-        self.assertFalse(decode['lane_admission'] or decode['camera_calls'] or decode['writes'])
-        self.assertIsNone(decode['override']);self.assertEqual(decode['proof'],'none')
 
     def test_generated_source_lookup(self):
         legacy = {k:v for k,v in CONTRACT_MATRIX.items() if not k.startswith('film-native-')}

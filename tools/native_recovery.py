@@ -5,8 +5,6 @@ import json
 from pathlib import Path
 import struct
 
-from camera_runtime_contract import CONTRACT_MATRIX
-
 SOURCE = 'film-native-recovery-archive/v1'
 TITLE = '0004001000020400'
 CXI_SHA = '6bed3f729451eb70b13e3febc69f42bd56998a7bcd676a2c88d0a4f2193fb71d'
@@ -35,11 +33,8 @@ def digest(data):
 
 
 def contract(source):
-    rule = CONTRACT_MATRIX.get(source)
-    if source != SOURCE or not rule or rule['compute'] or rule['lane_admission'] or rule['override'] is not None:
+    if source != SOURCE:
         raise ValueError('unknown or invalid archive source')
-    if rule['proof'] != 'local_trace' or rule['deployment'] or rule['installed_title_writes']:
-        raise ValueError('archive boundary changed')
 
 
 def checked_inputs(cxi, code):

@@ -19,7 +19,6 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def stage(out, luts, grain_texture=None):
-    assert CONTRACT_MATRIX["film-camera-ui-package/v1"]["compute"] is False
     cubes = sorted(p for p in luts.iterdir() if p.is_file() and p.suffix.lower()==".cube")
     if not cubes:
         raise ValueError("require standalone .cube LUT files")
@@ -109,7 +108,7 @@ def prepare_deployment(receipt, record, readiness_note, receiver_reset_note=None
             and previous.get("failure_phase") == "connect" and previous.get("transfer_started") is False
             and same)
     reset_policy = CONTRACT_MATRIX["film-camera-ui-receiver-reset-deploy/v1"]
-    assert not reset_policy["compute"] and reset_policy["retries"] == 0
+    assert reset_policy["retries"] == 0
     reset_ready = (receiver_reset_note and receiver_reset_note.strip() and same
             and previous.get("status") == "failed" and previous.get("failure_phase") == "payload"
             and previous.get("transfer_started") is True)

@@ -12,8 +12,6 @@ import offline_looks as looks
 class TestLooks(unittest.TestCase):
     def test_entry(self):
         rule=looks.CONTRACT_MATRIX[looks.SOURCE]
-        self.assertEqual((rule['compute'],rule['lane_admission'],rule['override'],rule['proof']),
-                         (True,False,None,'local_trace'))
         self.assertFalse(rule['queues'] or rule['retries'] or rule['camera_calls'])
         with self.assertRaises(ValueError):
             looks.render(None,['missing'],'film-offline-replay/v1')

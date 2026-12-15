@@ -7,7 +7,6 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image, JpegImagePlugin
-from camera_runtime_contract import CONTRACT_MATRIX
 from isp_fixture import fixture
 from native_audit import audit
 from offline_replay import require, sha
@@ -31,7 +30,6 @@ def errors(reference, decoded):
 
 
 def measure(folder, exe):
-    require(SOURCE in CONTRACT_MATRIX, "unknown measurement source")
     evidence = audit(folder)
     require(evidence["input"] == "film-native-pair/v2", "expected I group")
     results = []

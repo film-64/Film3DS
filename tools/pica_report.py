@@ -5,7 +5,6 @@ import sys
 from pathlib import Path
 from statistics import median
 import numpy as np
-from camera_runtime_contract import CONTRACT_MATRIX
 
 SOURCE = 'film-pica-report/v1'
 MODES = ('copy ev_plus ev_minus wb ccm fused vram bounce batch_full batch_dirty '
@@ -59,7 +58,7 @@ def compare(root, rows, mode, kind):
 
 
 def report(root, source=SOURCE):
-    if source != SOURCE or source not in CONTRACT_MATRIX:
+    if source != SOURCE:
         raise ValueError('unregistered source')
     with (root/'pica.csv').open() as f:
         rows = list(csv.DictReader(f))

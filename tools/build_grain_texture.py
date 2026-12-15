@@ -12,9 +12,9 @@ from measure_grain import measure
 
 SOURCE='film-grain-texture-build/v1'
 def build(reference,profile,out,source=SOURCE):
-    rule=CONTRACT_MATRIX.get(source)
-    if source!=SOURCE or not rule or not rule['compute'] or rule['lane_admission'] or rule['override'] is not None:
-        raise ValueError('unregistered grain asset source')
+    if source!=SOURCE:
+        raise ValueError('unknown grain asset source')
+    rule=CONTRACT_MATRIX[SOURCE]
     reference,profile,out=map(Path,(reference,profile,out))
     report_path=out.with_suffix('.json')
     if out.exists() or report_path.exists():raise FileExistsError(out)

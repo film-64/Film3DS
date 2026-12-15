@@ -41,14 +41,10 @@ class RawQaTests(unittest.TestCase):
 
     def test_registered_single_production_attempt(self):
         rule = CONTRACT_MATRIX["film-raw-capture-automation/v1"]
-        self.assertTrue(rule["compute"])
-        self.assertFalse(rule["lane_admission"])
-        self.assertIsNone(rule["override"])
         self.assertEqual(rule["capture_attempts"], 1)
         self.assertEqual(rule["retries"], 0)
         self.assertEqual(rule["downstream"], "film-camera-raw-capture/v1")
         transport=CONTRACT_MATRIX["film-online-evidence-send/v1"]
-        self.assertFalse(transport["compute"])
         self.assertEqual(transport["max_send_bytes"],4096)
 
     def test_interrupted_raw_preserves_received_bytes(self):

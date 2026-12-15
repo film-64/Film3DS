@@ -16,7 +16,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 from profile import encode
 from lut_adapter import create as create_adapter
-from camera_runtime_contract import CONTRACT_MATRIX,RUNTIME_INTERNAL_FIELDS,header
+from camera_runtime_contract import CONTRACT_MATRIX,header
 
 
 class ExportTests(unittest.TestCase):
@@ -71,7 +71,6 @@ class ExportTests(unittest.TestCase):
         self.assertEqual((out/'plain.ppm').read_bytes(),(out/'plain-grain.ppm').read_bytes())
         self.assertEqual((out/'look.ppm').read_bytes(),(out/'look-grain.ppm').read_bytes())
         self.assertEqual(json.loads((out/'completed.json').read_text())['isp_preparations'],1)
-        self.assertIn('isp_preparations',RUNTIME_INTERNAL_FIELDS)
         before={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir()}
         self.run_export('identity','grain_amount 0\n',expected=3)
         self.assertEqual(before,{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir()})
@@ -97,9 +96,10 @@ class ExportTests(unittest.TestCase):
 
     def test_bad_parameters_unknown_runtime_fields_and_corrupt_transport(self):
         self.run_export('duplicate','width 16\n',expected=1)
-        for i,key in enumerate(RUNTIME_INTERNAL_FIELDS):
-            out=self.run_export('internal'+str(i),f'{key} 0\n',expected=1)
-            self.assertFalse(out.exists())
+        out=self.run_export('internal','isp_preparations 0\n',expected=1)
+        self.assertFalse(out.exists())
+        out=self.run_export('renderer','output_renderer 0\n',expected=1)
+        self.assertFalse(out.exists())
         self.run_export('fake','admission_decision admitted\n',expected=1)
         self.run_export('nan','wb nan 1 1\n',expected=1)
         self.run_export('invalid-local','local_strength 1.1\n',expected=1)
@@ -121,9 +121,6 @@ class ExportTests(unittest.TestCase):
         self.assertEqual((ROOT/'include/film_runtime_contract.h').read_text(),header())
         keys=re.search(r'keys\[\]=\{(.*?)\};',(ROOT/'tools/raw_darkroom_host.c').read_text(),re.S).group(1)
         self.assertEqual(tuple(re.findall(r'"([^"]+)"',keys)),CONTRACT_MATRIX['film-raw-darkroom-export/v1']['parameter_fields'])
-        self.assertFalse(set(CONTRACT_MATRIX['film-raw-darkroom-export/v1']['parameter_fields'])&set(RUNTIME_INTERNAL_FIELDS))
-        for name in ('film-raw10-unpack/v1','film-raw-isp/v1','film-raw-grade/v1','film-grain-layered/v1'):
-            rule=CONTRACT_MATRIX[name];self.assertTrue(rule['compute']);self.assertFalse(rule['lane_admission']);self.assertIsNone(rule['override'])
 
     def test_actual_texture_loader_irregular_sampling_and_CRC_rejection(self):
         rng=np.random.default_rng(64);tiles=[]

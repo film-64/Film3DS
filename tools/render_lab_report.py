@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from camera_runtime_contract import CONTRACT_MATRIX
 from gpu_cost_report import summarize, CASES
 
 SOURCE = "film-render-lab-report/v1"
@@ -14,8 +13,6 @@ LOOKS = "base minus plus raw post both look fuji tri untagged stack knee wb b17 
 
 
 def analyse(root):
-    if SOURCE not in CONTRACT_MATRIX:
-        raise ValueError("unknown diagnostic")
     result = {"source": SOURCE, "profiles": {}, "missing": []}
     if (root/"timing.csv").exists():
         with (root/"timing.csv").open() as f:

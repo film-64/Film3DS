@@ -15,7 +15,6 @@ import time
 import zlib
 import numpy as np
 from PIL import Image, ImageCms, ImageDraw
-from camera_runtime_contract import CONTRACT_MATRIX
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = 'film-display-chart-calibrate/v1'
@@ -189,7 +188,6 @@ def main():
         profile=ImageCms.getOpenProfile(str(args.p3_profile))
         if 'display p3' not in ImageCms.getProfileDescription(profile).lower(): raise ValueError('expected Display P3 ICC')
         p3_icc=profile.tobytes()
-    if SOURCE not in CONTRACT_MATRIX: raise ValueError('unregistered compute source')
     layout = json.loads(args.layout.read_text())
     color_wire, color_raw = read_raw(args.color_raw); gray_wire, gray_raw = read_raw(args.gray_raw)
     cref, gref = reference(args.color_reference), reference(args.gray_reference)

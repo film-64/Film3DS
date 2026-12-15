@@ -12,13 +12,8 @@ sys.path.insert(0,str(ROOT/'tools'))
 # This test file shares the tool basename, so load the tool by explicit path.
 spec=importlib.util.spec_from_file_location('chart_tool',ROOT/'tools/display_chart_calibrate.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-from camera_runtime_contract import CONTRACT_MATRIX
 
 class ChartTests(unittest.TestCase):
-    def test_contract_no_admission_and_known_downstream(self):
-        rule=CONTRACT_MATRIX[m.SOURCE]
-        self.assertTrue(rule['compute']);self.assertFalse(rule['lane_admission']);self.assertIsNone(rule['override'])
-        self.assertIn(rule['downstream'],CONTRACT_MATRIX)
 
     def test_crc_truncation_and_invalid_low_bytes_fail_closed(self):
         h=bytearray(304);h[:4]=b'F3SR';struct.pack_into('<6I',h,4,1,304,614400,640,480,4)

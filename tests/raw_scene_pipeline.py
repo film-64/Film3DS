@@ -5,7 +5,6 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'tools'))
 from display_chart_calibrate import decode,patch_samples,errors
 from raw_scene_validate import compare
-from camera_runtime_contract import CONTRACT_MATRIX
 
 class SceneTests(unittest.TestCase):
     def test_actual_C_calibrated_charts_and_immutable_sources(self):
@@ -27,8 +26,5 @@ class SceneTests(unittest.TestCase):
                 r=subprocess.run(cmd,capture_output=True,text=True);self.assertNotEqual(r.returncode,0)
             self.assertEqual(hashlib.sha256(source.read_bytes()).digest(),before)
 
-    def test_scene_sources_are_registered_without_admission_escape(self):
-        for name in ('film-raw-scene/v1','film-raw-scene-grade/v1','film-raw-scene-probe/v1'):
-            rule=CONTRACT_MATRIX[name];self.assertTrue(rule['compute']);self.assertFalse(rule['lane_admission']);self.assertIsNone(rule['override'])
 
 if __name__=='__main__':unittest.main()

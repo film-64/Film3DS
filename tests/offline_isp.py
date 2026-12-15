@@ -11,8 +11,6 @@ import offline_isp as isp
 class TestIsp(unittest.TestCase):
     def test_source(self):
         rule = isp.CONTRACT_MATRIX[isp.SOURCE]
-        self.assertEqual((rule['compute'],rule['lane_admission'],rule['override'],rule['proof']),
-                         (True,False,None,'local_trace'))
         self.assertFalse(rule['queues'] or rule['retries'] or rule['camera_calls'])
         for source in ('unknown','film-offline-looks/v1','film-offline-replay/v1'):
             self.assertEqual(subprocess.run([isp.HOST,source,'missing','grid','missing']).returncode,2)

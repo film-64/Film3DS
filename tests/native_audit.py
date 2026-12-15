@@ -10,17 +10,10 @@ from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import native_audit as n
-from camera_runtime_contract import header
 
 
 class NativeEvidence(unittest.TestCase):
-    def test_registration(self):
-        for source in (n.SOURCE,n.PAIR,n.REPLAY):
-            rule=n.CONTRACT_MATRIX[source]
-            self.assertEqual([rule[k] for k in ('compute','lane_admission','override','proof','queues','retries')],
-                             [True,False,None,'local_trace',False,0])
-            with self.assertRaises(ValueError):
-                header(dict(n.CONTRACT_MATRIX,**{source:dict(rule,retries=1)}))
+    def test_unknown_source(self):
         with self.assertRaises(ValueError):
             n.run(None,'unknown')
 

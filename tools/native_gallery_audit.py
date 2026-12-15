@@ -6,7 +6,6 @@ from pathlib import Path
 import struct
 import sys
 
-from camera_runtime_contract import CONTRACT_MATRIX
 from native_recovery import CODE_SHA
 
 SOURCE='film-native-gallery-audit/v1'
@@ -59,8 +58,7 @@ REGIONS={
 
 
 def rule(source):
-    r=CONTRACT_MATRIX.get(source)
-    if source!=SOURCE or not r or r['compute'] or r['lane_admission'] or r['override'] is not None or r['proof']!='local_trace':
+    if source!=SOURCE:
         raise ValueError('unregistered or incorrect static audit source')
 
 

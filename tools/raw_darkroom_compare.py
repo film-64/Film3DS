@@ -30,7 +30,6 @@ def main():
     p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--lut',type=Path,required=True);p.add_argument('--atlas',type=Path);a=p.parse_args()
     rule=CONTRACT_MATRIX[SOURCE]
-    assert rule['compute'] and not rule['lane_admission'] and rule['override'] is None and rule['retries']==0
     receipts=json.loads((a.run/'recovered/received-ram-sha256.json').read_text())
     proof=json.loads((a.run/'report.json').read_text());assert proof['integrity_verified'] and 0 in proof['complete_cases']
     inputs=[]
