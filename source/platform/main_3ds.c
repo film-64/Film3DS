@@ -771,35 +771,6 @@ static void decode_roll_step(void)
     else if (!batch->decode_active && !app.batch_develop) update_status("Decoded; A: darkroom",FILM_OK,0);
 }
 
-static void apply_raw_curve_preset(unsigned selected)
-{
-    const FilmExposureCurve *curve=selected?&app.shot_matrix.shot:&app.shot_matrix.neutral;
-    FilmDevelopOptions options={0};
-    if(film_exposure_curve_apply(curve,&app.settings.recipe,&options)!=FILM_OK)return;
-    app.settings.raw_shadows=options.raw_shadows;
-    app.settings.raw_midtones=options.raw_midtones;
-    app.settings.raw_highlights=options.raw_highlights;
-    app.settings.raw_shoulder=options.raw_shoulder;
-    app.settings.raw_local=0;
-    app.settings.shot_curve_mode=selected;
-}
-
-static FilmStatus read_shot_reference(const FilmRollPair *pair, const FilmRawScene *scene, FilmExposureMatrix *out)
-{
-    if (pair->format != FILM_RAW10_RGGB) return FILM_STATE;
-    FilmExposureMatrix reference = {0};
-    FilmStatus status = film_exposure_matrix_read("film-exposure-matrix-read/v1", PREVIEWS,
-        pair->id, pair->source_crc, &reference);
-    if (status == FILM_OK && !reference.fitted) {
-        FilmStatus gray = film_gray_pair_verify("film-gray-pair-verify/v1", PREVIEWS,
-                                               pair->id, pair->source_crc);
-        if (gray != FILM_IO) return FILM_STATE;
-        status = film_exposure_matrix_fit("film-exposure-matrix-fit/v1", &reference, scene);
-    }
-    if (status == FILM_OK) *out = reference;
-    return status;
-}
-
 static void sync_darkroom(void)
 {
     if (app.ui.page != FILM_DARKROOM) return;
@@ -823,7 +794,7 @@ static void sync_darkroom(void)
     app.shot_matrix=film_exposure_matrix_default();
     app.settings.shot_curve_mode=0;
     if (status == FILM_OK && app.roll_preview_format == FILM_RAW10_RGGB) {
-        apply_raw_curve_preset(0);
+        film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 0);
     }
     app.presets[0] = app.settings;
     if (app.darkroom_preset) app.settings = app.presets[app.darkroom_preset];
@@ -833,11 +804,6 @@ static void sync_darkroom(void)
         update_status("Roll SELECT: decode first", status, 0);
     }
     film_frame_free(&frame);
-}
-
-static unsigned raw_scene_key(const FilmDarkroomPreset *preset)
-{
-    return preset->raw_calibration | ((unsigned)lroundf(100* preset->chroma_denoise)<<8);
 }
 
 static void change_darkroom_look(int direction)
@@ -921,11 +887,11 @@ static void adjust_darkroom(int direction)
     if (curve_edit && app.darkroom_ready && app.settings.shot_curve_mode == 1) {
         if (app.decoded.id != app.darkroom_id ||
             !app.shot_matrix.fitted ||
-            app.decoded.calibration != raw_scene_key(&app.settings)) {
+            app.decoded.calibration != film_darkroom_scene_key(&app.settings)) {
             snprintf(app.status, sizeof app.status, "Press A to load Shot before editing");
             return;
         }
-        apply_raw_curve_preset(1);
+        film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 1);
     }
     bool geometry=film_darkroom_geometry_row(app.room.row);
     if (!geometry) film_darkroom_discard(&app.room);
@@ -949,7 +915,7 @@ static void adjust_darkroom(int direction)
             if (target) {
                 app.settings.shot_curve_mode = target;
                 snprintf(app.status, sizeof app.status, "%s selected; A: preview",target==3?"Meter":"Shot");
-            } else apply_raw_curve_preset(0);
+            } else film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 0);
         }
     }
     else film_darkroom_adjust_preset(&app.settings, app.room.row, direction);
@@ -1253,43 +1219,6 @@ static FilmStatus cost_cpu_output(const char *source,const FilmDevelopCanvas *ca
     return s;
 }
 
-/* Rebuild only on a cache miss. Keep the previous scene until the new
- * original, calibration and gain are known to be usable. */
-static FilmStatus rebuild_raw_scene(FilmDarkroom *room, unsigned id, FilmRawScene *scene,
-                                    unsigned calibration, float denoise, FilmRollPair *pair)
-{
-    FilmFrame frame = {0};
-    FilmStatus status = film_roll_open_original(ROLLS, PREVIEWS, id, &frame, pair);
-    if (status != FILM_OK) return status;
-
-    FilmRawIsp raw_isp;
-    FilmDevelopOptions input = {.raw_denoise = denoise};
-    if (calibration == FILM_CCM_TRIAL) {
-        status = film_raw_ccm_trial("film-raw-ccm-trial/v1", &raw_isp);
-        input.raw_isp = &raw_isp;
-    } else if (calibration == FILM_REGISTER_WB) {
-        status = film_shot_isp(&frame,&raw_isp);
-        input.raw_isp = &raw_isp;
-        if (status != FILM_OK)
-            room->failure_phase = frame.shot_wb[1] ? "Shot CCM unavailable" : "Shot WB unavailable";
-    }
-    if (status == FILM_OK && denoise > 0 &&
-        !film_raw_noise_supported(frame.exposure_words[2], frame.exposure_words[5])) {
-        room->failure_phase = "RAW NR gain unavailable";
-        status = FILM_UNSUPPORTED;
-    }
-    if (status == FILM_OK) {
-        if (room == &app.room) app.shot_matrix = film_exposure_matrix_default();
-        film_raw_scene_free(scene);
-        status = film_raw_frame_scene(&frame, &input, scene);
-        if (status == FILM_OK && calibration == FILM_AUTO_BALANCE)
-            status = film_scene_auto_balance(scene);
-        if (status != FILM_OK) film_raw_scene_free(scene);
-    }
-    film_frame_free(&frame);
-    return status;
-}
-
 static FilmStatus resolve_grain(FilmDevelopOptions *options)
 {
     static FilmGrainProfile profiles[FILM_GRAIN_COUNT];
@@ -1317,44 +1246,19 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
     uint64_t started = timed ? shutter_ticks() : 0;
     FilmGpuOutputTiming gpu = {0};
     FilmFrame frame = {0};
-    FilmRollPair pair = {0};
     FilmRawScene half = {0};
     const FilmLut *lut = NULL;
     FilmCameraColor camera_color;
     FilmDevelopOptions options = {0};
     bool raw = format == FILM_RAW10_RGGB;
     bool use_half = raw && !output_only && bench_timing && !interactive;
-    FilmStatus status = FILM_OK;
     if (raw) {
         if (!scene || !scene->pixels || !calibration) return FILM_STATE;
         if (!film_darkroom_isp_valid(settings.raw_calibration)) return FILM_INVALID;
-        unsigned isp_key = raw_scene_key(&settings);
-        if (*calibration != isp_key) {
-            status = rebuild_raw_scene(room, id, scene, settings.raw_calibration, (isp_key >> 8) * .01f, &pair);
-            if (status == FILM_OK) *calibration = isp_key;
-            else if (interactive && !scene->pixels) { app.decoded.id = 0; app.darkroom_ready = false; }
-        }
-    } else status = film_roll_open_original(ROLLS, PREVIEWS, id, &frame, &pair);
-    FilmExposureMatrix reference = interactive ? app.shot_matrix : film_exposure_matrix_default();
-    bool shot = raw && settings.shot_curve_mode == 1;
-    bool grain = settings.recipe.grain_amount > 0;
-    if (status == FILM_OK && raw && pair.id != id && (grain || (shot && !reference.fitted))) {
-        status = film_roll_pair_index("film-roll-pair-index/v1", PREVIEWS, id, &pair);
-        if (status != FILM_OK && !grain) {
-            room->failure_phase = "Shot reference";
-            status = FILM_STATE;
-        }
     }
-    if (status == FILM_OK) {
-        if (shot && !reference.fitted) status = read_shot_reference(&pair, scene, &reference);
-        if (status == FILM_OK)
-            status = film_darkroom_prepare(&settings, raw ? scene : NULL, &reference, &frame.recipe, &options);
-        if (shot && status != FILM_OK) room->failure_phase = "Shot reference";
-        if (shot && status == FILM_OK && interactive) app.shot_matrix = reference;
-    }
-    if (status == FILM_OK && grain)
-        frame.recipe.grain_seed = film_grain_seed(frame.recipe.grain_seed,
-            pair.source_crc, id);
+    FilmStatus status = film_darkroom_prepare_original(ROLLS, PREVIEWS, room, id, format, scene,
+        calibration, &settings, interactive ? &app.shot_matrix : NULL, &frame, &options);
+    if (interactive && raw && !scene->pixels) { app.decoded.id = 0; app.darkroom_ready = false; }
     if (status == FILM_OK) status = film_lut_catalog_resolve(&app.look_catalog, &app.preview_lut, app.preview_lut_key,
                                                   &frame.recipe, &lut, app.log);
     if (status == FILM_OK && !raw)
@@ -1426,7 +1330,7 @@ static void preview_darkroom(bool output_only)
         return;
     }
     if (app.roll_preview_format == FILM_RAW10_RGGB && app.settings.shot_curve_mode == 1)
-        apply_raw_curve_preset(1);
+        film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 1);
     if (output_only) return;
     show_image(&app.room.composition_view, FILM_601_FULL);
     const FilmRecipe *recipe = &app.room.recipe;

@@ -31,6 +31,8 @@ typedef struct {
  * Backend callbacks and file-backed resources are supplied by the caller afterwards. */
 FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *, const FilmRawScene *,
                                  const FilmExposureMatrix *, FilmRecipe *, FilmDevelopOptions *);
+void film_darkroom_apply_raw_curve_preset(FilmDarkroomPreset *, const FilmExposureMatrix *, unsigned selected);
+unsigned film_darkroom_scene_key(const FilmDarkroomPreset *);
 FilmDarkroomPreset film_darkroom_preset_default(void);
 void film_darkroom_preset_normalize(FilmDarkroomPreset *);
 bool film_darkroom_preset_is_default(const FilmDarkroomPreset *);
@@ -55,6 +57,12 @@ typedef struct {
     FilmWhiteBalance pending_wb;
     const char *failure_phase;
 } FilmDarkroom;
+/* Prepare verified source and recipe before attaching platform rendering resources.
+ * A non-NULL resident_reference is reset only when rebuilding the resident scene. */
+FilmStatus film_darkroom_prepare_original(const char *originals, const char *previews,
+    FilmDarkroom *room, unsigned id, FilmPixelFormat format, FilmRawScene *scene,
+    unsigned *calibration, const FilmDarkroomPreset *settings,
+    FilmExposureMatrix *resident_reference, FilmFrame *frame, FilmDevelopOptions *options);
 typedef enum { DARKROOM_INPUT_NONE, DARKROOM_INPUT_SAVE, DARKROOM_INPUT_CONTINUE } FilmDarkroomInput;
 
 const char *film_darkroom_label(FilmDarkroomRow row);
