@@ -35,7 +35,7 @@ static FilmStatus lab_colors(FilmRenderLab *lab,FilmRawScene *uncalibrated)
         selected.samples?&selected:NULL,fuji.samples?&fuji:NULL);
     film_lut_free(&selected);
     film_lut_free(&fuji);
-    if(!lab->cancelled && app.decoded_calibration){
+    if(!lab->cancelled && app.decoded.calibration){
         FilmStatus decode=film_raw_frame_scene(&frame,NULL,uncalibrated);
         if(decode!=FILM_OK)s=decode;
     }

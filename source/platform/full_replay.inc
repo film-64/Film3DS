@@ -6,7 +6,7 @@ static void full_replay(const char *source,C3D_RenderTarget *top,C3D_RenderTarge
     memset(app.probe_rows,0,sizeof app.probe_rows);
     char *msg=app.probe_rows[0];
     unsigned id=app.darkroom_id,look=film_lut_catalog_find(&app.look_catalog, app.settings.recipe.lut_id);
-    if(!id||app.decoded_id!=id||app.roll_preview_format!=FILM_RAW10_RGGB||!look){
+    if(!id||app.decoded.id!=id||app.roll_preview_format!=FILM_RAW10_RGGB||!look){
         strcpy(msg,"Select LUT and preview DNG first");return;
     }
     char dir[112],path[160];

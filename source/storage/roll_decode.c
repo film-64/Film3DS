@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 /* Local, versioned, IEEE float32 little-endian scene cache. No recipe,
@@ -149,4 +150,51 @@ FilmStatus film_roll_decode_load(const char *source,const char *originals,const 
     }
     if(s==FILM_OK)*out=(FilmRawScene){pair.width,pair.height,pixels};else free(pixels);
     return s;
+}
+
+void film_roll_scene_discard(FilmRollScene *cache)
+{
+    film_raw_scene_free(&cache->scene);
+    cache->id = 0;
+    cache->calibration = 0;
+}
+
+FilmStatus film_roll_scene_load(const char *originals, const char *previews, unsigned id,
+                                FilmRollScene *cache, FilmPixelFormat *format, FilmFrame *frame)
+{
+    if (!cache || !format || !frame || !id) return FILM_INVALID;
+    if (cache->id == id && cache->scene.pixels) {
+        *format = FILM_RAW10_RGGB;
+        frame->recipe = cache->recipe;
+        frame->source.width = cache->scene.width;
+        frame->source.height = cache->scene.height;
+        return FILM_OK;
+    }
+
+    film_roll_scene_discard(cache);
+    FilmRollPair pair = {0};
+    FilmStatus status = film_roll_pair_index("film-roll-pair-index/v1", previews, id, &pair);
+    if (status != FILM_OK) return status;
+    *format = pair.format;
+    bool raw = pair.format == FILM_RAW10_RGGB;
+    if (raw) {
+        status = film_roll_decode_load("film-roll-decode-load/v1", originals, previews, id, &cache->scene);
+        if (status != FILM_OK) return status;
+    }
+
+    char path[512];
+    status = film_roll_original_path(path, sizeof path, originals, id);
+    if (status != FILM_OK) return status;
+    /* Standard DNG uses the default recipe. Legacy F3S embeds its own. */
+    if (!raw || !strcasecmp(path + strlen(path) - 4, ".F3S")) {
+        status = film_roll_read_paired_frame(path, &pair, frame);
+        if (status != FILM_OK) return status;
+    }
+    if (raw) {
+        cache->id = id;
+        cache->recipe = frame->recipe;
+        frame->source.width = pair.width;
+        frame->source.height = pair.height;
+    }
+    return FILM_OK;
 }

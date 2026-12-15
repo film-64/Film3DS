@@ -29,7 +29,7 @@ static void gpu_cost_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTa
     memset(app.probe_rows,0,sizeof app.probe_rows);
     char *msg=app.probe_rows[0];
     if(!app.darkroom_ready || app.roll_preview_format!=FILM_RAW10_RGGB ||
-       app.decoded_id!=app.darkroom_id || !app.decoded_scene.pixels){
+       app.decoded.id!=app.darkroom_id || !app.decoded.scene.pixels){
         strcpy(msg,"Preview a RAW with A first");return;
     }
     char dir[112],path[144];
@@ -43,7 +43,7 @@ static void gpu_cost_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTa
     FilmRenderLab lab={.dir=dir,.now_us=lab_now,.next=lab_next};
     FilmRawScene neutral={0};
     FilmStatus colors=lab_colors(&lab,&neutral);
-    FilmRawScene *input=app.decoded_calibration?&neutral:&app.decoded_scene;
+    FilmRawScene *input=app.decoded.calibration?&neutral:&app.decoded.scene;
     lab_top=lab_bottom=NULL;
     if(lab.cancelled || !input->pixels){
         strcpy(msg,lab.cancelled?"Stopped during color tests":"No uncalibrated RAW available");

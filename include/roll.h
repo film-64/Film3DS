@@ -47,6 +47,18 @@ int film_roll_decode_last_errno(void);
 const char *film_roll_pair_publish_last_stage(void);
 FilmStatus film_roll_decode(const char *,const char *,const char *,unsigned,FilmRawScene *,FilmRecipe *);
 FilmStatus film_roll_decode_load(const char *,const char *,const char *,unsigned,FilmRawScene *);
+/* Resident decoded RAW scene. Its calibration key belongs to these pixels.
+ * The caller initializes the cache to zero and discards it when leaving a photo. */
+typedef struct {
+    FilmRawScene scene;
+    unsigned id, calibration;
+    FilmRecipe recipe;
+} FilmRollScene;
+void film_roll_scene_discard(FilmRollScene *);
+/* frame must be empty, with its default recipe initialized by the caller.
+ * A resident hit never touches storage. The caller discards on failure. */
+FilmStatus film_roll_scene_load(const char *originals, const char *previews, unsigned id,
+                                FilmRollScene *, FilmPixelFormat *, FilmFrame *);
 FilmStatus film_roll_pair_index(const char *,const char *,unsigned,FilmRollPair *);
 /* Stable source binding used by F3I and the optional F3EM RAW look record. */
 uint32_t film_roll_frame_crc(const FilmFrame *);

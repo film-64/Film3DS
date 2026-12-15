@@ -105,9 +105,7 @@ typedef struct {
     FilmDarkroom room;
     FilmRoll roll;
     FilmRollDecode roll_decode;
-    FilmRawScene decoded_scene;
-    unsigned decoded_id,decoded_calibration;
-    FilmRecipe decoded_recipe;
+    FilmRollScene decoded;
     FilmExposureMatrix shot_matrix;
     unsigned source_width, source_height;
     FilmGrainTexture grain_texture;
@@ -543,20 +541,13 @@ static bool roll_prepare_grid(void)
     }
     return changed;
 }
-static void discard_decoded_scene(void)
-{
-    film_raw_scene_free(&app.decoded_scene);
-    app.decoded_id = 0;
-    app.decoded_calibration = 0;
-}
-
 static void roll_show_selection(void)
 {
     if (app.ui.page == FILM_ROLL && app.roll_jpg) return;
     film_roll_sync(&app.roll,&app.ui);
     if(!app.ui.photos){app.image_width=app.image_height=app.roll_preview_id=0;app.roll_preview_format=0;app.roll_file_name[0]=0;return;}
     unsigned id=app.photos[app.ui.selection];
-    if(app.decoded_id&&app.decoded_id!=id){discard_decoded_scene();app.darkroom_id=0;}
+    if(app.decoded.id&&app.decoded.id!=id){film_roll_scene_discard(&app.decoded);app.darkroom_id=0;}
     if(app.roll_preview_id==id)return;
     char original[64] = {0};
     if (film_roll_original_path(original, sizeof original, ROLLS, id) != FILM_OK) original[0] = 0;
@@ -681,7 +672,7 @@ static void roll_delete_input(u32 keys)
     int delete_errno=status==FILM_IO?errno:0;
     if (status==FILM_OK) {
         app.roll_preview_id=0;app.roll_decode.decode_selection[id]=false;
-        discard_decoded_scene();
+        film_roll_scene_discard(&app.decoded);
         film_darkroom_discard(&app.room);app.darkroom_id=0;app.darkroom_ready=false;
         roll_show_selection();
         snprintf(app.status,sizeof app.status,"Original deleted; %u photos",app.ui.photos);
@@ -747,17 +738,17 @@ static void decode_roll_step(void)
 {
     FilmRollDecode *batch=&app.roll_decode;
     unsigned id=batch->decode_ids[batch->decode_position];
-    discard_decoded_scene();
+    film_roll_scene_discard(&app.decoded);
     bool selected=id==app.photos[app.ui.selection];
     FilmRawScene temporary = {0};
-    FilmRawScene *scene = selected ? &app.decoded_scene : &temporary;
+    FilmRawScene *scene = selected ? &app.decoded.scene : &temporary;
     FilmStatus status=film_roll_decode("film-roll-decode/v1",ROLLS,PREVIEWS,id,
-        selected || app.batch_develop ? scene : NULL,selected?&app.decoded_recipe:NULL);
+        selected || app.batch_develop ? scene : NULL,selected?&app.decoded.recipe:NULL);
     bool decoded = status == FILM_OK;
-    if(decoded&&app.decoded_scene.pixels){app.decoded_id=id;}
+    if(decoded&&app.decoded.scene.pixels){app.decoded.id=id;}
     if (decoded && app.batch_develop) {
         unsigned calibration = 0;
-        status = develop_roll_preset(id, scene, selected ? &app.decoded_calibration : &calibration);
+        status = develop_roll_preset(id, scene, selected ? &app.decoded.calibration : &calibration);
     }
     film_raw_scene_free(&temporary);
     film_roll_decode_advance(batch,status==FILM_OK);
@@ -809,44 +800,6 @@ static FilmStatus read_shot_reference(const FilmRollPair *pair, const FilmRawSce
     return status;
 }
 
-static FilmStatus load_darkroom_source(unsigned id, FilmFrame *frame)
-{
-    if (app.decoded_id == id && app.decoded_scene.pixels) {
-        app.roll_preview_format = FILM_RAW10_RGGB;
-        frame->recipe = app.decoded_recipe;
-        frame->source.width = app.decoded_scene.width;
-        frame->source.height = app.decoded_scene.height;
-        return FILM_OK;
-    }
-
-    discard_decoded_scene();
-    FilmRollPair pair = {0};
-    FilmStatus status = film_roll_pair_index("film-roll-pair-index/v1", PREVIEWS, id, &pair);
-    if (status != FILM_OK) return status;
-    app.roll_preview_format = pair.format;
-    bool raw = pair.format == FILM_RAW10_RGGB;
-    if (raw) {
-        status = film_roll_decode_load("film-roll-decode-load/v1", ROLLS, PREVIEWS, id, &app.decoded_scene);
-        if (status != FILM_OK) return status;
-    }
-
-    char path[64];
-    status = film_roll_original_path(path, sizeof path, ROLLS, id);
-    if (status != FILM_OK) return status;
-    /* Standard DNG uses the default recipe. Legacy F3S embeds its own. */
-    if (!raw || !strcasecmp(path + strlen(path) - 4, ".F3S")) {
-        status = film_roll_read_paired_frame(path, &pair, frame);
-        if (status != FILM_OK) return status;
-    }
-    if (raw) {
-        app.decoded_id = id;
-        app.decoded_recipe = frame->recipe;
-        frame->source.width = pair.width;
-        frame->source.height = pair.height;
-    }
-    return FILM_OK;
-}
-
 static void sync_darkroom(void)
 {
     if (app.ui.page != FILM_DARKROOM) return;
@@ -859,7 +812,7 @@ static void sync_darkroom(void)
     unsigned id = app.photos[app.ui.selection];
     if (id == app.darkroom_id) return;
     FilmFrame frame = {.recipe = film_default_recipe()};
-    FilmStatus status = load_darkroom_source(id, &frame);
+    FilmStatus status = film_roll_scene_load(ROLLS, PREVIEWS, id, &app.decoded, &app.roll_preview_format, &frame);
     film_darkroom_discard(&app.room);
     app.source_width = frame.source.width ? frame.source.width : 640;
     app.source_height = frame.source.height ? frame.source.height : 480;
@@ -876,7 +829,7 @@ static void sync_darkroom(void)
     if (app.darkroom_preset) app.settings = app.presets[app.darkroom_preset];
     app.ui.look = film_lut_catalog_find(&app.look_catalog, app.settings.recipe.lut_id);
     if (status != FILM_OK){
-        discard_decoded_scene();
+        film_roll_scene_discard(&app.decoded);
         update_status("Roll SELECT: decode first", status, 0);
     }
     film_frame_free(&frame);
@@ -966,9 +919,9 @@ static void adjust_darkroom(int direction)
         app.room.row==DARKROOM_RAW_MIDTONES||app.room.row==DARKROOM_RAW_HIGHLIGHTS||
         app.room.row==DARKROOM_RAW_SHOULDER||app.room.row==DARKROOM_RAW_LOCAL);
     if (curve_edit && app.darkroom_ready && app.settings.shot_curve_mode == 1) {
-        if (app.decoded_id != app.darkroom_id ||
+        if (app.decoded.id != app.darkroom_id ||
             !app.shot_matrix.fitted ||
-            app.decoded_calibration != raw_scene_key(&app.settings)) {
+            app.decoded.calibration != raw_scene_key(&app.settings)) {
             snprintf(app.status, sizeof app.status, "Press A to load Shot before editing");
             return;
         }
@@ -1199,7 +1152,7 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
             return false;
         }
     }
-    discard_decoded_scene();
+    film_roll_scene_discard(&app.decoded);
     app.darkroom_id = 0;
     save->acquisition.capture_status = FILM_STATE;
     save->shutter_tick = shutter_tick;
@@ -1379,7 +1332,7 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
         if (*calibration != isp_key) {
             status = rebuild_raw_scene(room, id, scene, settings.raw_calibration, (isp_key >> 8) * .01f, &pair);
             if (status == FILM_OK) *calibration = isp_key;
-            else if (interactive && !scene->pixels) { app.decoded_id = 0; app.darkroom_ready = false; }
+            else if (interactive && !scene->pixels) { app.decoded.id = 0; app.darkroom_ready = false; }
         }
     } else status = film_roll_open_original(ROLLS, PREVIEWS, id, &frame, &pair);
     FilmExposureMatrix reference = interactive ? app.shot_matrix : film_exposure_matrix_default();
@@ -1462,9 +1415,9 @@ static C3D_RenderTarget *lab_top,*lab_bottom;
 static void preview_darkroom(bool output_only)
 {
     if (!app.darkroom_ready) { update_status("Develop recipe", FILM_STATE, 0); return; }
-    FilmRawScene *scene = app.decoded_id == app.darkroom_id ? &app.decoded_scene : NULL;
+    FilmRawScene *scene = app.decoded.id == app.darkroom_id ? &app.decoded.scene : NULL;
     FilmStatus status = render_darkroom(&app.room, app.darkroom_id, app.roll_preview_format, scene,
-                                       &app.decoded_calibration, app.settings, output_only,NULL);
+                                       &app.decoded.calibration, app.settings, output_only,NULL);
     if (status != FILM_OK) {
         snprintf(app.status,sizeof app.status,"Preview %s %s (%s)",app.room.failure_phase?app.room.failure_phase:"load",
                  film_status_name(status),app.settings.grain_gpu?"GPU":"CPU");
@@ -2606,7 +2559,7 @@ int main(int argc, char **argv)
             continue;
         draw(top, bottom);
     }
-    film_raw_scene_free(&app.decoded_scene);
+    film_roll_scene_discard(&app.decoded);
     free(app.exports);
     film_darkroom_discard(&app.room);
     finish_capture(true);
