@@ -74,9 +74,9 @@ static void gpu_cost_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTa
     for(unsigned i=0;i<sizeof plan/sizeof *plan && !cancel;i++){
         uint64_t us[3][2]={{0}};
         FilmDarkroomPreset settings=film_darkroom_preset_default();
-        unsigned selected=find_look(app.settings.recipe.lut_id);
-        if(app.lut_count)
-            snprintf(settings.recipe.lut_id,sizeof settings.recipe.lut_id,"%s",app.luts[selected?selected-1:0].key);
+        unsigned selected=film_lut_catalog_find(&app.look_catalog, app.settings.recipe.lut_id);
+        if(app.look_catalog.count)
+            snprintf(settings.recipe.lut_id,sizeof settings.recipe.lut_id,"%s",app.look_catalog.looks[selected?selected-1:0].key);
         settings.recipe.scale=plan[i].scale;
         settings.recipe.filter=plan[i].bicubic?FILM_BICUBIC:FILM_BILINEAR;
         settings.recipe.sharpness=0;
@@ -110,7 +110,7 @@ static void gpu_cost_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTa
                 elapsed,cost_us(t.output_ticks),cost_us(t.cpu_prepare_ticks),cost_us(t.upload_ticks),
                 cost_us(t.submit_ticks),cost_us(t.transfer_ticks),cost_us(t.queue_wait_ticks),cost_us(t.layout_ticks),
                 t.tiles,t.partitioned,linear,vram,sample,settings.recipe.lut_id[0]?settings.recipe.profile.strength:0.f,
-                find_look(settings.recipe.lut_id),(unsigned)settings.grain,settings.raw_calibration,
+                film_lut_catalog_find(&app.look_catalog, settings.recipe.lut_id),(unsigned)settings.grain,settings.raw_calibration,
                 settings.recipe.grain_seed^(UINT32_C(0x9e3779b9)*app.darkroom_id),
                 settings.recipe.input_tone.value[FILM_TONE_EV],settings.raw_midtones,
                 settings.recipe.output_tone.value[FILM_TONE_MID],settings.recipe.grain_amount,

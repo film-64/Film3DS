@@ -23,11 +23,11 @@ static FilmStatus lab_colors(FilmRenderLab *lab,FilmRawScene *uncalibrated)
     FilmStatus s=film_roll_open_original(ROLLS, PREVIEWS, app.darkroom_id,&frame,&(FilmRollPair){0});
     if(s!=FILM_OK)return s;
     FilmLut selected={0},fuji={0};
-    unsigned n=find_look(app.settings.recipe.lut_id);
-    if(app.lut_count)load_look_lut(&app.luts[n?n-1:0],&selected);
-    for(unsigned i=0;i<app.lut_count;i++){
-        if(strcasecmp(app.luts[i].name,"01 Classic Chrome.cube"))continue;
-        if(load_look_lut(&app.luts[i],&fuji)==FILM_OK &&
+    unsigned n=film_lut_catalog_find(&app.look_catalog, app.settings.recipe.lut_id);
+    if(app.look_catalog.count)film_lut_catalog_load(&app.look_catalog.looks[n?n-1:0],&selected,app.log);
+    for(unsigned i=0;i<app.look_catalog.count;i++){
+        if(strcasecmp(app.look_catalog.looks[i].name,"01 Classic Chrome.cube"))continue;
+        if(film_lut_catalog_load(&app.look_catalog.looks[i],&fuji,app.log)==FILM_OK &&
            (!fuji.has_transfer || fuji.input!=FILM_FLOG2C || fuji.output!=FILM_REC709))film_lut_free(&fuji);
         break;
     }

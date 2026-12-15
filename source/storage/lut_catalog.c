@@ -59,3 +59,42 @@ FilmStatus film_lut_install_missing(const char *source,const char *bundled,const
     }
     film_lut_catalog_free(&catalog);return s;
 }
+
+unsigned film_lut_catalog_find(const FilmLookCatalog *catalog, const char *id)
+{
+    for (unsigned i = 0; i < catalog->count; ++i)
+        if (!strcmp(id, catalog->looks[i].key)) return i + 1;
+    return 0;
+}
+
+FilmStatus film_lut_catalog_load(const FilmLook *look, FilmLut *lut, FILE *log)
+{
+    char filename[768];
+    if (!path(filename, look->directory, look->name)) return FILM_INVALID;
+    unsigned line = 0;
+    FilmStatus status = film_lut_load_path(filename, lut, &line);
+    if (status != FILM_OK && log) fprintf(log, "%s line %u\n", look->name, line);
+    return status;
+}
+
+FilmStatus film_lut_catalog_resolve(const FilmLookCatalog *catalog, FilmLut *lut, char cache_key[64],
+                                    FilmRecipe *recipe, const FilmLut **selected, FILE *log)
+{
+    const char *key = recipe->lut_id;
+    if (!key[0] || recipe->profile.strength <= 0) return FILM_OK;
+    if (!lut->samples || strcmp(cache_key, key)) {
+        unsigned index = film_lut_catalog_find(catalog, key);
+        if (!index) return FILM_IO;
+        film_lut_free(lut);
+        cache_key[0] = 0;
+        FilmStatus status = film_lut_catalog_load(&catalog->looks[index-1], lut, log);
+        if (status != FILM_OK) return status;
+        snprintf(cache_key, sizeof recipe->lut_id, "%s", key);
+    }
+    if (lut->has_transfer) {
+        recipe->profile.input = lut->input;
+        recipe->profile.output = lut->output;
+    }
+    *selected = lut;
+    return FILM_OK;
+}

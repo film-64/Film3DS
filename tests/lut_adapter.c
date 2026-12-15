@@ -1,4 +1,5 @@
 #include "film.h"
+#include "lut_catalog.h"
 #include "raw_darkroom.h"
 #include <assert.h>
 #include <math.h>
@@ -236,4 +237,50 @@ static void output_mapping(void)
     puts("PASS v2 output intent, linear peak ratios/ramp, Log decoding, partial/zero strength, one knee and post curves");
 }
 
-int main(void) { loading(); pipelines(); output_mapping(); return 0; }
+static void catalog_cache(void)
+{
+    char dir[] = "build/lut-cache.XXXXXX";
+    assert(mkdtemp(dir));
+    char first[256], second[256], sidecar[270];
+    snprintf(first,sizeof first,"%s/first.cube",dir);
+    snprintf(second,sizeof second,"%s/second.cube",dir);
+    snprintf(sidecar,sizeof sidecar,"%s.f3a",first);
+    write_file(first,cube); write_file(second,cube);
+    metadata(sidecar,cube,"FLOG2C","SRGB","bypass","");
+    FilmLookCatalog catalog = {0};
+    assert(film_lut_catalog_scan("film-lut-catalog/v1",dir,&catalog)==FILM_OK && catalog.count==2);
+    assert(film_lut_catalog_find(&catalog,"first.cube")==1);
+    assert(film_lut_catalog_find(&catalog,"missing.cube")==0);
+    FilmLut cache = {0};
+    char key[64] = {0};
+    FilmRecipe recipe = film_default_recipe();
+    recipe.profile.strength=1;
+    snprintf(recipe.lut_id,sizeof recipe.lut_id,"first.cube");
+    const FilmLut *selected=NULL;
+    assert(film_lut_catalog_resolve(&catalog,&cache,key,&recipe,&selected,NULL)==FILM_OK);
+    assert(selected==&cache && cache.samples && recipe.profile.input==FILM_FLOG2C &&
+           recipe.profile.output==FILM_SRGB && !strcmp(key,"first.cube"));
+    FilmRgb *samples=cache.samples;
+    assert(!unlink(first) && !unlink(sidecar) && !unlink(second));
+    /* A cached look must survive edits without reloading the removed file. */
+    recipe.profile.input=FILM_SRGB;
+    selected=NULL;
+    assert(film_lut_catalog_resolve(&catalog,&cache,key,&recipe,&selected,NULL)==FILM_OK &&
+           selected==&cache && cache.samples==samples && recipe.profile.input==FILM_FLOG2C);
+    snprintf(recipe.lut_id,sizeof recipe.lut_id,"missing.cube");
+    selected=NULL;
+    assert(film_lut_catalog_resolve(&catalog,&cache,key,&recipe,&selected,NULL)==FILM_IO &&
+           !selected && cache.samples==samples && !strcmp(key,"first.cube"));
+    recipe.profile.strength=0;
+    assert(film_lut_catalog_resolve(&catalog,&cache,key,&recipe,&selected,NULL)==FILM_OK &&
+           !selected && cache.samples==samples);
+    recipe.profile.strength=1;
+    snprintf(recipe.lut_id,sizeof recipe.lut_id,"second.cube");
+    assert(film_lut_catalog_resolve(&catalog,&cache,key,&recipe,&selected,NULL)!=FILM_OK &&
+           !selected && !cache.samples && !key[0]);
+    film_lut_free(&cache); film_lut_catalog_free(&catalog);
+    assert(!rmdir(dir));
+    puts("PASS LUT catalog identity, transfer metadata, cache hits, missing lookup and failed reload");
+}
+
+int main(void) { loading(); pipelines(); output_mapping(); catalog_cache(); return 0; }

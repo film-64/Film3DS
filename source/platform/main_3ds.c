@@ -94,8 +94,7 @@ typedef struct {
     uint16_t photos[MAX_PHOTOS];
     unsigned next_number;
     CaptureSave save;
-    FilmLook *luts;
-    unsigned lut_count;
+    FilmLookCatalog look_catalog;
     FilmLut preview_lut; /* reusable parsed LUT; no reload for every WB/Color edit */
     char preview_lut_key[64];
     char status[96];
@@ -334,31 +333,6 @@ static uint32_t device_result(void *context)
     return ((FilmCamera *)context)->last_result;
 }
 
-static void scan_looks(const char *directory)
-{
-    FilmLookCatalog catalog={0};FilmStatus status=film_lut_catalog_scan("film-lut-catalog/v1",directory,&catalog);
-    film_log(app.log,"film-lut-catalog/v1",status,0);
-    if(status==FILM_OK){free(app.luts);app.luts=catalog.looks;app.lut_count=catalog.count;}
-    else update_status("LUT directory",status,0);
-}
-
-static unsigned find_look(const char *id)
-{
-    for (unsigned i = 0; i < app.lut_count; ++i)
-        if (!strcmp(id, app.luts[i].key)) return i + 1;
-    return 0;
-}
-
-static FilmStatus load_look_lut(const FilmLook *look, FilmLut *lut)
-{
-    char path[768];
-    snprintf(path, sizeof path, "%s%s", look->directory, look->name);
-    unsigned line = 0;
-    FilmStatus status = film_lut_load_path(path, lut, &line);
-    if (status != FILM_OK && app.log) fprintf(app.log, "%s line %u\n", look->name, line);
-    return status;
-}
-
 static void run_commands(void)
 {
     FILE *commands = fopen(ROOT "commands.txt", "r");
@@ -368,7 +342,7 @@ static void run_commands(void)
         FilmLut lut = {0};
         FilmDebug debug = {.ops = {.init=init, .capture_raw=capture, .microseconds=ticks, .device_result=device_result}, .context = &app.camera,
             .jpeg_path = ROOT "debug.jpg", .source_path = ROOT "debug.DNG", .ui = film_ui_new(3)};
-        if (load_look_lut(&legacy_look, &lut) == FILM_OK) {
+        if (film_lut_catalog_load(&legacy_look, &lut, app.log) == FILM_OK) {
             debug.lut = &lut;
             memcpy(debug.ui.recipe.lut_id, "look.cube", sizeof "look.cube");
         }
@@ -736,7 +710,7 @@ static void roll_delete_input(u32 keys)
 static void load_roll(void)
 {
     app.ui = film_ui_new(film_roll_scan_originals(ROLLS, app.photos, &app.next_number));
-    app.ui.looks = app.lut_count + 1;
+    app.ui.looks = app.look_catalog.count + 1;
 }
 
 static void import_raw_on_device(void)
@@ -914,7 +888,7 @@ static void sync_darkroom(void)
     }
     app.presets[0] = app.settings;
     if (app.darkroom_preset) app.settings = app.presets[app.darkroom_preset];
-    app.ui.look = find_look(app.settings.recipe.lut_id);
+    app.ui.look = film_lut_catalog_find(&app.look_catalog, app.settings.recipe.lut_id);
     if (status != FILM_OK){
         discard_decoded_scene();
         update_status("Roll SELECT: decode first", status, 0);
@@ -930,7 +904,7 @@ static unsigned raw_scene_key(const FilmDarkroomPreset *preset)
 static void change_darkroom_look(int direction)
 {
     unsigned index = (app.ui.look + app.ui.looks + direction) % app.ui.looks;
-    const FilmLook *look = index ? &app.luts[index - 1] : NULL;
+    const FilmLook *look = index ? &app.look_catalog.looks[index - 1] : NULL;
     const char *id = look ? look->key : "";
     if (!strcmp(id, app.settings.recipe.lut_id)) return;
     FilmProfile preset = film_default_recipe().profile;
@@ -945,7 +919,7 @@ static void select_darkroom_preset(unsigned tab)
     if (!app.darkroom_preset) app.presets[0] = app.settings;
     app.darkroom_preset = tab;
     app.settings = app.presets[tab];
-    app.ui.look = find_look(app.settings.recipe.lut_id);
+    app.ui.look = film_lut_catalog_find(&app.look_catalog, app.settings.recipe.lut_id);
     film_darkroom_discard(&app.room);
     roll_show_selection();
     if (app.preset_status[tab] == FILM_OK)
@@ -1377,28 +1351,6 @@ static FilmStatus rebuild_raw_scene(FilmDarkroom *room, unsigned id, FilmRawScen
     return status;
 }
 
-static FilmStatus resolve_look(FilmRecipe *recipe, const FilmLut **selected)
-{
-    const char *key = recipe->lut_id;
-    if (!key[0] || recipe->profile.strength <= 0) return FILM_OK;
-    FilmLut *lut = &app.preview_lut;
-    if (!lut->samples || strcmp(app.preview_lut_key, key)) {
-        unsigned index = find_look(key);
-        if (!index) return FILM_IO;
-        film_lut_free(lut);
-        app.preview_lut_key[0] = 0;
-        FilmStatus status = load_look_lut(&app.luts[index-1], lut);
-        if (status != FILM_OK) return status;
-        snprintf(app.preview_lut_key, sizeof app.preview_lut_key, "%s", key);
-    }
-    if (lut->has_transfer) {
-        recipe->profile.input = lut->input;
-        recipe->profile.output = lut->output;
-    }
-    *selected = lut;
-    return FILM_OK;
-}
-
 static FilmStatus resolve_grain(FilmDevelopOptions *options)
 {
     static FilmGrainProfile profiles[FILM_GRAIN_COUNT];
@@ -1464,7 +1416,8 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
     if (status == FILM_OK && grain)
         frame.recipe.grain_seed = film_grain_seed(frame.recipe.grain_seed,
             pair.source_crc, id);
-    if (status == FILM_OK) status = resolve_look(&frame.recipe, &lut);
+    if (status == FILM_OK) status = film_lut_catalog_resolve(&app.look_catalog, &app.preview_lut, app.preview_lut_key,
+                                                  &frame.recipe, &lut, app.log);
     if (status == FILM_OK && !raw)
         status = load_camera_color(frame.camera, &camera_color, &options.camera_color);
     if (status == FILM_OK) status = resolve_grain(&options);
@@ -2061,8 +2014,8 @@ static void darkroom_value(FilmDarkroomRow row, char *value, size_t size)
         film_crop_rect(w, h, r->aspect, &crop);
         snprintf(value, size, "%ux%u %s", crop.width, crop.height, scale_names[r->scale]); break;
     case DARKROOM_LOOK: {
-        unsigned look=find_look(r->lut_id);
-        const char *name=look?app.luts[look-1].name:r->lut_id[0]?r->lut_id:"Neutral";
+        unsigned look=film_lut_catalog_find(&app.look_catalog, r->lut_id);
+        const char *name=look?app.look_catalog.looks[look-1].name:r->lut_id[0]?r->lut_id:"Neutral";
         size_t length = strlen(name);
         if (length > 5 && !strcasecmp(name + length - 5, ".cube")) length -= 5;
         snprintf(value, size, "%.*s", (int)length, name); break;
@@ -2756,7 +2709,9 @@ int main(int argc, char **argv)
             app.grain_reference[i] = stat(grain_paths[i], &profile) == 0 && S_ISREG(profile.st_mode);
         }
     }
-    scan_looks(LUTS);
+    FilmStatus lut_status = film_lut_catalog_scan("film-lut-catalog/v1", LUTS, &app.look_catalog);
+    film_log(app.log,"film-lut-catalog/v1",lut_status,0);
+    if (lut_status != FILM_OK) update_status("LUT directory",lut_status,0);
     load_roll();
     app.settings = film_darkroom_preset_default();
     for (unsigned tab = 0; tab < PRESET_COUNT; ++tab) {
@@ -3044,7 +2999,7 @@ int main(int argc, char **argv)
     finish_capture(true);
     film_camera_close(&app.camera);
     film_lut_free(&app.preview_lut);
-    free(app.luts);app.luts=NULL;
+    film_lut_catalog_free(&app.look_catalog);
     film_grain_texture_free(&app.grain_texture);
     if (romfs_mounted) romfsExit();
     if (app.log) fclose(app.log);

@@ -315,7 +315,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("*calibration != isp_key",preview)
         self.assertIn("unsigned isp_key = raw_scene_key(&settings);",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
-        self.assertIn("resolve_look(&frame.recipe, &lut)",preview)
+        self.assertIn("film_lut_catalog_resolve(&app.look_catalog, &app.preview_lut, app.preview_lut_key,",preview)
         self.assertNotIn("film_lut_free(",preview)
         grid=text.split("static bool roll_prepare_grid",1)[1].split("static void roll_show_selection",1)[0]
         self.assertIn("break;",grid)
@@ -509,8 +509,8 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("*calibration != isp_key",preview)
         self.assertIn("unsigned isp_key = raw_scene_key(&settings);",preview)
         self.assertIn("film_raw_scene_preview_half",preview)
-        lookup=text.split("static FilmStatus resolve_look(",1)[1].split("static FilmStatus resolve_grain(",1)[0]
-        self.assertLess(lookup.index("strcmp(app.preview_lut_key, key)"),lookup.index("find_look(key)"))
+        lookup=(ROOT/"source/storage/lut_catalog.c").read_text().split("FilmStatus film_lut_catalog_resolve(",1)[1]
+        self.assertLess(lookup.index("strcmp(cache_key, key)"),lookup.index("film_lut_catalog_find(catalog, key)"))
         self.assertIn("if (lut->has_transfer)",lookup)
         self.assertNotIn("film_lut_free(",preview)
         self.assertIn("if (!scene || !scene->pixels || !calibration) return FILM_STATE",preview)

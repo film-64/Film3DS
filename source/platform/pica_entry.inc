@@ -48,9 +48,9 @@ static void pica_probe(const char *source,C3D_RenderTarget *top,C3D_RenderTarget
     FilmStatus saved=s==FILM_OK?film_dng_write("film-dng-write/v1",path,&frame):s;
     if(s==FILM_OK)s=film_raw_frame_scene(&frame,NULL,&scene);
     film_frame_free(&frame);
-    for(unsigned i=0;i<app.lut_count;i++)
-        if(!strcasecmp(app.luts[i].name,"01 Classic Chrome.cube")&&
-           load_look_lut(&app.luts[i],&lut)==FILM_OK)break;
+    for(unsigned i=0;i<app.look_catalog.count;i++)
+        if(!strcasecmp(app.look_catalog.looks[i].name,"01 Classic Chrome.cube")&&
+           film_lut_catalog_load(&app.look_catalog.looks[i],&lut,app.log)==FILM_OK)break;
     snprintf(app.probe_rows[2],72,"RAW %s  DNG %s",film_status_name(s),film_status_name(saved));
     s=p_device(source,dir,&scene,&lut);
     film_lut_free(&lut);
