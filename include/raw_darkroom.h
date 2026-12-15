@@ -60,7 +60,7 @@ FilmStatus film_raw_bad_pixel_clean(const char *,uint16_t *,unsigned,unsigned);
 FilmStatus film_raw_isp_prepare(const char *source,const FilmRaw10View *raw,
     const FilmRawIsp *params,FilmRawPrepared *out);
 void film_raw_prepared_free(FilmRawPrepared *prepared);
-FilmStatus film_raw_import(const char *source,const char *input,const char *output);
+FilmStatus film_raw_import(const char *input,const char *output);
 FilmStatus film_raw_frame_prepare(const FilmFrame *,const FilmDevelopOptions *,FilmRawPrepared *);
 FilmStatus film_raw_prepared_halation(FilmRawPrepared *);
 FilmStatus film_raw_export_pair(const FilmFrame *,const FilmLut *,const FilmDevelopOptions *,const char *,const char *);

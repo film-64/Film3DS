@@ -270,12 +270,11 @@ static void app(void)
     film_image_free(&reference);film_image_free(&image);film_frame_free(&loaded);film_frame_free(&f);
     uint8_t *wire=calloc(614400,1);assert(wire);for(unsigned i=0;i<307200;++i){wire[2*i]=50;wire[2*i+1]=i&3;}
     char bin[128];snprintf(bin,sizeof bin,"%s.bin",file);FILE *input=fopen(bin,"wb");assert(input&&fwrite(wire,1,614400,input)==614400);fclose(input);
-    assert(film_raw_import("startup_warmup",bin,file)==FILM_STATE);
-    assert(film_raw_import("film-app-raw-import/v1",bin,file)==FILM_OK);
-    assert(film_raw_import("film-app-raw-import/v1",bin,file)==FILM_STATE);
+    assert(film_raw_import(bin,file)==FILM_OK);
+    assert(film_raw_import(bin,file)==FILM_STATE);
     assert(film_frame_read(file,&loaded)==FILM_OK&&!memcmp(loaded.source.pixels,wire,614400));film_frame_free(&loaded);unlink(file);
     wire[9]=4;input=fopen(bin,"wb");assert(input&&fwrite(wire,1,614400,input)==614400);fclose(input);
-    assert(film_raw_import("film-app-raw-import/v1",bin,file)==FILM_CORRUPT);assert(access(file,F_OK)!=0);
+    assert(film_raw_import(bin,file)==FILM_CORRUPT);assert(access(file,F_OK)!=0);
     unlink(bin);free(wire);
     puts("PASS app RAW DNG roundtrip, actual darkroom path, pair export/no-overwrite, density mixer equivalence and failure atomicity");
 }

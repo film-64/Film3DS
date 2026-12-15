@@ -1,13 +1,11 @@
 #include "raw_darkroom.h"
-#include "film_runtime_contract.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
-FilmStatus film_raw_import(const char *source,const char *input,const char *output)
+FilmStatus film_raw_import(const char *input,const char *output)
 {
-    if(!film_runtime_source_is(source, "film-app-raw-import/v1"))return FILM_STATE;
     if(!input||!output)return FILM_INVALID;
     struct stat st;if(!stat(output,&st)||errno!=ENOENT)return FILM_STATE;
     FilmFrame frame={.recipe=film_default_recipe(),.camera=1};

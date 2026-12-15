@@ -697,7 +697,7 @@ static void import_raw_on_device(void)
         if (!stat(output,&st)) continue;
         if (errno != ENOENT) { status = FILM_IO; break; }
         snprintf(input,sizeof input,RAWS "%s",e->d_name);
-        status=film_raw_import("film-app-raw-import/v1",input,output);
+        status=film_raw_import(input,output);
         film_log(app.log,"film-app-raw-import/v1",status,0);
         if(status==FILM_OK)imported=id;
         break;
