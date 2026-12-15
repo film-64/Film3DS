@@ -199,7 +199,6 @@ CONTRACT_MATRIX = {
         result="explicit_raw_received_raw_valid_camera_unchanged_restored_or_lost_capture_status_restore_status_DMA_quarantine",
         API="typed_result_only_no_inference_from_owned_frame_nonempty_for_valid_RAW_worker_saves_even_if_camera_lost",
         logging="optional_null_or_failed_stream_never_blocks_acquisition_debug_details_local_only",
-        fixed_sources="no_repeated_string_checks_inside_registered_core_external_sources_still_fail_closed",
         diagnostics="atomic_phase_progress_early_shutter_failure_stage_result_and_failed_register_expected_observed_separate_capture_restore_status_debug_receive_details_local_only",
         idle_polls=20,receive_timeout_ms=1500,retries=0),
     "film-grain-gpu-compose/v1": dict(
@@ -210,7 +209,7 @@ CONTRACT_MATRIX = {
         arithmetic="bounded_RGBA8_affine_sRGB_density_cumulative_scalar_quantization_and_gray_toe_compensated_CPU_exact_density_backend_preserved",
         coordinates="global_output_pixel_centers_and_seed_independent_of_tile_boundaries",
         upload="C2D_top_UV_1_maps_to_memory_row_zero_for_photo_and_mask_tiles",
-        mask_rows="same_registered_source_checked_once_per_valid_row_1_to_core_validate_each_pixel_neutral_padding",
+        mask_rows="valid_row_1_to_core_validate_each_pixel_neutral_padding",
         resources="main_thread_owned_reusable_texture_target_readback_workspace_release_before_C3D_Fini",
         side=256,core=254,gain_limit=1.95,orientation="asymmetric_markers_outside_output_core",
         failure="propagate_no_CPU_retry_no_partial_output",queues=False,retries=0),
@@ -246,7 +245,7 @@ CONTRACT_MATRIX = {
         profile="Batch20_arm1_before_stream_signed_row_normalized_not_calibrated",
         input="original_RAW10_default_black_white_and_unit_sensor_WB_no_chart_no_gamma",
         output="FilmRawIsp_only_applied_once_after_demosaic_before_recipe_WB_and_LUT",
-        failure="unknown_source_or_invalid_mode_rejected_no_fallback",camera_calls=False,queues=False,retries=0),
+        camera_calls=False,queues=False,retries=0),
     "film-raw-isp/v1": dict(
         input="immutable_uint16_10bit_Bayer",output="owned_float_RGB_sRGB_transfer_after_explicit_CCM",
         stages=("phase_black_white_normalize","explicit_bad_pixel_median","gain_aware_bayer_denoise","edge_aware_demosaic","WB","explicit_bounded_polynomial_lens_shading",
@@ -277,7 +276,7 @@ CONTRACT_MATRIX = {
         partial_failure="nonzero_status_retain_partial_outputs_no_resume",camera_calls=False,retries=0),
     "film-native-jpeg-decode/v1": dict(
         backend="synchronous_inline_libjpeg_RGB_decode_no_scheduler",
-        inspect_source="film-native-media-inspect/v1", member_selection="explicit_0_or_1",
+        member_selection="explicit_0_or_1",
         max_pixels=1024*768, decoder_virtual_array_budget_bytes=4*1024*1024,
         allocation_bound="pixel_limit_plus_libjpeg_allocations_not_a_hard_total_heap_limit",
         jpeg_backend_requirement="verified_no_backing_store_build_jmemnobs",
@@ -286,12 +285,12 @@ CONTRACT_MATRIX = {
         color_spaces="grayscale_or_YCbCr_or_RGB_only", orientation="encoded_raster_no_Exif_rotation",
         writes=False, camera_calls=False, retries=0, warnings="reject",
         failure_output="dimensions_zero_destination_unspecified_never_display_except_invalid_output_alias_no_writes",
-        source_destination_overlap="reject", unknown_source="reject"),
+        source_destination_overlap="reject"),
     "film-native-media-inspect/v1": dict(
         input="borrowed_complete_JPEG_or_two_image_MPF_MPO",
         output="borrowed_JPEG_member_spans_excluding_index_padding_and_dimensions", max_bytes=16*1024*1024,
         max_dimension=4096, image_count=(1,2), writes=False, camera_calls=False,
-        unknown_source="reject", malformed_mpf="reject_never_fallback_to_single_JPEG",
+        malformed_mpf="reject_never_fallback_to_single_JPEG",
         secondary_mpf="bounded_attribute_IFDs_only_no_second_MP_Index", max_mpf_ifds=8,
         member_layout="contiguous_MP_entry_spans_no_unindexed_gaps",
         member_padding="first_indexed_span_only_zero_bytes_after_EOI", max_member_padding=63,
@@ -337,7 +336,7 @@ CONTRACT_MATRIX = {
         owner="manual_UI_exclusive_keep_last_settled_step_on_failure",
         zoom="idle_VGA_transport_for_seed_only_restore_requested_preview_zoom_before_arm", retries=0),
     "film-camera-native-capture/v1": dict(
-        backend="explicit_source_checked_diagnostic_measure_only_not_photograph", retries=0,
+        backend="explicit_diagnostic_measure_only_not_photograph", retries=0,
         development_effects=False),
     "film-camera-preview/v1": dict(
         sensor=1, chip=0x2280, fps=15, frame_lines=704,
