@@ -15,4 +15,12 @@ static inline void film_preview_texture_dims(unsigned width,unsigned height,
     }
     if(!*tw)*tw=1;if(!*th)*th=1;
 }
+/* Citro3D's 8x8 Morton-tiled texture offset, shared by previews and probes. */
+static inline unsigned film_preview_texture_offset(unsigned x, unsigned y, unsigned side)
+{
+    unsigned tile = (x >> 3) + (y >> 3) * (side / 8);
+    unsigned offset = (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) |
+                      ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3);
+    return tile * 64 + offset;
+}
 #endif

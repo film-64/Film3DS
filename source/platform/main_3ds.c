@@ -322,12 +322,6 @@ static FilmRawCaptureResult capture(void *context, FilmFrame *frame)
     return film_camera_capture_raw(context,frame,app.log);
 }
 
-static uint64_t ticks(void *context)
-{
-    (void)context;
-    return (uint64_t)(svcGetSystemTick() / (SYSCLOCK_ARM11 / 1000000.0));
-}
-
 static uint32_t device_result(void *context)
 {
     return ((FilmCamera *)context)->last_result;
@@ -340,7 +334,7 @@ static void run_commands(void)
     FILE *replies = fopen(ROOT "replies.txt", "w");
     if (replies) {
         FilmLut lut = {0};
-        FilmDebug debug = {.ops = {.init=init, .capture_raw=capture, .microseconds=ticks, .device_result=device_result}, .context = &app.camera,
+        FilmDebug debug = {.ops = {.init=init, .capture_raw=capture, .microseconds=film_3ds_debug_microseconds, .device_result=device_result}, .context = &app.camera,
             .jpeg_path = ROOT "debug.jpg", .source_path = ROOT "debug.DNG", .ui = film_ui_new(3)};
         if (film_lut_catalog_load(&legacy_look, &lut, app.log) == FILM_OK) {
             debug.lut = &lut;
@@ -353,14 +347,6 @@ static void run_commands(void)
     }
     fclose(commands);
     film_camera_close(&app.camera);
-}
-
-static unsigned swizzle(unsigned x, unsigned y, unsigned side)
-{
-    unsigned tile = (x >> 3) + (y >> 3) * (side / 8);
-    unsigned offset = (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) |
-                      ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3);
-    return tile * 64 + offset;
 }
 
 static uint8_t preview_channel(int fixed)
@@ -400,7 +386,7 @@ static void show_camera_image(const FilmImage *image, FilmYuv matrix, float satu
             unsigned sx = x * image->width / PREVIEW_TEX_SIDE;
             const uint8_t *pair = row + (sx & ~1u) * 2;
             int yy = colors.y[pair[(sx & 1) * 2]], u = pair[1], v = pair[3];
-            unsigned i = swizzle(x, y, PREVIEW_TEX_SIDE) * 3;
+            unsigned i = film_preview_texture_offset(x, y, PREVIEW_TEX_SIDE) * 3;
             int b = yy + colors.blue[u], g = yy + colors.green_u[u] + colors.green_v[v];
             int r = yy + colors.red[v];
             const int white = 255 * 256;
@@ -441,7 +427,7 @@ static void show_image(const FilmImage *image, FilmYuv matrix)
         for (unsigned x = 0; x < tex_w; ++x) {
             FilmRgb c = film_decode_pixel(image, x * image->width / tex_w,
                                          y * image->height / tex_h, matrix);
-            unsigned i = swizzle(x, y, PREVIEW_TEX_SIDE) * 3;
+            unsigned i = film_preview_texture_offset(x, y, PREVIEW_TEX_SIDE) * 3;
             tex[i] = (uint8_t)(c.b * 255 + 0.5f);
             tex[i + 1] = (uint8_t)(c.g * 255 + 0.5f);
             tex[i + 2] = (uint8_t)(c.r * 255 + 0.5f);
@@ -514,7 +500,7 @@ static void roll_upload_thumbnail(RollThumbnail *thumb, size_t id, const FilmIma
     unsigned left = (ROLL_TEX_SIDE-w)/2, top = (ROLL_TEX_ROWS-h)/2;
     for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){
         const uint8_t *src=image->pixels+((size_t)(y*image->height/h)*image->width+x*image->width/w)*3;
-        uint8_t *dst=(uint8_t *)thumb->texture.data+swizzle(left+x,top+y,ROLL_TEX_SIDE)*3;
+        uint8_t *dst=(uint8_t *)thumb->texture.data+film_preview_texture_offset(left+x,top+y,ROLL_TEX_SIDE)*3;
         dst[0]=src[2];dst[1]=src[1];dst[2]=src[0];
     }
     C3D_TexFlush(&thumb->texture);thumb->ready=true;
@@ -1578,372 +1564,33 @@ static void save_darkroom_preview(void)
     if (status != FILM_OK) update_status("Save preview", status, 0);
 }
 
-static void y2r_check(void)
-{
-    FilmFrame frame = {0};
-    FilmImage cpu = {0};
-    FilmStatus status = film_mock_capture(&frame);
-    if (status == FILM_OK) status = film_rgb24(&frame.source, FILM_601_FULL, &cpu);
-    if (status == FILM_OK) {
-        static const unsigned lines[] = {2, 4, 8};
-        char outcomes[3][16];
-        for (unsigned test = 0; test < 3; ++test) {
-            FilmImage gpu = {0};
-            uint32_t rc = 0;
-            status = film_y2r_convert(&frame.source, FILM_601_FULL, lines[test], &gpu, &rc);
-            if (status == FILM_OK) {
-                unsigned max = 0;
-                uint64_t sum = 0;
-                for (size_t i = 0; i < (size_t)640 * 480 * 3; ++i) {
-                    unsigned difference = abs((int)gpu.pixels[i] - cpu.pixels[i]);
-                    if (difference > max) max = difference;
-                    sum += difference;
-                }
-                if (app.log) fprintf(app.log, "Y2R %u lines max=%u mean=%.3f\n",
-                                     lines[test], max, sum / (640.0 * 480 * 3));
-                snprintf(outcomes[test], sizeof outcomes[test], "max %u", max);
-                if (max > 4) status = FILM_DEVICE;
-            } else {
-                snprintf(outcomes[test], sizeof outcomes[test], "%s",
-                         status == FILM_DEVICE && !rc ? "timeout" : film_status_name(status));
-            }
-            char operation[32];
-            snprintf(operation, sizeof operation, "Y2R %u lines %s", lines[test], outcomes[test]);
-            film_log(app.log, operation, status, rc);
-            film_image_free(&gpu);
-        }
-    } else {
-        film_log(app.log, "Y2R setup", status, 0);
-    }
-    film_frame_free(&frame);
-    film_image_free(&cpu);
-}
-
-static FilmStatus measure_frames(FilmCamera *camera, bool keep_stream, FilmCaptureTiming *times, unsigned count)
-{
-    for (unsigned i = 0; i < count; ++i) {
-        FilmFrame frame = {0};
-        FilmStatus status = film_camera_measure(camera, &frame, keep_stream, &times[i]);
-        if (status == FILM_OK && (frame.camera != camera->sensor || frame.source.width != 640 ||
-                                  frame.source.height != 480 || frame.source.format != FILM_YUYV))
-            status = FILM_CORRUPT;
-        film_frame_free(&frame);
-        if (status != FILM_OK) return status;
-    }
-    return FILM_OK;
-}
-
-static unsigned median_index(const FilmCaptureTiming times[3])
-{
-    unsigned order[] = {0, 1, 2};
-    for (unsigned i = 1; i < 3; ++i) {
-        for (unsigned j = i; j > 0 && times[order[j]].total_us < times[order[j - 1]].total_us; --j) {
-            unsigned index = order[j];
-            order[j] = order[j - 1];
-            order[j - 1] = index;
-        }
-    }
-    return order[1];
-}
-
 static void camera_probe(void)
 {
     film_camera_close(&app.camera);
     memset(app.probe_rows, 0, sizeof app.probe_rows);
     app.probe_title = "CAM timing, milliseconds";
-    for (FilmSensor sensor = FILM_CAMERA_REAR1; sensor <= FILM_CAMERA_FRONT; ++sensor) {
-        unsigned row = 2 * (sensor - FILM_CAMERA_REAR1);
-        FilmCamera camera = {0};
-        FilmCaptureTiming one[3], warm[4];
-        FilmStatus status = film_camera_open(&camera, FILM_YUYV, sensor);
-        if (status == FILM_OK) status = measure_frames(&camera, false, one, 3);
-        if (status == FILM_OK) {
-            const FilmCaptureTiming *sample = &one[median_index(one)];
-            snprintf(app.probe_rows[row], sizeof app.probe_rows[row], "%s OK: first %u, single %u",
-                     sensors[sensor], one[0].total_us / 1000, sample->total_us / 1000);
-            snprintf(app.probe_rows[row + 1], sizeof app.probe_rows[row + 1], "prep %.1f arm %.1f wait %.1f end %.1f",
-                     sample->setup_us / 1000.0, sample->arm_us / 1000.0,
-                     sample->wait_us / 1000.0, sample->finish_us / 1000.0);
-            status = measure_frames(&camera, true, warm, 4);
-            size_t used = strlen(app.probe_rows[row]);
-            if (status == FILM_OK) {
-                unsigned minimum = warm[1].total_us;
-                for (unsigned i = 2; i < 4; ++i)
-                    if (warm[i].total_us < minimum) minimum = warm[i].total_us;
-                snprintf(app.probe_rows[row] + used, sizeof app.probe_rows[row] - used,
-                         ", warm %u/%u", minimum / 1000, warm[1 + median_index(warm + 1)].total_us / 1000);
-            } else {
-                snprintf(app.probe_rows[row] + used, sizeof app.probe_rows[row] - used,
-                         ", warm %s", film_status_name(status));
-            }
-        } else {
-            snprintf(app.probe_rows[row], sizeof app.probe_rows[row], "%s %s 0x%08" PRIx32,
-                     sensors[sensor], film_status_name(status), camera.last_result);
-        }
-        film_camera_close(&camera);
-        if (app.log) fprintf(app.log, "%s\n%s\n", app.probe_rows[row], app.probe_rows[row + 1]);
-    }
-    if (app.log) fflush(app.log);
-    FilmFrame preview = {0};
-    if (film_mock_capture(&preview) == FILM_OK) show_image(&preview.source, FILM_601_FULL);
-    film_frame_free(&preview);
-}
-
-static FilmStatus lut_probe(const FilmFrame *frame, unsigned size, uint64_t *elapsed)
-{
-    FilmLut lut = {.size = size, .max = {1, 1, 1}};
-    if (size) {
-        lut.samples = malloc((size_t)size * size * size * sizeof *lut.samples);
-        if (!lut.samples) return FILM_NOMEM;
-        FilmRgb *sample = lut.samples;
-        for (unsigned b = 0; b < size; ++b)
-            for (unsigned g = 0; g < size; ++g)
-                for (unsigned r = 0; r < size; ++r) {
-                    float red = (float)r / (size - 1), blue = (float)b / (size - 1);
-                    *sample++ = (FilmRgb){red * red, (float)g / (size - 1), blue * blue};
-                }
-    }
-    FilmImage output = {0};
-    uint64_t start = ticks(NULL);
-    FilmStatus status = film_develop(frame, size ? &lut : NULL, &output);
-    *elapsed = ticks(NULL) - start;
-    film_image_free(&output);
-    film_lut_free(&lut);
-    return status;
-}
-
-static void gpu_resize_probe(void)
-{
-    enum { INPUT = 256, OUTPUT = 512, READ_BYTES = OUTPUT * OUTPUT * 4 };
-    FilmImage input = {0}, cpu = {0};
-    C3D_Tex texture;
-    bool texture_ready = C3D_TexInit(&texture, INPUT, INPUT, GPU_RGBA8);
-    C3D_RenderTarget *target = C3D_RenderTargetCreate(OUTPUT, OUTPUT, GPU_RB_RGBA8, -1);
-    uint8_t *readback = linearMemAlign(READ_BYTES, 0x80);
-    FilmStatus status = film_image_alloc(&input, INPUT, INPUT, FILM_RGB24);
-    if (!texture_ready || !target || !readback || status != FILM_OK) {
-        snprintf(app.probe_rows[3], sizeof app.probe_rows[3], "GPU benchmark allocation failed");
-        goto cleanup;
-    }
-    for (unsigned y = 0; y < INPUT; ++y)
-        for (unsigned x = 0; x < INPUT; ++x) {
-            uint8_t *pixel = input.pixels + (y * INPUT + x) * 3;
-            pixel[0] = x;
-            pixel[1] = y < INPUT / 2 ? 2 * y : 2 * (INPUT - 1 - y);
-            pixel[2] = 80 + x / 4;
-        }
-    uint64_t start = ticks(NULL);
-    status = film_resize(&input, OUTPUT, OUTPUT, FILM_BILINEAR, &cpu);
-    uint64_t cpu_us = ticks(NULL) - start;
-    if (status != FILM_OK) {
-        snprintf(app.probe_rows[3], sizeof app.probe_rows[3], "CPU resize: %s", film_status_name(status));
-        goto cleanup;
-    }
-    C3D_TexSetFilter(&texture, GPU_LINEAR, GPU_LINEAR);
-    C3D_TexSetWrap(&texture, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-    start = ticks(NULL);
-    uint8_t *tiles = texture.data;
-    for (unsigned y = 0; y < INPUT; ++y)
-        for (unsigned x = 0; x < INPUT; ++x) {
-            const uint8_t *pixel = input.pixels + (y * INPUT + x) * 3;
-            uint8_t *tile = tiles + swizzle(x, INPUT - 1 - y, INPUT) * 4;
-            tile[0] = 255;
-            tile[1] = pixel[2];
-            tile[2] = pixel[1];
-            tile[3] = pixel[0];
-        }
-    C3D_TexFlush(&texture);
-    uint64_t upload_us = ticks(NULL) - start;
-    if (R_FAILED(GSPGPU_FlushDataCache(readback, READ_BYTES)) || !C3D_FrameBegin(0)) {
-        snprintf(app.probe_rows[3], sizeof app.probe_rows[3], "GPU benchmark setup failed");
-        goto cleanup;
-    }
-    start = ticks(NULL);
-    static const Tex3DS_SubTexture sub = {INPUT, INPUT, 0, 1, 1, 0};
-    C2D_TargetClear(target, 0);
-    C2D_SceneBegin(target);
-    C2D_DrawImageAt((C2D_Image){&texture, &sub}, 0, 0, 0, NULL, 2, 2);
-    C3D_FrameEnd(0);
-    u32 dims = GX_BUFFER_DIM(OUTPUT, OUTPUT);
-    C3D_SyncDisplayTransfer(target->frameBuf.colorBuf, dims, (u32 *)readback, dims,
-                           GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
-                           GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8));
-    Result rc = GSPGPU_InvalidateDataCache(readback, READ_BYTES);
-    uint64_t gpu_us = ticks(NULL) - start;
-    if (R_FAILED(rc)) {
-        snprintf(app.probe_rows[3], sizeof app.probe_rows[3], "GPU readback error 0x%08" PRIx32, (uint32_t)rc);
-        goto cleanup;
-    }
-    unsigned max = 0;
-    for (unsigned i = 0; i < OUTPUT * OUTPUT; ++i)
-        for (unsigned c = 0; c < 3; ++c) {
-            unsigned difference = abs((int)readback[i * 4 + 3 - c] - cpu.pixels[i * 3 + c]);
-            if (difference > max) max = difference;
-        }
-    snprintf(app.probe_rows[3], sizeof app.probe_rows[3], "Bilinear 256 > 512, CPU %.1f ms", cpu_us / 1000.0);
-    snprintf(app.probe_rows[4], sizeof app.probe_rows[4], "GPU + read %.1f ms, upload %.1f ms",
-             gpu_us / 1000.0, upload_us / 1000.0);
-    snprintf(app.probe_rows[5], sizeof app.probe_rows[5], "GPU vs CPU max error %u", max);
-cleanup:
-    if (target) C3D_RenderTargetDelete(target);
-    if (texture_ready) C3D_TexDelete(&texture);
-    if (readback) linearFree(readback);
-    film_image_free(&cpu);
-    film_image_free(&input);
+    film_3ds_camera_probe(app.probe_rows, app.log, sensors, show_image);
 }
 
 static void acceleration_probe(void)
 {
     memset(app.probe_rows, 0, sizeof app.probe_rows);
     app.probe_title = "CPU LUT / GPU resize";
-    FilmFrame frame = {.recipe = film_default_recipe()};
-    FilmStatus setup = film_mock_capture(&frame);
-    static const unsigned sizes[] = {0, 33, 65};
-    for (unsigned i = 0; i < 3; ++i) {
-        uint64_t elapsed = 0;
-        FilmStatus status = setup == FILM_OK ? lut_probe(&frame, sizes[i], &elapsed) : setup;
-        snprintf(app.probe_rows[i], sizeof app.probe_rows[i], "VGA CPU LUT %u: %.1f ms (%s)",
-                 sizes[i], elapsed / 1000.0, film_status_name(status));
-    }
-    film_frame_free(&frame);
-    gpu_resize_probe();
-    if (app.log) {
-        for (unsigned i = 0; i < 6; ++i) fprintf(app.log, "%s\n", app.probe_rows[i]);
-        fflush(app.log);
-    }
+    film_3ds_acceleration_probe(app.probe_rows, app.log);
 }
 
 static void develop_quality_probe(void)
 {
     app.probe_title = "Develop quality";
     memset(app.probe_rows, 0, sizeof app.probe_rows);
-    FilmImage fixture = {0};
-    FilmStatus status = film_image_alloc(&fixture, 640, 480, FILM_RGB24);
-    if (status != FILM_OK) {
-        snprintf(app.probe_rows[0], sizeof app.probe_rows[0], "Fixture %s", film_status_name(status));
-        return;
-    }
-    for (unsigned y = 0; y < fixture.height; ++y)
-        for (unsigned x = 0; x < fixture.width; ++x) {
-            uint8_t *p = fixture.pixels + ((size_t)y * fixture.width + x) * 3;
-            p[0] = x * 255 / (fixture.width - 1);
-            p[1] = y * 255 / (fixture.height - 1);
-            p[2] = ((x / 7) ^ (y / 11)) & 1 ? 220 : 20;
-        }
-    for (unsigned i = 0; i < 2; ++i) {
-        FilmResizeQuality q = {0};
-        status = film_3ds_resize_quality(&fixture, i + 3, &q);
-        unsigned row = i * 3;
-        const char *name = i ? "2x" : "1.5x";
-        if (status != FILM_OK || q.gpu_error) {
-            snprintf(app.probe_rows[row], sizeof app.probe_rows[0], "%s failed after %u tiles: %s", name,
-                     q.tiles, status == FILM_OK ? q.gpu_error : film_status_name(status));
-        } else {
-            snprintf(app.probe_rows[row], sizeof app.probe_rows[0], "%s %s max %u p99 %u seam %u",
-                     name, q.gpu_accepted ? "PASS" : "CHECK", q.max_error, q.p99_error, q.seam_error);
-            snprintf(app.probe_rows[row + 1], sizeof app.probe_rows[0],
-                     "Sample %u MAE %.2f GPU/CPU %.0f/%.0f ms",
-                     q.sample_max, q.mean_error, q.gpu_us / 1000.0, q.cpu_us / 1000.0);
-            snprintf(app.probe_rows[row + 2], sizeof app.probe_rows[0], "Pixels >4: %u   peak: %u,%u",
-                     q.over_four, q.peak_x, q.peak_y);
-        }
-    }
-    film_image_free(&fixture);
-    if (app.log) {
-        for (unsigned i = 0; i < 6; ++i) fprintf(app.log, "%s\n", app.probe_rows[i]);
-        fflush(app.log);
-    }
+    film_3ds_develop_quality_probe(app.probe_rows, app.log);
 }
 
 static void layer_quality_probe(void)
 {
     app.probe_title = "PICA three-layer blend";
     memset(app.probe_rows, 0, sizeof app.probe_rows);
-    for (unsigned i = 0; i < 2; ++i) {
-        FilmLayerQuality q;
-        unsigned side = 256u << i, row = i * 3;
-        const char *error = film_3ds_layer_quality(side, &q);
-        if (error) {
-            snprintf(app.probe_rows[row], sizeof app.probe_rows[0], "%u blend failed: %s", side, error);
-            continue;
-        }
-        snprintf(app.probe_rows[row], sizeof app.probe_rows[0], "%u %s max %u  p99 %u  MAE %.2f", side,
-                 q.max_error <= 2 && q.p99_error <= 1 ? "PASS" : "CHECK", q.max_error, q.p99_error, q.mean_error);
-        snprintf(app.probe_rows[row + 1], sizeof app.probe_rows[0], "CPU prepare + upload %.2f ms", q.prepare_us / 1000.0);
-        snprintf(app.probe_rows[row + 2], sizeof app.probe_rows[0], "GPU + read %.2f / CPU %.2f ms",
-                 q.gpu_us / 1000.0, q.cpu_us / 1000.0);
-    }
-    if (app.log) {
-        for (unsigned i = 0; i < 6; ++i) if (app.probe_rows[i][0]) fprintf(app.log, "%s\n", app.probe_rows[i]);
-        fflush(app.log);
-    }
-}
-
-static FilmStatus native_median(FilmCamera *camera, FilmImage *image, unsigned *time_us)
-{
-    FilmCaptureTiming times[3];
-    for (unsigned i = 0; i < 3; ++i) {
-        FilmStatus status = film_camera_receive(camera, image, false, &times[i]);
-        if (status != FILM_OK) return status;
-    }
-    *time_us = times[median_index(times)].total_us;
-    return FILM_OK;
-}
-
-static void native_color_probe(const FilmImage *raw, FilmYuv matrix, bool recommended)
-{
-    enum { RGB_BYTES = 640 * 480 * 3, FIRST_FILL = 0xa5, SECOND_FILL = 0x5a };
-    static const char *const matrices[] = {"601 full", "601 limited", "709 full", "709 limited"};
-    FilmImage rgb = {0}, bgr = {640, 480, FILM_RGB24, linearMemAlign(RGB_BYTES, 0x80)};
-    uint64_t start = ticks(NULL);
-    FilmStatus cpu = film_rgb24(raw, matrix, &rgb);
-    uint64_t cpu_us = ticks(NULL) - start;
-    uint32_t rc = 0;
-    if (bgr.pixels) memset(bgr.pixels, FIRST_FILL, RGB_BYTES);
-    start = ticks(NULL);
-    FilmStatus y2r = bgr.pixels ? film_y2r_transfer(raw, matrix, 2, &bgr, &rc) : FILM_NOMEM;
-    uint64_t y2r_us = ticks(NULL) - start;
-    snprintf(app.probe_rows[3], sizeof app.probe_rows[3], "%s %s | CPU %s %.1f ms",
-             recommended ? "CAM" : "Default", matrices[matrix], film_status_name(cpu), cpu_us / 1000.0);
-    if (y2r == FILM_OK && cpu == FILM_OK) {
-        unsigned max = 0, peak = 0, sum = 0, bad = 0;
-        for (unsigned i = 0; i < RGB_BYTES; i += 3)
-            for (unsigned c = 0; c < 3; ++c) {
-                unsigned error = abs((int)bgr.pixels[i + 2 - c] - rgb.pixels[i + c]);
-                if (error > max) { max = error; peak = i / 3; }
-                if (error > 4) ++bad;
-                sum += error;
-            }
-        snprintf(app.probe_rows[4], sizeof app.probe_rows[4], "Y2R direct %.1f ms | max %u mean %.2f",
-                 y2r_us / 1000.0, max, sum / (double)RGB_BYTES);
-        uint8_t *first = malloc(RGB_BYTES);
-        if (first) {
-            memcpy(first, bgr.pixels, RGB_BYTES);
-            memset(bgr.pixels, SECOND_FILL, RGB_BYTES);
-            y2r = film_y2r_transfer(raw, matrix, 2, &bgr, &rc);
-            if (y2r == FILM_OK) {
-                unsigned changed = 0, untouched = 0;
-                for (unsigned i = 0; i < RGB_BYTES; ++i) {
-                    if (first[i] != bgr.pixels[i]) ++changed;
-                    if (first[i] == FIRST_FILL && bgr.pixels[i] == SECOND_FILL) ++untouched;
-                }
-                snprintf(app.probe_rows[5], sizeof app.probe_rows[5], ">4:%u diff:%u unwritten:%u y:%u",
-                         bad, changed, untouched, peak / 640);
-                if (app.log) fprintf(app.log, "Y2R peak (%u,%u)\n", peak % 640, peak / 640);
-            } else {
-                snprintf(app.probe_rows[5], sizeof app.probe_rows[5], "Y2R repeat %s 0x%08" PRIx32,
-                         film_status_name(y2r), rc);
-            }
-            free(first);
-        } else {
-            snprintf(app.probe_rows[5], sizeof app.probe_rows[5], "Y2R repeat: no memory");
-        }
-    } else {
-        snprintf(app.probe_rows[4], sizeof app.probe_rows[4], "Y2R %s %.1f ms 0x%08" PRIx32,
-                 film_status_name(y2r), y2r_us / 1000.0, rc);
-    }
-    if (bgr.pixels) linearFree(bgr.pixels);
-    film_image_free(&rgb);
+    film_3ds_layer_quality_probe(app.probe_rows, app.log);
 }
 
 static void native_camera_probe(FilmSensor sensor)
@@ -1951,41 +1598,7 @@ static void native_camera_probe(FilmSensor sensor)
     film_camera_close(&app.camera);
     memset(app.probe_rows, 0, sizeof app.probe_rows);
     app.probe_title = "Native CAM / direct Y2R";
-    FilmImage raw = {640, 480, FILM_YUYV, linearMemAlign(640 * 480 * 2, 0x80)};
-    if (!raw.pixels) {
-        snprintf(app.probe_rows[0], sizeof app.probe_rows[0], "CAM DMA allocation failed");
-        return;
-    }
-    FilmCamera camera = {0};
-    unsigned us = 0;
-    FilmStatus status = film_camera_open(&camera, raw.format, sensor);
-    if (status == FILM_OK) status = native_median(&camera, &raw, &us);
-    snprintf(app.probe_rows[0], sizeof app.probe_rows[0], "%s YUYV default: %s %.1f ms",
-             sensors[sensor], film_status_name(status), us / 1000.0);
-    if (status == FILM_OK) {
-        FilmYuv matrix = FILM_601_FULL;
-        bool recommended = film_camera_yuv_matrix(&camera, &matrix) == FILM_OK;
-        native_color_probe(&raw, matrix, recommended);
-        us = 0;
-        status = film_camera_request_30fps(&camera);
-        if (status == FILM_OK) status = native_median(&camera, &raw, &us);
-        snprintf(app.probe_rows[1], sizeof app.probe_rows[1], "YUYV request 30 fps: %s %.1f ms",
-                 film_status_name(status), us / 1000.0);
-    }
-    film_camera_close(&camera);
-    raw.format = FILM_RGB565_LE;
-    us = 0;
-    status = film_camera_open(&camera, raw.format, sensor);
-    if (status == FILM_OK) status = native_median(&camera, &raw, &us);
-    snprintf(app.probe_rows[2], sizeof app.probe_rows[2], "CAM RGB565 default: %s %.1f ms",
-             film_status_name(status), us / 1000.0);
-    film_camera_close(&camera);
-    if (status == FILM_OK) show_image(&raw, FILM_601_FULL);
-    linearFree(raw.pixels);
-    if (app.log) {
-        for (unsigned i = 0; i < 6; ++i) fprintf(app.log, "%s\n", app.probe_rows[i]);
-        fflush(app.log);
-    }
+    film_3ds_native_camera_probe(sensor, app.probe_rows, app.log, sensors, show_image);
 }
 
 static void text_at(float x, float y, float scale, u32 color, const char *message)
@@ -2874,7 +2487,7 @@ int main(int argc, char **argv)
             keys &= ~KEY_L;
         }
         if (keys & KEY_L) toggle_camera();
-        if ((keys & KEY_Y) && (hidKeysHeld() & KEY_SELECT)) y2r_check();
+        if ((keys & KEY_Y) && (hidKeysHeld() & KEY_SELECT)) film_3ds_y2r_check(app.log);
         else if ((keys & KEY_Y) && app.ui.page == FILM_VIEW) app.camera_controls = !app.camera_controls;
         if (keys & KEY_X) film_ui_key(&app.ui, UI_NEXT_PAGE);
         if ((keys & KEY_B) && app.ui.page != FILM_DARKROOM) {

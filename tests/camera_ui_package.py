@@ -201,7 +201,7 @@ class UiPackageTests(unittest.TestCase):
         dispatch=dispatch.split("if (app.ui.page==FILM_DARKROOM && keys==KEY_SELECT",1)[0]
         self.assertLess(dispatch.index("if (keys || repeated)"), dispatch.index("white_balance_input(keys,repeated)"))
         self.assertIn("else gspWaitForVBlank();", dispatch)
-        save=text.split("static void save_darkroom_preview",1)[1].split("static void y2r_check",1)[0]
+        save=text.split("static void save_darkroom_preview",1)[1].split("static void camera_probe",1)[0]
         self.assertNotIn("open_selected_original",save)
         self.assertNotIn("film_raw_export_pair",save)
         self.assertIn("if (!app.room.preview.pixels)",save)
