@@ -15,6 +15,6 @@ typedef struct {
     FilmNativeJpeg images[2];
 } FilmNativeMedia;
 
-FilmStatus film_native_media_inspect(const char *source, const uint8_t *data,
+FilmStatus film_native_media_inspect(const uint8_t *data,
                                     size_t bytes, FilmNativeMedia *out);
 #endif

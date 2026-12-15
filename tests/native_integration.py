@@ -63,10 +63,10 @@ class NativeTests(unittest.TestCase):
                         '-ljpeg','-o',str(lib)],check=True)
         cls.lib=ctypes.CDLL(str(lib))
         cls.inspect=cls.lib.film_native_media_inspect
-        cls.inspect.argtypes=[ctypes.c_char_p,ctypes.c_void_p,ctypes.c_size_t,ctypes.POINTER(Media)]
+        cls.inspect.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.POINTER(Media)]
         cls.inspect.restype=ctypes.c_int
         cls.decode=cls.lib.film_native_jpeg_decode
-        cls.decode.argtypes=[ctypes.c_char_p,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_uint,
+        cls.decode.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_uint,
                              ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t,
                              ctypes.POINTER(ctypes.c_uint),ctypes.POINTER(ctypes.c_uint)]
         cls.decode.restype=ctypes.c_int
@@ -74,11 +74,11 @@ class NativeTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):cls.temp.cleanup()
 
-    def parse(self,payload,source=b'film-native-media-inspect/v1'):
+    def parse(self,payload):
         buffer=ctypes.create_string_buffer(payload)
         before=buffer.raw
         out=Media();out.count=99
-        status=self.inspect(source,buffer,len(payload),ctypes.byref(out))
+        status=self.inspect(buffer,len(payload),ctypes.byref(out))
         self.assertEqual(buffer.raw,before)
         if status:self.assertEqual(bytes(out),bytes(Media()))
         return status,out
@@ -118,12 +118,7 @@ class NativeTests(unittest.TestCase):
                 with JpegImagePlugin.JpegImageFile(io.BytesIO(data[member.offset:member.offset+member.bytes])) as image:
                     image.load();self.assertEqual(image.size,(16,12))
 
-    def test_unknown_source_scheduler_masquerade_and_wrong_registered_source(self):
-        for source in (None,b'unknown',b'scheduler_decision:admitted',b'startup_warmup',b'film-darkroom/v1'):
-            status,_=self.parse(jpeg(),source)
-            self.assertEqual(status,6) # FILM_STATE
-
-    def decoded(self,payload,index=0,source=b'film-native-jpeg-decode/v1'):
+    def decoded(self,payload,index=0):
         status,media=self.parse(payload)
         self.assertEqual(status,0)
         member=media.images[index]
@@ -132,7 +127,7 @@ class NativeTests(unittest.TestCase):
         pixels=ctypes.create_string_buffer(bytes([0xa7])*(capacity+16))
         encoded=ctypes.create_string_buffer(payload)
         w,h=ctypes.c_uint(99),ctypes.c_uint(99)
-        rc=self.decode(source,encoded,len(payload),index,ctypes.byref(pixels,8),stride,capacity,ctypes.byref(w),ctypes.byref(h))
+        rc=self.decode(encoded,len(payload),index,ctypes.byref(pixels,8),stride,capacity,ctypes.byref(w),ctypes.byref(h))
         self.assertEqual(encoded.raw[:len(payload)],payload)
         self.assertEqual(pixels.raw[:8],bytes([0xa7])*8)
         self.assertEqual(pixels.raw[capacity+8:capacity+16],bytes([0xa7])*8)
@@ -160,9 +155,7 @@ class NativeTests(unittest.TestCase):
             self.assertLessEqual(max(abs(a-b) for a,b in zip(pixels,expected)),2)
             self.assertEqual(self.decoded(payload,index)[1],pixels)
 
-    def test_C_decode_rejects_wrong_sources_cmyk_and_missing_quantization(self):
-        for source in (None,b'unknown',b'scheduler_decision:admitted',b'startup_warmup',b'film-native-media-inspect/v1'):
-            self.assertEqual(self.decoded(jpeg(),source=source)[0],6)
+    def test_C_decode_rejects_cmyk_and_missing_quantization(self):
         self.assertEqual(self.decoded(jpeg(mode='CMYK'))[0],2)
         original=jpeg();pos=2;parts=[original[:2]]
         while original[pos+1]!=0xda:
@@ -177,7 +170,7 @@ class NativeTests(unittest.TestCase):
         pixels=ctypes.create_string_buffer(16*12*3)
         w,h=ctypes.c_uint(99),ctypes.c_uint(99)
         def call(index=0,dest=pixels,stride=48,capacity=16*12*3,wp=None,hp=None,data=encoded,length=len(payload)):
-            return self.decode(b'film-native-jpeg-decode/v1',data,length,index,dest,stride,capacity,
+            return self.decode(data,length,index,dest,stride,capacity,
                                wp if wp is not None else ctypes.byref(w),hp if hp is not None else ctypes.byref(h))
         self.assertEqual(call(index=1),1)
         self.assertEqual(call(stride=47),1)
@@ -235,10 +228,10 @@ class NativeTests(unittest.TestCase):
 
     def test_null_and_resource_limits(self):
         out=Media();out.count=99
-        self.assertEqual(self.inspect(b'film-native-media-inspect/v1',None,0,ctypes.byref(out)),1)
+        self.assertEqual(self.inspect(None,0,ctypes.byref(out)),1)
         data=ctypes.create_string_buffer(jpeg())
-        self.assertEqual(self.inspect(b'film-native-media-inspect/v1',data,16*1024*1024+1,ctypes.byref(out)),1)
-        self.assertEqual(self.inspect(b'film-native-media-inspect/v1',data,len(data)-1,None),1)
+        self.assertEqual(self.inspect(data,16*1024*1024+1,ctypes.byref(out)),1)
+        self.assertEqual(self.inspect(data,len(data)-1,None),1)
         self.assertEqual(out.count,0)
 
     def test_bounded_mutation_scan(self):

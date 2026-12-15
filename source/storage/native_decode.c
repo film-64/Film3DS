@@ -35,7 +35,7 @@ static bool overlaps(const void *a, size_t an, const void *b, size_t bn)
     return x < y+bn && y < x+an;
 }
 
-static FilmStatus decode_jpeg(const char *source, const uint8_t *data, size_t bytes,
+static FilmStatus decode_jpeg(const uint8_t *data, size_t bytes,
                               unsigned member, uint8_t *pixels, size_t stride,
                               size_t capacity, unsigned *width, unsigned *height, unsigned scale)
 {
@@ -44,10 +44,9 @@ static FilmStatus decode_jpeg(const char *source, const uint8_t *data, size_t by
         (height && (overlaps(data,bytes,height,sizeof *height) || overlaps(pixels,capacity,height,sizeof *height)))) return FILM_INVALID;
     if (width) *width = 0;
     if (height) *height = 0;
-    if (!film_runtime_source_is(source, "film-native-jpeg-decode/v1")) return FILM_STATE;
     if (!pixels || !width || !height || width == height) return FILM_INVALID;
     FilmNativeMedia media;
-    FilmStatus status = film_native_media_inspect("film-native-media-inspect/v1",data,bytes,&media);
+    FilmStatus status = film_native_media_inspect(data,bytes,&media);
     if (status != FILM_OK) return status;
     if (member >= media.count) return FILM_INVALID;
     FilmNativeJpeg image = media.images[member];
@@ -96,18 +95,18 @@ static FilmStatus decode_jpeg(const char *source, const uint8_t *data, size_t by
     return status;
 }
 
-FilmStatus film_native_jpeg_decode(const char *source, const uint8_t *data, size_t bytes,
+FilmStatus film_native_jpeg_decode(const uint8_t *data, size_t bytes,
                                   unsigned member, uint8_t *pixels, size_t stride,
                                   size_t capacity, unsigned *width, unsigned *height)
 {
-    return decode_jpeg(source, data, bytes, member, pixels, stride, capacity, width, height, 1);
+    return decode_jpeg(data, bytes, member, pixels, stride, capacity, width, height, 1);
 }
 
 static FilmStatus decode_preview(const uint8_t *data, size_t bytes, unsigned long_side, FilmImage *out)
 {
     if (!out || out->pixels) return FILM_INVALID;
     FilmNativeMedia media;
-    FilmStatus status = film_native_media_inspect("film-native-media-inspect/v1", data, bytes, &media);
+    FilmStatus status = film_native_media_inspect(data, bytes, &media);
     if (status != FILM_OK) return status;
     if (media.count != 1) return FILM_UNSUPPORTED;
     const FilmNativeJpeg image = media.images[0];
@@ -117,7 +116,7 @@ static FilmStatus decode_preview(const uint8_t *data, size_t bytes, unsigned lon
     size_t capacity = (size_t)width * height * 3;
     uint8_t *pixels = malloc(capacity);
     if (!pixels) return FILM_NOMEM;
-    status = decode_jpeg("film-native-jpeg-decode/v1", data, bytes, 0, pixels, width * 3u,
+    status = decode_jpeg(data, bytes, 0, pixels, width * 3u,
                          capacity, &width, &height, scale);
     if (status == FILM_OK) *out = (FilmImage){width, height, FILM_RGB24, pixels};
     else free(pixels);

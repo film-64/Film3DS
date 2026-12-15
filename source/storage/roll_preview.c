@@ -70,11 +70,11 @@ FilmStatus film_roll_jpeg_preview(const char *directory,unsigned id,FilmRollPair
     if(s==FILM_OK)s=encoded(name,&data,&bytes);
     if(s==FILM_OK&&pair.jpeg_crc!=~update(UINT32_MAX,data,bytes))s=FILM_CORRUPT;
     FilmNativeMedia media={0};
-    if(s==FILM_OK)s=film_native_media_inspect("film-native-media-inspect/v1",data,bytes,&media);
+    if(s==FILM_OK)s=film_native_media_inspect(data,bytes,&media);
     if(s==FILM_OK&&(media.count!=1||media.images[0].width!=320||media.images[0].height!=240))s=FILM_CORRUPT;
     if(s==FILM_OK)s=film_image_alloc(out,320,240,FILM_RGB24);
     unsigned w=0,h=0;
-    if(s==FILM_OK)s=film_native_jpeg_decode("film-native-jpeg-decode/v1",data,bytes,0,out->pixels,960,320*240*3,&w,&h);
+    if(s==FILM_OK)s=film_native_jpeg_decode(data,bytes,0,out->pixels,960,320*240*3,&w,&h);
     free(data);
     if(s==FILM_OK){if(pair_out)*pair_out=pair;}else film_image_free(out);
     return s;
