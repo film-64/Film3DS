@@ -70,7 +70,7 @@ int main(int argc,char **argv)
     FilmRawScene scene={0};
     FILE *f=fopen(argv[2],"rb");
     if(!f)return 1;
-    FilmStatus s=film_dng_read("film-dng-read/v1",f,&frame);
+    FilmStatus s=film_dng_read(f,&frame);
     fclose(f);
     if(s==FILM_OK)s=film_raw_frame_scene(&frame,NULL,&scene);
     film_frame_free(&frame);
