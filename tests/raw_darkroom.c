@@ -449,6 +449,12 @@ static void meter_and_cache(void)
         float v=.18f*exp2f(i/16.f-8);
         pixels[i]=(FilmRgb){v*.8f,v,v*.7f};
     }
+    FilmDevelopCanvas uncached={0},empty_cache={0};
+    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&s,&r,NULL,&o,&uncached)==FILM_OK);
+    o.curve_cache=&cache;
+    assert(film_raw_scene_grade("film-raw-scene-grade/v1",&s,&r,NULL,&o,&empty_cache)==FILM_OK);
+    assert(!memcmp(uncached.pixels,empty_cache.pixels,768*sizeof *uncached.pixels));
+    film_develop_canvas_free(&uncached);film_develop_canvas_free(&empty_cache);
     assert(film_bake_scene_curve(&cache,NAN,0,0)==FILM_INVALID&&!cache.ready);
     assert(film_bake_scene_curve(&cache,2.5f,-2.5f,2.5f)==FILM_OK);
     for(int j=0;j<2;j++){
