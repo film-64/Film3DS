@@ -67,7 +67,7 @@ static bool stage(const char *dir,const char *name,const void *data,size_t count
 
 static bool replay(const char *src,const char *dst)
 {
-    if(!film_runtime_source_valid("film-device-isp-replay/v1")||mkdir(dst,0777))return false;
+    if(mkdir(dst,0777))return false;
     char path[256];
     snprintf(path,sizeof path,"%s/stages.csv",dst);
     report=fopen(path,"w");

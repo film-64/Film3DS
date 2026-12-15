@@ -16,7 +16,7 @@ from PIL import Image, JpegImagePlugin
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 import native_recovery as recovery
-from camera_runtime_contract import CONTRACT_MATRIX, header
+from camera_runtime_contract import header
 
 
 class Jpeg(ctypes.Structure):
@@ -85,22 +85,6 @@ class NativeTests(unittest.TestCase):
 
     def test_matrix_header_and_read_boundary(self):
         self.assertEqual((ROOT/'include/film_runtime_contract.h').read_text(),header())
-
-    def test_generated_source_lookup(self):
-        legacy = {k:v for k,v in CONTRACT_MATRIX.items() if not k.startswith('film-native-')}
-        with tempfile.TemporaryDirectory() as tmp:
-            for name, matrix in [('current', CONTRACT_MATRIX), ('legacy', legacy)]:
-                source = Path(tmp) / (name + '.c')
-                library = source.with_suffix('.so')
-                source.write_text(header(matrix) +
-                    'int accepts(const char *s) { return film_runtime_source_valid(s); }\n')
-                subprocess.run(['cc', '-std=c11', '-shared', '-fPIC', str(source), '-o', str(library)], check=True)
-                accepts = ctypes.CDLL(str(library)).accepts
-                accepts.argtypes = [ctypes.c_char_p]
-                self.assertFalse(accepts(None))
-                for key in [*CONTRACT_MATRIX, '', 'unknown', 'scheduler_decision:admitted']:
-                    self.assertEqual(bool(accepts(key.encode())), key in matrix, (name, key))
-                    self.assertFalse(accepts((key + '-invalid').encode()))
 
     def test_actual_baseline_and_progressive_jpeg(self):
         for progressive in (False,True):

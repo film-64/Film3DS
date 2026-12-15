@@ -326,10 +326,6 @@ static void preview_and_storage(void)
 
 int main(void)
 {
-    assert(film_runtime_source_valid("film-darkroom/v1"));
-    assert(film_runtime_source_valid("film-darkroom-save/v1"));
-    assert(!film_runtime_source_valid("film-darkroom-unknown/v1"));
-    assert(!film_runtime_source_valid("scheduler_decision:admitted"));
     const uint32_t dpad_right = 1u << 4, circle_right = 1u << 28, right = dpad_right | circle_right;
     assert(film_darkroom_preset_confirm_right(dpad_right, right));
     assert(film_darkroom_preset_confirm_right(circle_right, right));

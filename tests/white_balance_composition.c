@@ -162,7 +162,5 @@ static void render_and_storage(void)
 }
 int main(void)
 {
-    assert(film_runtime_source_valid("film-darkroom-wb-preview/v1"));
-    assert(!film_runtime_source_valid("film-darkroom-wb-preview/unknown"));
     white_balance();geometry();render_and_storage();return 0;
 }

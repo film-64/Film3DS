@@ -236,7 +236,5 @@ static void catalog(void)
 
 int main(void)
 {
-    assert(film_runtime_source_valid("film-roll-preview/v1") && film_runtime_source_valid("film-roll-delete/v1"));
-    assert(!film_runtime_source_valid("film-roll-delete/unknown") && !film_runtime_source_valid("scheduler_decision:admitted"));
     grid();export_grid();deletion();decode_selection();export_deletion_smoke();catalog();return 0;
 }

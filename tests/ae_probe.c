@@ -40,8 +40,6 @@ int main(void)
     assert(ae_receive_one(&cam,&frame,&timing)==FILM_STATE);
     assert(ae_receive_one(&cam,&frame,&timing)==FILM_STATE);
     assert(receives==33+FILM_AE_HOLD);
-    assert(film_runtime_source_valid("film-ae-probe/v2"));
-    assert(!film_runtime_source_valid("film-ae-probe/v1"));
     uint16_t limits[]={0,24,16,128,32768,4},current[]={4,20,128};
     AePlan p;
     assert(!ae_plan(&p,'E',0,15,limits,current));
@@ -67,8 +65,6 @@ int main(void)
     }
     assert(light.dark&&light.clear&&!flat.dark);
     AeCaseResult outcome=AE_FAIL;
-    assert(film_runtime_source_valid("film-native-pair/v2"));
-    assert(!film_runtime_source_valid("film-native-pair/v3"));
     unsigned levels=0;
     for(unsigned j=0;j<15;j++){
         assert(film_pair_levels[j]>=-5 && film_pair_levels[j]<=5);

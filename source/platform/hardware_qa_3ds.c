@@ -178,7 +178,6 @@ static bool verify_auto(FILE *out, const FilmCamera *camera, const char *name, b
 static void probe_software_meter(FILE *out, FilmCamera *camera, FilmImage *raw, FilmYuv matrix,
                                  FilmMeterMode mode, int ev_thirds)
 {
-    if (!film_runtime_source_valid("film-camera-diagnostic-exposure/v1")) return;
     static const u32 selectors[] = {SELECT_OUT1, SELECT_OUT2, SELECT_IN1};
     enum { FRAMES = 6, MAX_READINGS = 14 };
     const char *name = mode == FILM_METER_AVERAGE ? "sw_average" : "sw_center";

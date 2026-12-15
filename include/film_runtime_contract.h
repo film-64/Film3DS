@@ -80,41 +80,4 @@ static const char film_ae_groups[] = "ABCDF";
 static const unsigned char film_ae_counts[] = {20,6,8,7,12};
 static const unsigned char film_ae_masks[] = {0,1,3,11,15,0};
 static const unsigned short film_ae_limits[] = {0xa20b,0xa20c,0xa20d,0xa20e,0x2212,0xa207};
-static inline bool film_runtime_source_valid(const char *source)
-{
-    if (!source) return false;
-    static const char *const names[] = {
-        "film-ae-final/v1", "film-ae-probe/v2", "film-app-frozen-evidence/v1",
-        "film-camera-ae-window/v1", "film-camera-ael/v1", "film-camera-bool-reply/v1",
-        "film-camera-capture/v1", "film-camera-diagnostic-exposure/v1", "film-camera-dr/v1",
-        "film-camera-exposure-mode/v1", "film-camera-exposure/v1", "film-camera-manual-setup/v1",
-        "film-camera-native-capture/v1", "film-camera-native-exposure/v1", "film-camera-native-preview/v1",
-        "film-camera-preview/v1", "film-camera-raw-capture/v1", "film-camera-raw-prepare/v1",
-        "film-camera-raw-reprepare/v1", "film-camera-shutter-dr/v1", "film-camera-shutter-raw/v1",
-        "film-camera-shutter-worker/v1", "film-camera-ui-deploy/v1", "film-camera-ui-package/v1",
-        "film-camera-ui-receiver-reset-deploy/v1", "film-color-encoding/v1", "film-darkroom-save/v1",
-        "film-darkroom-wb-preview/v1", "film-darkroom/v1", "film-ev-grid/v1",
-        "film-full-replay/v1", "film-grain-gpu-compose/v1", "film-grain-texture-build/v1",
-        "film-lut-adapter/v1", "film-native-jpeg-decode/v1", "film-native-media-inspect/v1",
-        "film-native-pair/v2", "film-online-evidence-send/v1", "film-pica-suite/v1",
-        "film-raw-bad-pixel/v1", "film-raw-capture-automation-deploy/v1", "film-raw-capture-automation/v1",
-        "film-raw-capture-trace-recover/v1", "film-raw-ccm-trial/v1", "film-raw-darkroom-comparison/v1",
-        "film-raw-darkroom-export/v1", "film-raw-isp/v1", "film-roll-decode/v1",
-        "film-roll-delete/v1", "film-roll-export-preview/v1", "film-roll-preview/v1",
-    };
-    size_t first = 0, end = sizeof names / sizeof names[0];
-    while (first < end) {
-        size_t mid = first + (end - first) / 2;
-        int order = strcmp(source, names[mid]);
-        if (!order) return true;
-        if (order < 0) end = mid;
-        else first = mid + 1;
-    }
-    return false;
-}
-
-static inline bool film_runtime_source_is(const char *source, const char *expected)
-{
-    return source && expected && !strcmp(source, expected) && film_runtime_source_valid(expected);
-}
 #endif
