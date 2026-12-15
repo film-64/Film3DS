@@ -272,7 +272,7 @@ static FilmStatus read_shot_reference(const char *previews, const FilmRollPair *
     FilmStatus status = film_exposure_matrix_read(previews,
         pair->id, pair->source_crc, &reference);
     if (status == FILM_OK && !reference.fitted) {
-        FilmStatus gray = film_gray_pair_verify("film-gray-pair-verify/v1", previews,
+        FilmStatus gray = film_gray_pair_verify(previews,
                                                pair->id, pair->source_crc);
         if (gray != FILM_IO) return FILM_STATE;
         status = film_exposure_matrix_fit(&reference, scene);
