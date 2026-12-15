@@ -79,7 +79,6 @@ typedef struct {
     char pending_export_name[JPEG_NAME_BYTES];
     FilmRollExport *exports;
     size_t export_count, export_selection, export_first;
-    size_t marked_export_count;
     unsigned darkroom_id;
     FilmDebugMode debug;
     FilmCamera camera;
@@ -567,7 +566,6 @@ static FilmStatus load_export_catalog(void)
 {
     FilmStatus status = film_roll_scan_exports(EXPORTS, &app.exports, &app.export_count);
     if (status != FILM_OK) return status;
-    app.marked_export_count = 0;
     if (app.export_selection >= app.export_count)
         app.export_selection = app.export_count ? app.export_count - 1 : 0;
     if (app.pending_export_name[0]) {
@@ -603,7 +601,6 @@ static void refresh_jpeg_catalog(void)
     else {
         app.image_width = app.image_height = app.export_count = 0;
         app.export_selection = app.export_first = 0;
-        app.marked_export_count = 0;
         update_status("JPEG catalog", status, 0);
     }
 }
@@ -635,24 +632,17 @@ static FilmRollDeleteInput roll_delete_buttons(u32 keys)
         KEY_A|KEY_B|KEY_X|KEY_Y|KEY_L|KEY_R|KEY_ZL|KEY_ZR|KEY_START|KEY_SELECT);
 }
 
-static void mark_jpeg(void)
-{
-    FilmRollExport *item = &app.exports[app.export_selection];
-    item->marked = !item->marked;
-    if (item->marked) ++app.marked_export_count;
-    else --app.marked_export_count;
-}
-
 static void jpeg_delete_input(u32 keys)
 {
     FilmRollDeleteInput input = roll_delete_buttons(keys);
     if (input == ROLL_DELETE_WAIT) return;
-    size_t requested = app.marked_export_count ? app.marked_export_count : 1;
     film_roll_cancel_delete(&app.roll);
     if (input != ROLL_DELETE_CONFIRM) return;
+    size_t requested = film_roll_marked_exports(app.exports, app.export_count);
+    if (!requested) requested = 1;
 
     size_t removed = film_roll_delete_exports(EXPORTS, app.exports, &app.export_count,
-        &app.export_selection, &app.marked_export_count, app.log);
+        &app.export_selection, app.log);
     if (removed) roll_invalidate_thumbnails();
     show_jpeg_selection();
     if (removed == requested)
@@ -1600,11 +1590,12 @@ static void draw_header_tab(unsigned x, unsigned width, const char *label, bool 
 static void draw_roll(u32 bg,u32 fg,u32 gold,u32 dim)
 {
     char line[80];
+    size_t marked = app.roll_jpg ? film_roll_marked_exports(app.exports, app.export_count) : 0;
     if (app.roll.deleting && app.roll_jpg) {
         C2D_DrawRectSolid(12,50,.4f,296,150,bg);
-        snprintf(line, sizeof line, "DELETE %zu JPG?", app.marked_export_count ? app.marked_export_count : 1);
+        snprintf(line, sizeof line, "DELETE %zu JPG?", marked ? marked : 1);
         text_at(24,64,.65f,gold,line);
-        if (!app.marked_export_count)
+        if (!marked)
             text_at(24,95,.62f,fg,app.exports[app.export_selection].name);
         text_at(24,124,.5f,fg,"RAW originals are kept");
         text_at(24,165,.58f,gold,"A: delete       X: cancel");
@@ -1652,7 +1643,7 @@ static void draw_roll(u32 bg,u32 fg,u32 gold,u32 dim)
     }
     const char *hint = count ? "B: mark  SELECT: decode  Y: delete" : "No original photos";
     if (app.roll_jpg) {
-        snprintf(line, sizeof line, "B: mark   Y: delete   %zu marked", app.marked_export_count);
+        snprintf(line, sizeof line, "B: mark   Y: delete   %zu marked", marked);
         hint = count ? line : "No darkroom JPEGs";
     }
     text_at(12,184,.48f,fg,hint);
@@ -2164,7 +2155,9 @@ int main(int argc, char **argv)
             draw(top,bottom);continue;
         }
         if (keys == KEY_B && app.ui.page == FILM_ROLL && app.roll_jpg && app.export_count && !app.probe_title) {
-            mark_jpeg();draw(top,bottom);continue;
+            FilmRollExport *item = &app.exports[app.export_selection];
+            item->marked = !item->marked;
+            draw(top,bottom);continue;
         }
         /* ROLL_MODAL_INPUT_END */
         /* DARKROOM_PREVIEW_INPUT_BEGIN */

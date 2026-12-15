@@ -221,10 +221,17 @@ FilmStatus film_roll_scan_exports(const char *directory, FilmRollExport **out, s
     return FILM_OK;
 }
 
-size_t film_roll_delete_exports(const char *directory, FilmRollExport *files, size_t *count,
-                                size_t *selection, size_t *marked_count, FILE *log)
+size_t film_roll_marked_exports(const FilmRollExport *files, size_t count)
 {
-    bool batch = *marked_count != 0;
+    size_t marked = 0;
+    for (size_t i = 0; i < count; ++i) marked += files[i].marked;
+    return marked;
+}
+
+size_t film_roll_delete_exports(const char *directory, FilmRollExport *files, size_t *count,
+                                size_t *selection, FILE *log)
+{
+    bool batch = film_roll_marked_exports(files, *count) != 0;
     size_t next = 0, removed = 0, next_selection = *selection;
     for (size_t i = 0; i < *count; ++i) {
         FilmRollExport *item = &files[i];
@@ -233,7 +240,6 @@ size_t film_roll_delete_exports(const char *directory, FilmRollExport *files, si
             FilmStatus status = film_roll_delete_export(directory, item->name);
             if (status == FILM_OK) {
                 ++removed;
-                if (item->marked) --*marked_count;
                 if (i < *selection) --next_selection;
                 continue;
             }

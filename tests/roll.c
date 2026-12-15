@@ -201,20 +201,24 @@ static void catalog(void)
     assert(film_roll_scan_originals(directory, ids, &next) == 3);
     assert(ids[0] == 1 && ids[1] == 3 && ids[2] == 9999 && next == 10000);
     FilmRollExport *files = NULL;
-    size_t count = 0, selection = 1, marked = 2;
+    size_t count = 0, selection = 1;
     assert(film_roll_scan_exports(directory, &files, &count) == FILM_OK && count == 3);
     assert(!strcmp(files[0].name, names[8]) && !strcmp(files[1].name, names[6]) &&
            !strcmp(files[2].name, names[7]));
+    assert(!film_roll_marked_exports(files, count));
     files[0].marked = files[2].marked = true;
+    assert(film_roll_marked_exports(files, count) == 2);
     assert(unlink(paths[7]) == 0);
     FilmRollExport *old = files;
     assert(film_roll_scan_exports(paths[7], &files, &count) == FILM_IO && files == old && count == 3);
     assert(film_roll_scan_originals(paths[7], ids, &next) == 0 && next == 1);
-    assert(film_roll_delete_exports(directory, files, &count, &selection, &marked, NULL) == 1);
-    assert(count == 2 && selection == 0 && marked == 1 && files[1].marked);
-    marked = 0; files[1].marked = false;
-    assert(film_roll_delete_exports(directory, files, &count, &selection, &marked, NULL) == 1);
-    assert(count == 1 && selection == 0);
+    assert(film_roll_delete_exports(directory, files, &count, &selection, NULL) == 1);
+    assert(count == 2 && selection == 0 && film_roll_marked_exports(files, count) == 1 && files[1].marked);
+    files[1].marked = false;
+    assert(!film_roll_marked_exports(files, count));
+    assert(film_roll_delete_exports(directory, files, &count, &selection, NULL) == 1);
+    assert(count == 1 && selection == 0 && !film_roll_marked_exports(files, count));
+    assert(film_roll_marked_exports(NULL, 0) == 0);
     free(files);
     /* The app uses the UI count as the sole owner; the existing delete API
      * still accepts callers with independent counts and checks their consistency. */

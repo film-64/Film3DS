@@ -76,9 +76,10 @@ typedef struct {
 unsigned film_roll_scan_originals(const char *, uint16_t ids[FILM_ROLL_MAX_PHOTOS], unsigned *next_number);
 /* Replaces the owned catalog only on success; entries start unmarked. */
 FilmStatus film_roll_scan_exports(const char *, FilmRollExport **, size_t *);
+size_t film_roll_marked_exports(const FilmRollExport *, size_t count);
 /* Deletes marked entries, or the selected entry when none are marked.
  * Failed deletions stay in the catalog; returns the number actually removed. */
-size_t film_roll_delete_exports(const char *, FilmRollExport *, size_t *, size_t *, size_t *, FILE *);
+size_t film_roll_delete_exports(const char *, FilmRollExport *, size_t *, size_t *, FILE *);
 bool film_roll_export_name_valid(const char *);
 FilmStatus film_roll_delete_export(const char *directory, const char *name);
 FilmStatus film_roll_pair_verify(const char *,const FilmFrame *,const FilmRollPair *);
