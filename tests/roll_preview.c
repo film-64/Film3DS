@@ -133,7 +133,7 @@ static void preview(void)
     film_frame_free(&source);
     source=(FilmFrame){.recipe=film_default_recipe()};
     assert(film_roll_scene_load(directory,directory,2,&resident_cache,&format,&source)==FILM_IO);
-    assert(!resident_cache.scene.pixels && !resident_cache.id && !resident_cache.calibration);
+    assert(!resident_cache.scene.pixels && !resident_cache.id && !resident_cache.calibration && !format);
     assert(!source.source.pixels && !source.source.width && !source.source.height);
     film_frame_free(&source);
     source=(FilmFrame){.recipe=film_default_recipe()};

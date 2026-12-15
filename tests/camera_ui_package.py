@@ -194,7 +194,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("if (keys&KEY_X)", edit)
         self.assertNotIn("preview_darkroom(", edit)
         self.assertEqual(wb.count("preview_darkroom("), 1)
-        self.assertIn("if (app.darkroom_ready)", accept)
+        self.assertIn("if (app.darkroom_format)", accept)
         self.assertLess(accept.index("app.settings.recipe.white_balance=app.room.pending_wb"),
                         accept.index("preview_darkroom(false)"))
         dispatch=text.split("/* DARKROOM_PREVIEW_INPUT_BEGIN */",1)[1]
@@ -561,7 +561,7 @@ class UiPackageTests(unittest.TestCase):
         edit = main.split("static void adjust_darkroom",1)[1].split("static FilmStatus update_preview",1)[0]
         self.assertIn("app.settings.shot_curve_mode = target;", edit)
         self.assertNotIn("shot_reference(",edit)
-        guard = edit.split("if (curve_edit && app.darkroom_ready && app.settings.shot_curve_mode == 1)",1)[1].split("bool geometry",1)[0]
+        guard = edit.split("if (curve_edit && app.darkroom_format && app.settings.shot_curve_mode == 1)",1)[1].split("bool geometry",1)[0]
         for check in ("!app.shot_matrix.fitted", "app.decoded.id != app.darkroom_id",
                       "app.decoded.calibration !=", "return;"):
             self.assertLess(guard.index(check), guard.index("film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 1)"))

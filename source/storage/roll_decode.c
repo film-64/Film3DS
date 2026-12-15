@@ -163,6 +163,7 @@ FilmStatus film_roll_scene_load(const char *originals, const char *previews, uns
                                 FilmRollScene *cache, FilmPixelFormat *format, FilmFrame *frame)
 {
     if (!cache || !format || !frame || !id) return FILM_INVALID;
+    *format = 0;
     if (cache->id == id && cache->scene.pixels) {
         *format = FILM_RAW10_RGGB;
         frame->recipe = cache->recipe;
@@ -175,7 +176,6 @@ FilmStatus film_roll_scene_load(const char *originals, const char *previews, uns
     FilmRollPair pair = {0};
     FilmStatus status = film_roll_pair_index("film-roll-pair-index/v1", previews, id, &pair);
     if (status != FILM_OK) return status;
-    *format = pair.format;
     bool raw = pair.format == FILM_RAW10_RGGB;
     if (raw) {
         status = film_roll_decode_load("film-roll-decode-load/v1", originals, previews, id, &cache->scene);
@@ -197,5 +197,6 @@ FilmStatus film_roll_scene_load(const char *originals, const char *previews, uns
         frame->source.width = pair.width;
         frame->source.height = pair.height;
     }
+    *format = pair.format;
     return FILM_OK;
 }

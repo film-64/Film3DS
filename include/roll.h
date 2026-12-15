@@ -56,7 +56,8 @@ typedef struct {
 } FilmRollScene;
 void film_roll_scene_discard(FilmRollScene *);
 /* frame must be empty, with its default recipe initialized by the caller.
- * A resident hit never touches storage. A failed load of a new ID leaves the cache empty. */
+ * A resident hit never touches storage. A failed load of a new ID leaves the cache empty
+ * and format zero; a nonzero format denotes a successfully loaded original. */
 FilmStatus film_roll_scene_load(const char *originals, const char *previews, unsigned id,
                                 FilmRollScene *, FilmPixelFormat *, FilmFrame *);
 FilmStatus film_roll_pair_index(const char *,const char *,unsigned,FilmRollPair *);

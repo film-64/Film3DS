@@ -81,7 +81,6 @@ typedef struct {
     size_t export_count, export_selection, export_first;
     size_t marked_export_count, export_delete_count;
     unsigned darkroom_id;
-    bool darkroom_ready;
     FilmDebugMode debug;
     FilmCamera camera;
     FilmAeMetering metering;
@@ -89,7 +88,7 @@ typedef struct {
     C3D_Tex texture;
     RollThumbnail thumbnails[ROLL_VISIBLE_TEXTURES];
     unsigned image_width, image_height,roll_preview_id;
-    FilmPixelFormat darkroom_format;
+    FilmPixelFormat darkroom_format; /* Zero until the current original is ready for development. */
     C2D_TextBuf text;
     FILE *log;
     uint16_t photos[MAX_PHOTOS];
@@ -548,7 +547,7 @@ static void roll_show_selection(void)
     film_roll_sync(&app.roll,&app.ui);
     if(!app.ui.photos){app.image_width=app.image_height=app.roll_preview_id=0;app.roll_file_name[0]=0;return;}
     unsigned id=app.photos[app.ui.selection];
-    if(app.decoded.id&&app.decoded.id!=id){film_roll_scene_discard(&app.decoded);app.darkroom_id=0;app.darkroom_ready=false;}
+    if(app.decoded.id&&app.decoded.id!=id){film_roll_scene_discard(&app.decoded);app.darkroom_id=0;app.darkroom_format=0;}
     if(app.roll_preview_id==id)return;
     char original[64] = {0};
     if (film_roll_original_path(original, sizeof original, ROLLS, id) != FILM_OK) original[0] = 0;
@@ -673,7 +672,7 @@ static void roll_delete_input(u32 keys)
     if (status==FILM_OK) {
         app.roll_preview_id=0;app.roll_decode.decode_selection[id]=false;
         film_roll_scene_discard(&app.decoded);
-        film_darkroom_discard(&app.room);app.darkroom_id=0;app.darkroom_ready=false;
+        film_darkroom_discard(&app.room);app.darkroom_id=0;app.darkroom_format=0;
         roll_show_selection();
         snprintf(app.status,sizeof app.status,"Original deleted; %u photos",app.ui.photos);
     } else {
@@ -709,7 +708,7 @@ static void import_raw_on_device(void)
         break;
     }
     closedir(dir);
-    if(imported){load_roll();app.ui.page=FILM_ROLL;app.darkroom_id=0;app.darkroom_ready=false;roll_show_selection();}
+    if(imported){load_roll();app.ui.page=FILM_ROLL;app.darkroom_id=0;app.darkroom_format=0;roll_show_selection();}
     update_status(imported?"RAW imported; SELECT decodes":"RAW import (RAWnnnn.BIN)",status,0);
 }
 
@@ -727,7 +726,7 @@ static void prepare_selected_preview(void)
     else {
         film_darkroom_discard(&app.room);
         app.darkroom_id=0;
-        app.darkroom_ready=false;
+        app.darkroom_format=0;
     }
 }
 
@@ -776,19 +775,17 @@ static void sync_darkroom(void)
     if (app.ui.selection >= app.ui.photos) {
         film_darkroom_discard(&app.room);
         app.darkroom_id = app.source_width = app.source_height = 0;
-        app.darkroom_ready = false;
+        app.darkroom_format = 0;
         return;
     }
     unsigned id = app.photos[app.ui.selection];
     if (id == app.darkroom_id) return;
     FilmFrame frame = {.recipe = film_default_recipe()};
-    app.darkroom_format = 0;
     FilmStatus status = film_roll_scene_load(ROLLS, PREVIEWS, id, &app.decoded, &app.darkroom_format, &frame);
     film_darkroom_discard(&app.room);
     app.source_width = frame.source.width ? frame.source.width : 640;
     app.source_height = frame.source.height ? frame.source.height : 480;
     app.darkroom_id = id;
-    app.darkroom_ready = status == FILM_OK;
     /* Tab 0 owns the working draft while selected, otherwise its saved slot does. */
     FilmDarkroomPreset *draft = app.darkroom_preset ? &app.presets[0] : &app.settings;
     draft->recipe = frame.recipe;
@@ -875,11 +872,11 @@ static void adjust_darkroom(int direction)
         app.room.wb_editor=true;
         return;
     }
-    bool curve_edit = (!app.darkroom_ready || app.darkroom_format==FILM_RAW10_RGGB) &&
+    bool curve_edit = (!app.darkroom_format || app.darkroom_format==FILM_RAW10_RGGB) &&
        (app.room.row==DARKROOM_EXPOSURE||app.room.row==DARKROOM_RAW_SHADOWS||
         app.room.row==DARKROOM_RAW_MIDTONES||app.room.row==DARKROOM_RAW_HIGHLIGHTS||
         app.room.row==DARKROOM_RAW_SHOULDER||app.room.row==DARKROOM_RAW_LOCAL);
-    if (curve_edit && app.darkroom_ready && app.settings.shot_curve_mode == 1) {
+    if (curve_edit && app.darkroom_format && app.settings.shot_curve_mode == 1) {
         if (app.decoded.id != app.darkroom_id ||
             !app.shot_matrix.fitted ||
             app.decoded.calibration != film_darkroom_scene_key(&app.settings)) {
@@ -903,7 +900,7 @@ static void adjust_darkroom(int direction)
         }
     }
     else if(app.room.row==DARKROOM_RAW_CURVE){
-        if(!app.darkroom_ready || app.darkroom_format==FILM_RAW10_RGGB){
+        if(!app.darkroom_format || app.darkroom_format==FILM_RAW10_RGGB){
             unsigned mode=app.settings.shot_curve_mode;
             unsigned target=mode==2?(direction>0?1u:0u):
                 mode==0?(direction>0?1u:3u):mode==1?(direction>0?3u:0u):(direction>0?0u:1u);
@@ -1116,7 +1113,7 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
     }
     film_roll_scene_discard(&app.decoded);
     app.darkroom_id = 0;
-    app.darkroom_ready = false;
+    app.darkroom_format = 0;
     save->shutter_tick = shutter_tick;
     save->timed_exposure_mode = app.camera.exposure_mode;
     save->timed_zoom = app.camera.zoom;
@@ -1308,7 +1305,7 @@ static C3D_RenderTarget *lab_top,*lab_bottom;
 
 static void preview_darkroom(bool output_only)
 {
-    if (!app.darkroom_ready) { update_status("Develop recipe", FILM_STATE, 0); return; }
+    if (!app.darkroom_format) { update_status("Develop recipe", FILM_STATE, 0); return; }
     FilmRawScene *scene = app.decoded.id == app.darkroom_id ? &app.decoded.scene : NULL;
     bool resident = scene && scene->pixels;
     FilmStatus status = render_darkroom(&app.room, app.darkroom_id, app.darkroom_format, scene,
@@ -1316,7 +1313,7 @@ static void preview_darkroom(bool output_only)
         &app.curves[app.darkroom_preset], output_only, NULL);
     if (resident && !scene->pixels) {
         film_roll_scene_discard(&app.decoded);
-        app.darkroom_ready = false;
+        app.darkroom_format = 0;
     }
     if (status != FILM_OK) {
         snprintf(app.status,sizeof app.status,"Preview %s %s (%s)",app.room.failure_phase?app.room.failure_phase:"load",
@@ -1364,7 +1361,7 @@ static void white_balance_input(u32 keys, u32 repeated)
     } else if (keys&KEY_A) {
         app.settings.recipe.white_balance=app.room.pending_wb;
         app.room.wb_editor=false;
-        if (app.darkroom_ready)
+        if (app.darkroom_format)
             preview_darkroom(false);
     }
 }
@@ -1396,7 +1393,7 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
 
 static void save_darkroom_preview(void)
 {
-    if (!app.darkroom_ready) {
+    if (!app.darkroom_format) {
         update_status("Roll SELECT: decode first", FILM_STATE, 0);
         return;
     }
@@ -1483,7 +1480,7 @@ static void darkroom_value(FilmDarkroomRow row, char *value, size_t size)
         app.settings.raw_calibration==FILM_REGISTER_WB?"Shot WB+CCM":
         app.settings.raw_calibration==FILM_AUTO_BALANCE?"Auto WB+CCM":"Off");break;
     case DARKROOM_RAW_CURVE:snprintf(value,size,"%s",
-        app.darkroom_ready && app.darkroom_format!=FILM_RAW10_RGGB?"RAW only":
+        app.darkroom_format && app.darkroom_format!=FILM_RAW10_RGGB?"RAW only":
         app.settings.shot_curve_mode==3?"Meter":app.settings.shot_curve_mode==2?"Custom":app.settings.shot_curve_mode?"Shot (approx)":"Neutral");break;
     case DARKROOM_RAW_SHADOWS:snprintf(value,size,"%+.1f EV",app.settings.raw_shadows);break;
     case DARKROOM_RAW_MIDTONES:snprintf(value,size,"%+.1f EV",app.settings.raw_midtones);break;
