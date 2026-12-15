@@ -105,7 +105,6 @@ FilmStatus film_native_jpeg_decode(const char *source, const uint8_t *data, size
 
 static FilmStatus decode_preview(const uint8_t *data, size_t bytes, unsigned long_side, FilmImage *out)
 {
-    if (!film_runtime_source_valid("film-roll-export-preview/v1")) return FILM_STATE;
     if (!out || out->pixels) return FILM_INVALID;
     FilmNativeMedia media;
     FilmStatus status = film_native_media_inspect("film-native-media-inspect/v1", data, bytes, &media);

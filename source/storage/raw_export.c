@@ -1,5 +1,4 @@
 #include "raw_darkroom.h"
-#include "film_runtime_contract.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +20,6 @@ static FilmRawIsp frame_isp(const FilmFrame *frame,const FilmDevelopOptions *opt
 
 static FilmStatus unpack_frame(const FilmFrame *frame, uint16_t **out)
 {
-    if(!film_runtime_source_valid("film-app-raw-canvas/v1"))return FILM_STATE;
     if(!frame||frame->source.format!=FILM_RAW10_RGGB||!frame->source.pixels||film_recipe_validate(&frame->recipe)!=FILM_OK)return FILM_INVALID;
     const FilmImage *im=&frame->source;size_t bytes=film_image_bytes(im->width,im->height,im->format);if(!bytes)return FILM_INVALID;
     uint16_t *samples=malloc(bytes);if(!samples)return FILM_NOMEM;
@@ -59,7 +57,6 @@ FilmStatus film_raw_frame_scene(const FilmFrame *frame,const FilmDevelopOptions 
 }
 FilmStatus film_raw_export_pair(const FilmFrame *frame,const FilmLut *lut,const FilmDevelopOptions *options,const char *plain,const char *look)
 {
-    if(!film_runtime_source_valid("film-app-raw-export-pair/v1"))return FILM_STATE;
     if(!plain||!look||!strcmp(plain,look))return FILM_INVALID;
     const char *paths[]={plain,look};struct stat st;
     for(unsigned i=0;i<2;++i)if(!stat(paths[i],&st)||errno!=ENOENT)return FILM_STATE;

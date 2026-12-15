@@ -191,7 +191,6 @@ FilmStatus film_darkroom_preview(FilmDarkroom *room, const FilmFrame *frame,
 {
     if (!room || !frame) return FILM_INVALID;
     film_darkroom_discard(room);
-    if (!film_runtime_source_valid("film-darkroom/v1")) return FILM_STATE;
     room->failure_phase="color";
     FilmStatus status = film_develop_canvas(frame,lut,options,&room->canvas);
     return render_preview(room,&frame->recipe,options,status);
@@ -202,7 +201,6 @@ FilmStatus film_darkroom_scene_preview(FilmDarkroom *room,const FilmRawScene *sc
 {
     if(!room||!scene||!recipe)return FILM_INVALID;
     film_darkroom_discard(room);
-    if(!film_runtime_source_valid("film-darkroom-scene-preview/v1"))return FILM_STATE;
     /* Sensor calibration precedes the cached scene; never silently ignore it. */
     if(options&&(options->raw_isp||options->raw_denoise))return FILM_STATE;
     room->failure_phase="color";
@@ -237,8 +235,7 @@ FilmStatus film_darkroom_finish(FilmDarkroom *room, bool select_only, const char
     FilmStatus status = FILM_OK;
     if (select_only) {
         struct stat existing;
-        if (!film_runtime_source_valid("film-darkroom-save/v1")) status = FILM_STATE;
-        else if (!path || !*path) status = FILM_INVALID;
+        if (!path || !*path) status = FILM_INVALID;
         else if (stat(path, &existing) == 0) status = FILM_STATE;
         else if (errno != ENOENT) status = FILM_IO;
         else {

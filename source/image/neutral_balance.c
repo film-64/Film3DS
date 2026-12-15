@@ -11,7 +11,6 @@ static bool overlaps(const void *a,size_t an,const void *b,size_t bn)
 
 FilmStatus film_raw_scene_neutral(const FilmRawScene *scene,const FilmNeutralPatch *patch,FilmNeutralBalance *out)
 {
-    if(!film_runtime_source_valid("film-neutral-balance/v1"))return FILM_STATE;
     if(!scene||!scene->pixels||!patch||!out||!scene->width||!scene->height||
        (size_t)scene->width>FILM_RAW_MAX_PIXELS/scene->height||
        !patch->width||!patch->height||patch->x>=scene->width||patch->y>=scene->height||

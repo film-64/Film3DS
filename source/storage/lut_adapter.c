@@ -1,6 +1,5 @@
 #include "film.h"
 #include "color_encoding.h"
-#include "film_runtime_contract.h"
 #include <ctype.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -77,7 +76,6 @@ static FilmStatus apply_adapter(FILE *file, FilmLut *lut)
 FilmStatus film_lut_load_path(const char *path, FilmLut *out, unsigned *error_line)
 {
     if (error_line) *error_line=0;
-    if (!film_runtime_source_valid("film-lut-adapter/v1")) return FILM_STATE;
     if (!path || !*path || !out || out->samples) return FILM_INVALID;
     /* Same path bounds as the on-device LUT loader. */
     char metadata[800];

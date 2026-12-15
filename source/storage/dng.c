@@ -172,8 +172,6 @@ FilmStatus film_dng_write(const char *source, const char *path, const FilmFrame 
 
 FilmStatus film_dng_write_new(const char *path, const FilmFrame *frame)
 {
-    if (!film_runtime_source_valid("film-roll-capture-save/v1") ||
-        !film_runtime_source_valid("film-dng-write/v1")) return FILM_STATE;
     return dng_write(path, frame, true);
 }
 
@@ -302,8 +300,6 @@ FilmStatus film_dng_read(const char *source, FILE *file, FilmFrame *out)
 
 FilmStatus film_dng_verify_original(const char *path, const FilmFrame *original)
 {
-    if (!film_runtime_source_valid("film-roll-capture-save/v1") ||
-        !film_runtime_source_valid("film-dng-read/v1")) return FILM_STATE;
     FILE *file = fopen(path, "rb");
     if (!file) return FILM_IO;
     FilmStatus status = dng_read(file, NULL, original);
