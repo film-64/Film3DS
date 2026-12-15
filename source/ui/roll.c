@@ -67,7 +67,7 @@ bool film_roll_touch(FilmRoll *roll, FilmUi *ui, unsigned x, unsigned y)
 
 FilmStatus film_roll_request_delete(FilmRoll *roll, const FilmUi *ui, const uint16_t *ids, unsigned count)
 {
-    if (!film_runtime_source_valid("film-roll-delete/v1")) return FILM_STATE;
+
     if (!roll || !ui || !ids || !count || count!=ui->photos || ui->selection>=count ||
         !ids[ui->selection] || ids[ui->selection]>9999) return FILM_STATE;
     roll->pending_index=ui->selection;roll->pending_id=ids[ui->selection];roll->deleting=true;
@@ -96,7 +96,7 @@ bool film_roll_export_name_valid(const char *name)
 
 FilmStatus film_roll_delete_export(const char *directory, const char *name)
 {
-    if (!film_runtime_source_valid("film-roll-export-delete/v1")) return FILM_STATE;
+
     if (!directory || !*directory || !film_roll_export_name_valid(name)) return FILM_INVALID;
     size_t length = strlen(directory);
     const char *separator = directory[length - 1] == '/' ? "" : "/";
@@ -127,7 +127,7 @@ FilmStatus film_roll_original_path(char *path,size_t capacity,const char *direct
 FilmStatus film_roll_confirm_delete(FilmRoll *roll, FilmUi *ui, uint16_t *ids, unsigned *count,
                                     const char *directory,const char *previews)
 {
-    if (!film_runtime_source_valid("film-roll-delete/v1")) return FILM_STATE;
+
     if (!roll || !ui || !ids || !count || !directory || !previews || !roll->deleting) return FILM_STATE;
     unsigned index=roll->pending_index,id=roll->pending_id;
     film_roll_cancel_delete(roll); /* One confirmation permits only one attempt. */

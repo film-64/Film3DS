@@ -8,7 +8,7 @@ FilmStatus film_roll_decode_toggle(FilmRollDecode *batch,unsigned id)
 }
 FilmStatus film_roll_decode_begin(FilmRollDecode *batch,const uint16_t *ids,unsigned count,unsigned current)
 {
-    if(!film_runtime_source_valid("film-roll-decode/v1"))return FILM_STATE;
+
     if(!batch||batch->decode_count||!ids||!count||count>FILM_ROLL_MAX_PHOTOS||current>=count)return FILM_STATE;
     for(unsigned i=0;i<count;++i)if(!ids[i]||ids[i]>FILM_ROLL_MAX_PHOTOS||(i&&ids[i]<=ids[i-1]))return FILM_INVALID;
     batch->decode_count=batch->decode_position=0;

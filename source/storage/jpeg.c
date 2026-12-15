@@ -113,7 +113,7 @@ FilmStatus film_jpeg_write_new(const char *path, const FilmImage *image, unsigne
 
 FilmStatus film_jpeg_write_darkroom(const char *path, const FilmImage *image)
 {
-    if (!film_runtime_source_valid("film-darkroom-save/v1")) return FILM_STATE;
+
     return write_jpeg(path, image, FILM_DARKROOM_JPEG_QUALITY, JPEG_DARKROOM_NEW, NULL);
 }
 

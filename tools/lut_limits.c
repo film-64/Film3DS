@@ -65,7 +65,7 @@ static int measure(FilmRawScene scene,FilmLut *lut,int index)
 
 int main(int argc,char **argv)
 {
-    if(argc<4||strcmp(argv[1],"film-lut-limits/v1")||!film_runtime_source_valid(argv[1]))return 2;
+    if(argc<4||strcmp(argv[1],"film-lut-limits/v1"))return 2;
     FilmFrame frame={0};
     FilmRawScene scene={0};
     FILE *f=fopen(argv[2],"rb");

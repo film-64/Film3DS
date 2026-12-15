@@ -127,16 +127,15 @@ static int compare_looks(int argc, char **argv)
 int main(int argc, char **argv)
 {
     if (argc>=5 && !strcmp(argv[1],"film-ev-grid/v1") &&
-        film_runtime_source_valid(argv[1]) && !strcmp(argv[3],"range"))
+        !strcmp(argv[3],"range"))
         return compare_looks(argc,argv);
     if (argc>=5 && !strcmp(argv[1],"film-offline-isp/v1") &&
-        film_runtime_source_valid(argv[1]) && !strcmp(argv[3],"grid"))
+        !strcmp(argv[3],"grid"))
         return compare_looks(argc,argv);
     if (argc>=5 && !strcmp(argv[1],"film-offline-looks/v1") &&
-        film_runtime_source_valid(argv[1]) && (!strcmp(argv[3],"looks") || !strcmp(argv[3],"looks-ccm")))
+        (!strcmp(argv[3],"looks") || !strcmp(argv[3],"looks-ccm")))
         return compare_looks(argc,argv);
     if (argc!=5 || strcmp(argv[1],"film-offline-replay/v1") ||
-        !film_runtime_source_valid(argv[1]) ||
         (strcmp(argv[4],"scene") && strcmp(argv[4],"sweep") && strcmp(argv[4],"pica"))) return 2;
     FilmFrame frame={0};
     FilmRawScene scene={0};

@@ -88,7 +88,7 @@ int main(int argc,char **argv)
 {
     if(argc<5 || argc>8){fprintf(stderr,"filmraw input.bin parameters.txt NEW_OUTPUT_DIR grain.f3g [look.cube look.f3p] [grain.f3gt]\n");return 1;}
     bool has_lut=argc>=7,has_texture=argc==6||argc==8;
-    if(!film_runtime_source_valid("film-raw-darkroom-export/v1"))return 6;
+
     Config c={.isp=film_raw_isp_default(),.recipe=film_default_recipe(),
         .grain={.amount=.35f,.size=1,.coarse=.5f,.shadow=.8f,.mid=1.1f,.highlight=.7f,.seed=1}};
     c.isp.shoulder=.75f;c.denoise=0;
