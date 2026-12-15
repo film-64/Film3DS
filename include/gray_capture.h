@@ -21,8 +21,8 @@ typedef struct {
 
 /* Atomic F3YG v2, 80-byte header + 614400 native YUYV bytes. Never overwrites
  * an existing calibration record. DNG and existing SD LUTs are untouched. */
-FilmStatus film_gray_pair_write(const char *source,const char *directory,const FilmGrayPair *pair);
+FilmStatus film_gray_pair_write(const char *directory,const FilmGrayPair *pair);
 /* Readback/digest/length validation; missing or corrupted data is an error. */
-FilmStatus film_gray_pair_verify(const char *source,const char *directory,unsigned id,uint32_t raw_source_crc);
+FilmStatus film_gray_pair_verify(const char *directory,unsigned id,uint32_t raw_source_crc);
 
 #endif

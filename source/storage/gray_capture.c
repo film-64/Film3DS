@@ -1,5 +1,4 @@
 #include "gray_capture.h"
-#include "film_runtime_contract.h"
 #include "storage_internal.h"
 #include <errno.h>
 #include <stdio.h>
@@ -21,9 +20,8 @@ static FilmStatus name(char out[512],const char *directory,unsigned id)
     int length=snprintf(out,512,"%.*s/ROLL%04u.F3Y",(int)n,directory,id);
     return length>0&&length<512?FILM_OK:FILM_INVALID;
 }
-FilmStatus film_gray_pair_write(const char *source,const char *directory,const FilmGrayPair *p)
+FilmStatus film_gray_pair_write(const char *directory,const FilmGrayPair *p)
 {
-    if(!film_runtime_source_is(source,"film-gray-pair-write/v1"))return FILM_STATE;
     char path[512];
     if(!p||name(path,directory,p->id)!=FILM_OK||!p->preview.pixels||
        p->preview.width!=WIDTH||p->preview.height!=HEIGHT||p->preview.format!=FILM_YUYV||
@@ -50,9 +48,8 @@ FilmStatus film_gray_pair_write(const char *source,const char *directory,const F
         s=FILM_IO;
     return film_write_end_new(&w,s);
 }
-FilmStatus film_gray_pair_verify(const char *source,const char *directory,unsigned id,uint32_t raw_crc)
+FilmStatus film_gray_pair_verify(const char *directory,unsigned id,uint32_t raw_crc)
 {
-    if(!film_runtime_source_is(source,"film-gray-pair-verify/v1"))return FILM_STATE;
     char path[512];FilmStatus s=name(path,directory,id);if(s!=FILM_OK)return s;
     FILE *f=fopen(path,"rb");if(!f)return FILM_IO;
     uint8_t b[HEADER]={0},block[CHUNK];

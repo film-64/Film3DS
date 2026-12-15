@@ -996,9 +996,9 @@ static void save_capture(void *argument)
         } else if (save->shutter_intent == FILM_SHUTTER_GRAY_PAIR) {
             save->gray_pair.id = save->id;
             save->gray_pair.raw_source_crc = film_roll_frame_crc(&save->frame);
-            save->reference_status = film_gray_pair_write("film-gray-pair-write/v1", PREVIEWS, &save->gray_pair);
+            save->reference_status = film_gray_pair_write(PREVIEWS, &save->gray_pair);
             if (save->reference_status == FILM_OK)
-                save->reference_status = film_gray_pair_verify("film-gray-pair-verify/v1", PREVIEWS,
+                save->reference_status = film_gray_pair_verify(PREVIEWS,
                     save->id, save->gray_pair.raw_source_crc);
             film_log(save->log, "Gray preview YUV / DNG paired evidence", save->reference_status, save->id);
         }
@@ -1069,10 +1069,6 @@ static bool capture_photo(FilmShutterIntent intent, uint64_t shutter_tick)
     if (save->thread) return false;
     if(intent==FILM_SHUTTER_DNG&&app.dr_mode&&app.camera.exposure_mode==FILM_EXPOSURE_NATIVE_AE)
         intent=FILM_SHUTTER_DR;
-    const char *source = intent==FILM_SHUTTER_DR?"film-camera-shutter-dr/v1":
-                         intent == FILM_SHUTTER_SHOT_REFERENCE ? "film-camera-shutter-shot-reference/v1" :
-                         intent == FILM_SHUTTER_GRAY_PAIR ? "film-gray-pair-write/v1" : "film-camera-shutter-raw/v1";
-    if (!film_runtime_source_valid(source)) return false;
     FilmShutterReadiness ready = film_camera_raw_shutter_readiness("film-camera-shutter-raw/v1", &app.camera);
     if (ready == FILM_SHUTTER_READY && app.camera.exposure_mode == FILM_EXPOSURE_MANUAL &&
         app.camera.exposure.step != app.camera_values[FILM_CAM_EXPOSURE]) ready = FILM_SHUTTER_SETTLING;
