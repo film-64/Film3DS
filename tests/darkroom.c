@@ -50,14 +50,14 @@ static void switching(void)
     current.scale = FILM_200;
     FilmRecipe before = current;
     FilmProfile asset = {.input = FILM_FLOG2C, .output = FILM_REC709, .strength = 1, .exposure = -2};
-    film_ui_select_look(&current, &saved, "new.cube", &asset);
+    film_ui_select_look(&current, "new.cube", &asset);
     assert(current.profile.input == FILM_FLOG2C && current.profile.output == FILM_REC709);
     assert(current.profile.strength == .4f && current.profile.exposure == 0 && current.profile.global.hue == 0);
     assert(!memcmp(&current.input_tone, &before.input_tone, sizeof(FilmTone)));
     assert(!memcmp(&current.output_tone, &before.output_tone, sizeof(FilmTone)));
     assert(!memcmp(&current.tone, &before.tone, sizeof(FilmTone)));
     assert(current.sharpness == 3 && current.grain_amount == .3f && current.aspect == FILM_1_1 && current.scale == FILM_200);
-    film_ui_select_look(&current, &saved, "old.cube", &saved.profile);
+    film_ui_select_look(&current, "old.cube", &saved.profile);
     assert(!strcmp(current.lut_id, "old.cube"));
     assert(current.profile.exposure == 0 && current.profile.global.hue == 0 && current.profile.strength == .4f);
     assert(!memcmp(&current.input_tone, &before.input_tone, sizeof(FilmTone)));

@@ -461,12 +461,12 @@ static void darkroom_recipe(void)
     assert(reopened.recipe.base_saturation == .2f && reopened.recipe.profile.strength == .35f);
     FilmRecipe edit = reopened.recipe;
     FilmProfile preset = {.input = FILM_REC709, .strength = .8f, .exposure = -.5f};
-    film_ui_select_look(&edit, &reopened.recipe, "replacement.cube", &preset);
+    film_ui_select_look(&edit, "replacement.cube", &preset);
     assert(edit.profile.input == FILM_REC709 && edit.profile.strength == .35f);
     assert(edit.profile.exposure == .25f && edit.profile.global.hue == 2);
     assert(edit.profile.zones[11].lightness == -.1f && edit.tone.value[FILM_TONE_EV] == -.75f);
     FilmProfile original = reopened.recipe.profile;
-    film_ui_select_look(&edit, &reopened.recipe, "original.cube", &original);
+    film_ui_select_look(&edit, "original.cube", &original);
     assert(edit.profile.input == FILM_SRGB && edit.profile.strength == .35f);
     edit.tone.value[FILM_TONE_EV] = NAN;
     assert(film_recipe_validate(&edit) == FILM_INVALID);
@@ -640,6 +640,10 @@ static void ui(void)
     film_ui_key(&state, UI_LEFT);
     film_ui_key(&state, UI_ACCEPT);
     assert(state.selection == 0 && state.page == FILM_DARKROOM);
+    FilmRecipe capture=film_ui_capture_recipe(&state);
+    film_ui_key(&state, UI_LEFT);
+    film_ui_key(&state, UI_UP);
+    assert(state.recipe.profile.strength==capture.profile.strength);
     assert(film_ui_touch(&state, 130, 170) == UI_EXPORT);
     film_ui_key(&state, UI_BACK);
     assert(state.page == FILM_VIEW);

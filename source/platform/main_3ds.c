@@ -813,7 +813,7 @@ static void change_darkroom_look(int direction)
     const char *id = look ? look->key : "";
     if (!strcmp(id, app.settings.recipe.lut_id)) return;
     FilmProfile preset = film_default_recipe().profile;
-    film_ui_select_look(&app.settings.recipe, NULL, id, &preset);
+    film_ui_select_look(&app.settings.recipe, id, &preset);
 }
 
 static void select_darkroom_preset(unsigned tab)
