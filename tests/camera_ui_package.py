@@ -212,7 +212,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("if (app.ui.page==FILM_DARKROOM && keys==KEY_SELECT && !app.probe_title)", dispatch)
         self.assertNotIn("app.room.preview.pixels && keys==KEY_SELECT", dispatch)
         catalog = text.split("static FilmStatus load_export_catalog", 1)[1].split("static void show_jpeg_selection", 1)[0]
-        self.assertIn("strcmp(files[i].name, app.pending_export_name)", catalog)
+        self.assertIn("strcmp(app.exports[i].name, app.pending_export_name)", catalog)
         self.assertIn("app.export_selection = i", catalog)
         self.assertIn("app.pending_export_name[0] = 0", catalog)
         publish = text.split("static FilmStatus save_versioned_jpeg", 1)[1].split("static FilmStatus develop_roll_preset", 1)[0]
@@ -412,7 +412,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertLess(probe.index('!film_runtime_source_valid(source)'),probe.index('render_darkroom('))
         self.assertLess(probe.index('elapsed=cost_us'),probe.index('sample=cost_sample'))
         self.assertIn("app.decoded_id!=app.darkroom_id",probe)
-        self.assertNotIn("open_darkroom_original(",probe)
+        self.assertNotIn("film_roll_open_original(",probe)
         self.assertIn("bench_timing",RUNTIME_INTERNAL_FIELDS)
 
     def test_render_lab_boundaries(self):
@@ -424,7 +424,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertLess(probe.index("lab_colors(&lab,&neutral)"),probe.index("for(unsigned pass="))
         self.assertNotIn("lab_colors(",probe.split("for(unsigned pass=",1)[1])
         lab=(ROOT/"source/platform/color_lab_3ds.inc").read_text()
-        self.assertIn("open_darkroom_original(app.darkroom_id",lab)
+        self.assertIn("film_roll_open_original(ROLLS, PREVIEWS, app.darkroom_id",lab)
         self.assertIn('film_render_lab("film-darkroom-comparison/v1"',lab)
         self.assertIn("lab_method",RUNTIME_INTERNAL_FIELDS)
         compute=(ROOT/"source/debug/render_lab.c").read_text()
@@ -494,7 +494,7 @@ class UiPackageTests(unittest.TestCase):
         for field in ("width", "height"):
             self.assertIn(f"frame->source.{field}=app.decoded_scene.{field};", hot)
         for call in ("film_roll_decode_load", "film_raw_scene_free", "discard_decoded_scene",
-                     "film_roll_pair_index", "film_roll_original_path", "read_paired_frame", "film_frame_read"):
+                     "film_roll_pair_index", "film_roll_original_path", "film_roll_read_paired_frame", "film_frame_read"):
             self.assertNotIn(call, hot)
         step=text.split("static void decode_roll_step",1)[1].split("static void sync_darkroom",1)[0]
         self.assertIn("selected ? &app.decoded_scene : &temporary",step)

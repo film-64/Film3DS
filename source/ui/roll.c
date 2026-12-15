@@ -1,4 +1,7 @@
 #include "roll.h"
+#include "debug.h"
+#include <dirent.h>
+#include <stdlib.h>
 #include "film_runtime_contract.h"
 #include <stdio.h>
 #include <errno.h>
@@ -150,4 +153,95 @@ FilmStatus film_roll_confirm_delete(FilmRoll *roll, FilmUi *ui, uint16_t *ids, u
     ui->selection=!*count?0:index<*count?index:*count-1;
     film_roll_sync(roll,ui);
     return FILM_OK;
+}
+
+unsigned film_roll_scan_originals(const char *directory, uint16_t ids[FILM_ROLL_MAX_PHOTOS], unsigned *next_number)
+{
+    bool exists[FILM_ROLL_MAX_PHOTOS + 1] = {false};
+    DIR *dir = opendir(directory);
+    if (dir) {
+        struct dirent *entry;
+        while ((entry = readdir(dir))) {
+            unsigned id;
+            char suffix;
+            if (strlen(entry->d_name) == 12 && sscanf(entry->d_name, "ROLL%4u%*4s%c", &id, &suffix) == 1 &&
+                id > 0 && id <= FILM_ROLL_MAX_PHOTOS && (!strcmp(entry->d_name + 8, ".F3S")||!strcmp(entry->d_name + 8, ".DNG"))) exists[id] = true;
+        }
+        closedir(dir);
+    }
+    unsigned count = 0;
+    *next_number = 1;
+    for (unsigned i = 1; i <= FILM_ROLL_MAX_PHOTOS; ++i) {
+        if (exists[i]) {
+            ids[count++] = i;
+            *next_number = i + 1;
+        }
+    }
+    return count;
+}
+
+static int compare_export_names(const void *a, const void *b)
+{
+    const FilmRollExport *first = a, *second = b;
+    return strcmp(first->name, second->name);
+}
+
+FilmStatus film_roll_scan_exports(const char *directory, FilmRollExport **out, size_t *out_count)
+{
+    if (!directory || !out || !out_count) return FILM_INVALID;
+    DIR *dir = opendir(directory);
+    if (!dir) return FILM_IO;
+    size_t count = 0, capacity = 0;
+    FilmRollExport *files = NULL;
+    FilmStatus status = FILM_OK;
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(dir);
+        if (!entry) {
+            if (errno) status = FILM_IO;
+            break;
+        }
+        if (!film_roll_export_name_valid(entry->d_name)) continue;
+        if (count == capacity) {
+            if (capacity > SIZE_MAX / (2 * sizeof *files)) { status = FILM_NOMEM; break; }
+            capacity = capacity ? capacity * 2 : 32;
+            void *grown = realloc(files, capacity * sizeof *files);
+            if (!grown) { status = FILM_NOMEM; break; }
+            files = grown;
+        }
+        memcpy(files[count].name, entry->d_name, FILM_ROLL_EXPORT_NAME_BYTES);
+        files[count++].marked = false;
+    }
+    if (closedir(dir) && status == FILM_OK) status = FILM_IO;
+    if (status != FILM_OK) { free(files); return status; }
+    if (count > 1) qsort(files, count, sizeof *files, compare_export_names);
+    free(*out);
+    *out = files;
+    *out_count = count;
+    return FILM_OK;
+}
+
+size_t film_roll_delete_exports(const char *directory, FilmRollExport *files, size_t *count,
+                                size_t *selection, size_t *marked_count, FILE *log)
+{
+    bool batch = *marked_count != 0;
+    size_t next = 0, removed = 0, next_selection = *selection;
+    for (size_t i = 0; i < *count; ++i) {
+        FilmRollExport *item = &files[i];
+        bool target = batch ? item->marked : i == *selection;
+        if (target) {
+            FilmStatus status = film_roll_delete_export(directory, item->name);
+            if (status == FILM_OK) {
+                ++removed;
+                if (item->marked) --*marked_count;
+                if (i < *selection) --next_selection;
+                continue;
+            }
+            film_log(log, item->name, status, 0);
+        }
+        files[next++] = *item;
+    }
+    *count = next;
+    *selection = next ? (next_selection < next ? next_selection : next - 1) : 0;
+    return removed;
 }

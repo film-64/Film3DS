@@ -55,9 +55,23 @@ FilmStatus film_roll_jpeg_preview(const char *,const char *,unsigned,FilmRollPai
 FilmStatus film_roll_export_preview(const char *,FilmImage *);
 FilmStatus film_roll_export_thumbnail(const char *,FilmImage *);
 enum { FILM_ROLL_EXPORT_NAME_BYTES = 15 };
+typedef struct {
+    char name[FILM_ROLL_EXPORT_NAME_BYTES];
+    bool marked;
+} FilmRollExport;
+/* Original IDs are unique and ascending; next_number is max ID + 1.
+ * An unavailable originals directory retains the historical empty-roll behavior. */
+unsigned film_roll_scan_originals(const char *, uint16_t ids[FILM_ROLL_MAX_PHOTOS], unsigned *next_number);
+/* Replaces the owned catalog only on success; entries start unmarked. */
+FilmStatus film_roll_scan_exports(const char *, FilmRollExport **, size_t *);
+/* Deletes marked entries, or the selected entry when none are marked.
+ * Failed deletions stay in the catalog; returns the number actually removed. */
+size_t film_roll_delete_exports(const char *, FilmRollExport *, size_t *, size_t *, size_t *, FILE *);
 bool film_roll_export_name_valid(const char *);
 FilmStatus film_roll_delete_export(const char *directory, const char *name);
 FilmStatus film_roll_pair_verify(const char *,const FilmFrame *,const FilmRollPair *);
+FilmStatus film_roll_read_paired_frame(const char *, const FilmRollPair *, FilmFrame *);
+FilmStatus film_roll_open_original(const char *, const char *, unsigned, FilmFrame *, FilmRollPair *);
 FilmStatus film_roll_prepare_catalog(const char *,const char *,const char *,const uint16_t *,unsigned,
     bool (*)(unsigned,unsigned,unsigned));
 size_t film_roll_grid_first(size_t first, size_t selection, size_t count);

@@ -177,9 +177,56 @@ static void export_deletion_smoke(void)
     puts("PASS only named JPG versions removed, unselected JPG and RAW remain");
 }
 
+static void catalog(void)
+{
+    char directory[] = "build/roll-catalog.XXXXXX";
+    assert(mkdtemp(directory));
+    const char *names[] = {"ROLL9999.DNG", "ROLL0003.F3S", "ROLL0003.DNG", "ROLL0001.DNG",
+                           "ROLL0000.DNG", "ROLL0002.JPG", "R0101-0003.JPG", "V0101-0002.jpg",
+                           "R0101-0001.JPG", "R0000-0001.JPG"};
+    char paths[10][96];
+    for (unsigned i = 0; i < 10; ++i) {
+        snprintf(paths[i], sizeof paths[i], "%s/%s", directory, names[i]);
+        FILE *file = fopen(paths[i], "wb");
+        assert(file && !fclose(file));
+    }
+    uint16_t ids[FILM_ROLL_MAX_PHOTOS] = {0};
+    unsigned next = 0;
+    assert(film_roll_scan_originals(directory, ids, &next) == 3);
+    assert(ids[0] == 1 && ids[1] == 3 && ids[2] == 9999 && next == 10000);
+    FilmRollExport *files = NULL;
+    size_t count = 0, selection = 1, marked = 2;
+    assert(film_roll_scan_exports(directory, &files, &count) == FILM_OK && count == 3);
+    assert(!strcmp(files[0].name, names[8]) && !strcmp(files[1].name, names[6]) &&
+           !strcmp(files[2].name, names[7]));
+    files[0].marked = files[2].marked = true;
+    assert(unlink(paths[7]) == 0);
+    FilmRollExport *old = files;
+    assert(film_roll_scan_exports(paths[7], &files, &count) == FILM_IO && files == old && count == 3);
+    assert(film_roll_scan_originals(paths[7], ids, &next) == 0 && next == 1);
+    assert(film_roll_delete_exports(directory, files, &count, &selection, &marked, NULL) == 1);
+    assert(count == 2 && selection == 0 && marked == 1 && files[1].marked);
+    marked = 0; files[1].marked = false;
+    assert(film_roll_delete_exports(directory, files, &count, &selection, &marked, NULL) == 1);
+    assert(count == 1 && selection == 0);
+    free(files);
+    /* The app uses the UI count as the sole owner; the existing delete API
+     * still accepts callers with independent counts and checks their consistency. */
+    FilmUi ui = film_ui_new(3);
+    FilmRoll roll = {0};
+    ui.selection = 1;
+    assert(film_roll_request_delete(&roll, &ui, ids, ui.photos) == FILM_OK);
+    assert(film_roll_confirm_delete(&roll, &ui, ids, &ui.photos, directory, directory) == FILM_OK);
+    assert(ui.photos == 2 && ui.selection == 1 && ids[0] == 1 && ids[1] == 9999);
+    for (unsigned i = 0; i < 10; ++i)
+        if (i != 1 && i != 2 && i != 6 && i != 7 && i != 8) assert(unlink(paths[i]) == 0);
+    assert(rmdir(directory) == 0);
+    puts("PASS original and export catalog scan, dedup, sort, partial delete, single count owner");
+}
+
 int main(void)
 {
     assert(film_runtime_source_valid("film-roll-preview/v1") && film_runtime_source_valid("film-roll-delete/v1"));
     assert(!film_runtime_source_valid("film-roll-delete/unknown") && !film_runtime_source_valid("scheduler_decision:admitted"));
-    grid();export_grid();deletion();decode_selection();export_deletion_smoke();return 0;
+    grid();export_grid();deletion();decode_selection();export_deletion_smoke();catalog();return 0;
 }

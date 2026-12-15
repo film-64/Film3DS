@@ -226,3 +226,20 @@ FilmStatus film_roll_capture_save(const char *source, const FilmFrame *frame, co
 {
     return film_roll_capture_save_timed(source, frame, original, previews, id, result, NULL);
 }
+
+FilmStatus film_roll_read_paired_frame(const char *path, const FilmRollPair *pair, FilmFrame *frame)
+{
+    FilmStatus status = film_frame_read(path, frame);
+    if (status == FILM_OK) status = film_roll_pair_verify("film-roll-original-open/v1", frame, pair);
+    if (status != FILM_OK) film_frame_free(frame);
+    return status;
+}
+
+FilmStatus film_roll_open_original(const char *directory, const char *previews, unsigned id,
+                                  FilmFrame *frame, FilmRollPair *pair)
+{
+    FilmStatus status = film_roll_pair_index("film-roll-pair-index/v1", previews, id, pair);
+    char path[512];
+    if (status == FILM_OK) status = film_roll_original_path(path, sizeof path, directory, id);
+    return status == FILM_OK ? film_roll_read_paired_frame(path, pair, frame) : status;
+}

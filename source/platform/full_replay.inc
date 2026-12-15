@@ -44,7 +44,7 @@ static void full_replay(const char *source,C3D_RenderTarget *top,C3D_RenderTarge
         FilmGpuOutputTiming t={0};
         unsigned calibration=0;
         uint64_t a=shutter_ticks();
-        FilmStatus s=open_darkroom_original(id,&frame,&(FilmRollPair){0});
+        FilmStatus s=film_roll_open_original(ROLLS, PREVIEWS, id,&frame,&(FilmRollPair){0});
         if(s==FILM_OK)s=film_raw_frame_scene(&frame,NULL,&scene);
         uint64_t b=shutter_ticks();
         if(s==FILM_OK)s=render_darkroom(&room,id,FILM_RAW10_RGGB,&scene,&calibration,preset,true,&t);
