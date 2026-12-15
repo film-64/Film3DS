@@ -789,14 +789,13 @@ static void sync_darkroom(void)
     app.source_height = frame.source.height ? frame.source.height : 480;
     app.darkroom_id = id;
     app.darkroom_ready = status == FILM_OK;
-    if (app.darkroom_preset) app.settings = app.presets[0];
-    app.settings.recipe = frame.recipe;
+    /* Tab 0 owns the working draft while selected, otherwise its saved slot does. */
+    FilmDarkroomPreset *draft = app.darkroom_preset ? &app.presets[0] : &app.settings;
+    draft->recipe = frame.recipe;
     app.shot_matrix=film_exposure_matrix_default();
-    app.settings.shot_curve_mode=0;
-    if (status == FILM_OK && app.roll_preview_format == FILM_RAW10_RGGB) {
-        film_darkroom_apply_raw_curve_preset(&app.settings, &app.shot_matrix, 0);
-    }
-    app.presets[0] = app.settings;
+    draft->shot_curve_mode=0;
+    if (status == FILM_OK && app.roll_preview_format == FILM_RAW10_RGGB)
+        film_darkroom_apply_raw_curve_preset(draft, &app.shot_matrix, 0);
     if (app.darkroom_preset) app.settings = app.presets[app.darkroom_preset];
     if (status != FILM_OK){
         film_roll_scene_discard(&app.decoded);

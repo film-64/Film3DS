@@ -596,7 +596,7 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn('Shot (approx)',main)
         self.assertIn('Neutral',main)
         self.assertIn('app.settings.shot_curve_mode = 2',main)
-        self.assertIn('app.settings.recipe = frame.recipe;',main)
+        self.assertIn('draft->recipe = frame.recipe;',main)
         self.assertIn('exp2f(recipe->input_tone.value[FILM_TONE_EV])',raw)
         self.assertIn('scene_gain(y,o)',raw)
         self.assertIn('FILM_RAW10_RGGB',dng)
