@@ -1256,13 +1256,10 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
     FilmDevelopOptions options = {0};
     bool raw = format == FILM_RAW10_RGGB;
     bool use_half = raw && !output_only && bench_timing && !interactive;
-    if (raw) {
-        if (!scene || !scene->pixels || !calibration) return FILM_STATE;
-        if (!film_darkroom_isp_valid(settings.raw_calibration)) return FILM_INVALID;
-    }
+    bool resident = interactive && raw && scene && scene->pixels;
     FilmStatus status = film_darkroom_prepare_original(ROLLS, PREVIEWS, room, id, format, scene,
         calibration, &settings, interactive ? &app.shot_matrix : NULL, &frame, &options);
-    if (interactive && raw && !scene->pixels) { app.decoded.id = 0; app.darkroom_ready = false; }
+    if (resident && !scene->pixels) { app.decoded.id = 0; app.darkroom_ready = false; }
     if (status == FILM_OK) status = film_lut_catalog_resolve(&app.look_catalog, &app.preview_lut, app.preview_lut_key,
                                                   &frame.recipe, &lut, app.log);
     if (status == FILM_OK && !raw)

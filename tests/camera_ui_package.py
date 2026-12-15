@@ -316,9 +316,6 @@ class UiPackageTests(unittest.TestCase):
         self.assertNotIn("film_develop",save)
         preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
         self.assertIn("film_darkroom_scene_preview",preview)
-        prepare=(ROOT/"source/ui/darkroom.c").read_text().split("FilmStatus film_darkroom_prepare_original",1)[1]
-        self.assertIn("*calibration != isp_key",prepare)
-        self.assertIn("unsigned isp_key = film_darkroom_scene_key(settings);",prepare)
         self.assertLess(preview.index("film_darkroom_prepare_original("),preview.index("film_lut_catalog_resolve("))
         self.assertIn("film_raw_scene_preview_half",preview)
         self.assertIn("film_lut_catalog_resolve(&app.look_catalog, &app.preview_lut, app.preview_lut_key,",preview)
@@ -389,7 +386,6 @@ class UiPackageTests(unittest.TestCase):
         geometry=(ROOT/"include/preview_texture.h").read_text()
         layout=(ROOT/"include/gpu_layout.h").read_text()
         self.assertNotIn("film-raw-scene-deploy/v1",CONTRACT_MATRIX)
-        self.assertIn("!film_darkroom_isp_valid(settings.raw_calibration)",main)
         self.assertIn("profiles[]={0,FILM_CCM_TRIAL,FILM_REGISTER_WB,FILM_AUTO_BALANCE}",main)
         darkroom=(ROOT/"source/ui/darkroom.c").read_text()
         self.assertIn("film_shot_isp(&frame,&raw_isp)",darkroom)
@@ -516,16 +512,12 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn("if (app.ui.page != page_before_action) sync_darkroom();",loop)
         self.assertEqual(loop.count("sync_darkroom();"),1)
         preview=text.split("static FilmStatus render_darkroom",1)[1].split("static void white_balance_input",1)[0]
-        prepare=(ROOT/"source/ui/darkroom.c").read_text().split("FilmStatus film_darkroom_prepare_original",1)[1]
-        self.assertIn("*calibration != isp_key",prepare)
-        self.assertIn("unsigned isp_key = film_darkroom_scene_key(settings);",prepare)
         self.assertLess(preview.index("film_darkroom_prepare_original("),preview.index("film_lut_catalog_resolve("))
         self.assertIn("film_raw_scene_preview_half",preview)
         lookup=(ROOT/"source/storage/lut_catalog.c").read_text().split("FilmStatus film_lut_catalog_resolve(",1)[1]
         self.assertLess(lookup.index("strcmp(cache_key, key)"),lookup.index("film_lut_catalog_find(catalog, key)"))
         self.assertIn("if (lut->has_transfer)",lookup)
         self.assertNotIn("film_lut_free(",preview)
-        self.assertIn("if (!scene || !scene->pixels || !calibration) return FILM_STATE",preview)
 
     def test_debug_logging_never_clobbers_camera_ipc_buffer(self):
         text=(ROOT/"source/platform/camera_bool_3ds.c").read_text()

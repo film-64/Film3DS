@@ -136,6 +136,38 @@ static void preview(void)
     assert(!memcmp(resident_cache.scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
     film_frame_free(&source);
     film_roll_scene_discard(&resident_cache);
+    FilmDarkroomPreset preset=film_darkroom_preset_default();
+    preset.recipe.grain_amount=0;
+    preset.shot_curve_mode=0;
+    FilmDarkroom preparation={0};
+    FilmFrame prepared={0};
+    FilmDevelopOptions prepared_options={0};
+    FilmRawScene empty={0};
+    unsigned key=0;
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        NULL,&key,&preset,NULL,&prepared,&prepared_options)==FILM_STATE);
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &empty,&key,&preset,NULL,&prepared,&prepared_options)==FILM_STATE);
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,NULL,&preset,NULL,&prepared,&prepared_options)==FILM_STATE);
+    FilmRgb *pixels=scene.pixels;
+    preset.raw_calibration=1; /* retired ISP ID */
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_INVALID);
+    assert(scene.pixels==pixels && key==0);
+    preset.raw_calibration=0;
+    preset.chroma_denoise=0;
+    assert(film_darkroom_prepare_original("/nonexistent","/nonexistent",&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
+    assert(scene.pixels==pixels && !prepared.source.pixels && prepared_options.chroma_denoise==0);
+    key=FILM_CCM_TRIAL;
+    assert(film_darkroom_prepare_original("/nonexistent","/nonexistent",&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)!=FILM_OK);
+    assert(scene.pixels==pixels && key==FILM_CCM_TRIAL);
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
+    assert(key==0 && !memcmp(scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
+    film_frame_free(&prepared);
     FilmDarkroom cached={0},fresh={0};
     raw.recipe.white_balance=(FilmWhiteBalance){4500,2,-1};raw.recipe.input_tone.value[FILM_TONE_EV]=.5f;
     FilmDevelopOptions options={.raw_shadows=.5f,.raw_shoulder=.75f};
