@@ -990,7 +990,7 @@ static void save_capture(void *argument)
         if (save->shutter_intent == FILM_SHUTTER_SHOT_REFERENCE || save->shutter_intent==FILM_SHUTTER_DR) {
             save->matrix.id = save->id;
             save->matrix.source_crc = film_roll_frame_crc(&save->frame);
-            save->reference_status = film_exposure_matrix_write("film-exposure-matrix-write/v1",
+            save->reference_status = film_exposure_matrix_write(
                 PREVIEWS, &save->matrix);
             film_log(save->log, "Shot reference", save->reference_status, save->id);
         } else if (save->shutter_intent == FILM_SHUTTER_GRAY_PAIR) {

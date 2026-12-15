@@ -200,7 +200,7 @@ static void preview(void)
     shot.preview_valid=shot.fitted=true;
     shot.preview_linear[0]=.05f;shot.preview_linear[1]=.3f;shot.preview_linear[2]=.8f;
     shot.shot=(FilmExposureCurve){.ev=.5f,.shadows=.25f,.shoulder=.2f};
-    assert(film_exposure_matrix_write("film-exposure-matrix-write/v1",directory,&shot)==FILM_OK);
+    assert(film_exposure_matrix_write(directory,&shot)==FILM_OK);
     assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
         &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
     assert(prepared.recipe.input_tone.value[FILM_TONE_EV]==.5f && prepared_options.raw_shadows==.25f);

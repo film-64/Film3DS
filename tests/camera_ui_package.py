@@ -550,13 +550,13 @@ class UiPackageTests(unittest.TestCase):
         raw = (root/"source/image/raw_darkroom.c").read_text()
         dng = (root/"source/storage/dng.c").read_text()
         roll = (root/"source/ui/roll.c").read_text()
-        self.assertIn('film_exposure_matrix_write("film-exposure-matrix-write/v1"',main)
+        self.assertIn('film_exposure_matrix_write(',main)
         self.assertNotIn("film_exposure_matrix_fit",decode)
         self.assertNotIn("film_exposure_matrix_write",decode)
         darkroom=(root/"source/ui/darkroom.c").read_text()
         start = darkroom.index("static FilmStatus read_shot_reference")
         end = darkroom.index("static FilmStatus rebuild_raw_scene", start)
-        self.assertIn('film_exposure_matrix_fit("film-exposure-matrix-fit/v1"',darkroom[start:end])
+        self.assertIn('film_exposure_matrix_fit(',darkroom[start:end])
         self.assertNotIn("film_exposure_matrix_read",main.split("static void sync_darkroom",1)[1].split("static void change_darkroom_look",1)[0])
         edit = main.split("static void adjust_darkroom",1)[1].split("static FilmStatus update_preview",1)[0]
         self.assertIn("app.settings.shot_curve_mode = target;", edit)
@@ -579,10 +579,6 @@ class UiPackageTests(unittest.TestCase):
         self.assertIn('FILM_RAW10_RGGB',dng)
         self.assertNotIn('film_exposure_matrix_',dng)
         self.assertIn('"F3E"',roll)
-        for name in ("film-exposure-matrix-fit/v1",
-                     "film-exposure-matrix-read/v1",
-                     "film-exposure-matrix-write/v1"):
-            self.assertIn(name, CONTRACT_MATRIX)
 
     def test_frozen_package(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
