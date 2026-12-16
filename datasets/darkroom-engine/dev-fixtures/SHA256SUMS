@@ -1,6 +1,17 @@
 4285242b16f76585d324b2d7575aacebfe96c61f81e2ec0fa0c66b3976d69a4f  ./62项数据缺口.md
 2af03d0310fb88cc88cd4c121f04dc030c37d98c1fa1b6d19f914e4d49a6b524  ./DARKROOM_DELIVERY_MATRIX.md
-a77982a99a53f0d1ae2993914a8a0856fda55af0eeed57f731542c2458d1f2d6  ./README.md
+db61d0b07839ce85c493680263b0d76c64ea93b642cf22c81b58817912a25327  ./DEVELOPMENT_PARAMETERS.md
+a9ba946f68b362eb1356dc887cfae3ecfb2d9560785fe202cb6753f8b80719de  ./README.md
+3e2aa7b1308f9e78f84406ce5d338f818c4e1e526dea58736cf7e32f451def63  ./camera-reference/experiments.csv
+f0c99fbb109c4e68f8a28fd8b0723cfba17cc7849a9cf2825f4801824c5d9c2e  ./camera-reference/findings.csv
+fe28c6a40a4b7f54c455ea96c69aab4d7be26a4cae688a7645237243a5f61a56  ./camera-reference/registers.csv
+831285ca511cfdc6405dbb4efca91e13716465f6cfe25cbe5385c3c5aabdf5c5  ./camera-reference/sources.csv
+d05fa1b1dfbb0221859e8060db2a4ddaa697062a0527bb5b75cb23a1ef39aa37  ./data/analysis/comparison.csv
+939e3cf38a1e2a951bf4ee2601a18ae4b1b197e0038c323645da4508fbd50a7f  ./data/analysis/gain.csv
+378a191f0ab133566cdb7561cb2b1754210f9d082c9b6a826fcc062591f0fc7b  ./data/analysis/manifest.json
+4a26fdb5c91970aa5ed6a2d49f278c310be8d90dd95856fc0e8e66bfcec1f8c9  ./data/analysis/noise-model.csv
+8d10d1d3ace4247c1067e308f86de3cb9dff01fc9907dcb4577891652ac79a55  ./data/analysis/noise.csv
+c41ff9ca793e611de2e143aa8b6fd634e7928d18fd9fbf591ecb467b45ae26a8  ./data/analysis/scene_noise.py
 aa26cf21b9ea83eb06c7ac0475a5d55bb5ccd7f95e7e1d9b4ebda97bfc752085  ./data/native-replay/ROLL0008/output.jpg
 262bbe3d590fce4195bcf1f7e61622be011b5a67baed820b8660758658da7a63  ./data/native-replay/ROLL0008/replay.log
 7458e7a88cacc29cc22af307e15c5fb96490fc0cf9b41570c99be4326249403c  ./data/native-replay/ROLL0008/stages.csv
@@ -33,6 +44,8 @@ f69ad5329227f7809ce8ee4820a4656c62feec1c0a1eeef8e16e02180344ca42  ./data/profile
 1cd13ae2e13fc072a735301f97b8beca2819de62d32bf22f28e24c9bd5ee03bb  ./data/profiles/ROLL0007-shot-wb.f3isp
 f52e406edb0c5fa50b4e7779c8a6a945449653436b2beaa1349653162f2a0fc5  ./data/profiles/ROLL0008-shot-wb-ccm.f3isp
 7af9d61ff58f7fe5680bf6a9ad887bf655d38793a547dc99d3c895a25b4f3a92  ./data/profiles/ROLL0008-shot-wb.f3isp
+d4e78b13222625aaa9d43598836bc85d66ad6b70505e15a0daadc6fce02b2063  ./data/registers/F-registers.csv
+79b6cb14f445d467aa04dcfa0afd3e1e7352c91d71c039e4d2df42b8c5447025  ./data/registers/I-registers.csv
 40935649cc3f0eba7f9d75c8e54900eeabd3b39525d21d3c4e419af73b1c3e79  ./data/renders/ROLL0001-shot-wb.jpg
 7c4baf41a6d3b702dccbb14ed688f38fb3d6686866891df2a413cb7accbf0fad  ./data/renders/ROLL0002-shot-wb.jpg
 929ea0655dbfde7c908702912a4c7b087771cf6c62ea23fbc61dfc943b0c8642  ./data/renders/ROLL0003-shot-wb.jpg
