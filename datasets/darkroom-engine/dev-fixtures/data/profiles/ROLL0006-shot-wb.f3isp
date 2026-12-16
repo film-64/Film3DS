@@ -1,0 +1,9 @@
+F3ISP1
+black 0 0 0 0
+white 1023
+wb 0.9375 1 0.9921875
+ccm 1 0 0 0 1 0 0 0 1
+ccm_offset 0 0 0
+shading_r 0 0 0 0 0 0
+shading_g 0 0 0 0 0 0
+shading_b 0 0 0 0 0 0

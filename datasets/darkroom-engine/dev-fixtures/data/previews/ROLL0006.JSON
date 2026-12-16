@@ -1,0 +1,3 @@
+{"schema":"film-screen-chart-collection/v1","roll_id":6,"raw_source_crc32":"44f955b4","preview_time_ms":4321962262002,"exposure_mode":0,"native_level":0,"preview_ae":true,"preview_awb":true,"camera_outcome":1,"restore_status":"ok","manual_step":null,"locked_exposure_words":[88,633,552,614,558,552],
+"before_lock":{"exposure":{"3012":88,"3014":633,"3056":552,"3058":614,"305a":558,"305c":552,"300a":704,"300c":843,"221f":128},"wb_r_g_b":[120,128,127],"ccm_signed_words":[421,-79,-79,-83,384,-30,-7,-106,375]},
+"after_raw":{"exposure":{"3012":88,"3014":633,"3056":552,"3058":614,"305a":558,"305c":552,"300a":704,"300c":843,"221f":128},"wb_r_g_b":[120,128,127],"ccm_signed_words":[419,-78,-78,-82,382,-29,-7,-106,375]}}
