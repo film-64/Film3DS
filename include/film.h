@@ -63,6 +63,13 @@ typedef enum {
 
 typedef struct { float value[FILM_TONE_COUNT]; } FilmTone;
 typedef struct { unsigned kelvin; int red, blue; } FilmWhiteBalance;
+typedef struct {
+    FilmWhiteBalance controls;
+    float matrix[3][3];
+    bool ready;
+} FilmCreativeWhite;
+FilmStatus film_bake_creative_white(FilmCreativeWhite *,FilmWhiteBalance);
+
 
 typedef struct {
     FilmGrade grade;
@@ -110,6 +117,7 @@ FilmStatus film_bake_scene_curve(FilmSceneCurve *,float,float,float);
 
 typedef struct FilmDevelopOptions {
     const FilmSceneCurve *curve_cache; /* borrowed, never serialized */
+    const FilmCreativeWhite *white_balance_cache; /* only recipe WB, never sensor WB */
     bool adaptive_grain;
     FilmGrain grain;
     const FilmCameraColor *camera_color;

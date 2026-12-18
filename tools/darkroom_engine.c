@@ -1,6 +1,7 @@
 /* Headless Film3DS darkroom: develop a real DNG using the shared production engine. */
 #include "darkroom.h"
 #include "layered_grain.h"
+#include "lut_catalog.h"
 #include "gray_capture.h"
 #include "roll.h"
 #include "raw_darkroom.h"
@@ -10,6 +11,8 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
 
 static int usage(FILE *out)
 {
@@ -19,6 +22,10 @@ static int usage(FILE *out)
           "       [--curve-mid -1..1] [--curve-high -1..1] [--halation] [--sharpness -5..5]\n"
           "       [--lut FILE.cube] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
           "       [--grain 0..1 --grain-profile FILE.f3g] [--grain-noise-budget] [--recover-highlights]\n"
+          "       [--preset FILE.F3DP] [--preview-dir DIR]\n"
+          "       [--raw-shadows EV] [--raw-mid EV] [--raw-high EV] [--raw-shoulder 0..0.95]\n"
+          "       film-darkroom --save-preset FILE.F3DP [options]\n"
+          "       film-darkroom --batch OUTPUT_DIR [options] -- INPUT.DNG ...\n"
           "       film-darkroom --set-grain-seed INPUT.DNG 2..4294967295\n",out);
     return out==stdout?0:2;
 }
@@ -55,34 +62,254 @@ static int set_grain_seed(const char *original,const char *digits)
     return status==FILM_OK?0:1;
 }
 
+static const char *const modes[]={"off","shot-wb","shot-wb-ccm","trial","auto"};
+static const unsigned ids[]={0,FILM_SHOT_WB_ONLY,FILM_REGISTER_WB,FILM_CCM_TRIAL,FILM_AUTO_BALANCE};
+
+typedef struct {
+    FilmDarkroomPreset preset;
+    FilmRawIsp raw;
+    FilmLut lut;
+    FilmGrainProfile grain;
+    FilmDarkroomBake bake;
+    const char *isp_label;
+    bool explicit_profile, recover_highlights;
+} DevelopPlan;
+
+static const char *basename_of(const char *path)
+{
+    const char *slash=strrchr(path,'/');
+    return slash?slash+1:path;
+}
+
+static char *beside(const char *directory,const char *original,const char *extension)
+{
+    const char *base=basename_of(original);
+    size_t n=strlen(base),d=strlen(directory),e=strlen(extension);
+    if(n>4&&(!strcasecmp(base+n-4,".DNG")||!strcasecmp(base+n-4,".F3S")))n-=4;
+    if(!n||n>255||!strcmp(base,".")||!strcmp(base,"..")||d>4096)return NULL;
+    char *out=malloc(d+n+e+2);
+    if(out)snprintf(out,d+n+e+2,"%s/%.*s%s",directory,(int)n,base,extension);
+    return out;
+}
+
+static FilmStatus plan_load(DevelopPlan *plan,const char *profile_path,const char *lut_path,
+                            const char *grain_path,const char **phase)
+{
+    const FilmDarkroomPreset *preset=&plan->preset;
+    FilmStatus status=FILM_OK;
+    if(profile_path){
+        *phase="load F3ISP profile";
+        FILE *file=fopen(profile_path,"r");
+        status=file?film_raw_profile_load(file,&plan->raw):FILM_IO;
+        if(file&&fclose(file)&&status==FILM_OK)status=FILM_IO;
+    }
+    if(status==FILM_OK&&lut_path&&preset->recipe.profile.strength>0){
+        *phase="load CUBE and adapter";
+        unsigned line=0;
+        status=film_lut_load_path(lut_path,&plan->lut,&line);
+        if(status!=FILM_OK&&line)fprintf(stderr,"%s:%u\n",lut_path,line);
+    }
+    if(status==FILM_OK&&preset->recipe.grain_amount>0){
+        *phase="load F3G grain profile";
+        FILE *file=fopen(grain_path,"r");
+        status=file?film_grain_profile_load(file,&plan->grain):FILM_IO;
+        if(file&&fclose(file)&&status==FILM_OK)status=FILM_IO;
+    }
+    if(status==FILM_OK){
+        *phase="bake creative WB and fixed RAW curve";
+        status=film_darkroom_bake(preset,&plan->bake);
+    }
+    return status;
+}
+
+static FilmStatus render(const DevelopPlan *plan,const char *original,const char *output,const char *preview)
+{
+    const FilmDarkroomPreset *preset=&plan->preset;
+    FilmFrame frame={0};
+    FilmRawScene scene={0};
+    FilmDarkroom room={0};
+    FilmDevelopOptions options={0};
+    const char *phase="read 3DS RAW DNG";
+    FilmStatus status=film_frame_read(original,&frame);
+    if(status==FILM_OK&&frame.source.format!=FILM_RAW10_RGGB)status=FILM_UNSUPPORTED;
+    if(status==FILM_OK&&plan->explicit_profile){
+        phase="develop RAW with explicit profile";
+        FilmDevelopOptions capture={.raw_isp=&plan->raw,.raw_denoise=preset->chroma_denoise,
+            .raw_recover_highlights=plan->recover_highlights};
+        status=film_raw_frame_scene(&frame,&capture,&scene);
+    }else if(status==FILM_OK)
+        status=film_darkroom_build_raw_scene(&frame,preset->raw_calibration,preset->chroma_denoise,
+            plan->recover_highlights,&scene,&phase);
+
+    uint32_t source_crc=0;
+    if(status==FILM_OK&&(preview||preset->recipe.grain_amount>0))source_crc=film_roll_frame_crc(&frame);
+    FilmExposureMatrix reference=film_exposure_matrix_default();
+    if(status==FILM_OK&&preview){
+        phase="bind pre-shutter preview to RAW CRC";
+        status=film_gray_pair_reference(preview,source_crc,&reference);
+        if(status==FILM_OK){
+            phase="fit approximate pre-shutter brightness";
+            status=film_exposure_matrix_fit(&reference,&scene);
+        }
+    }
+    if(status==FILM_OK){
+        phase="resolve creative exposure and output recipe";
+        status=film_darkroom_prepare(preset,&scene,preview?&reference:NULL,&frame.recipe,&options);
+    }
+    if(status==FILM_OK)film_darkroom_use_bake(&plan->bake,&options);
+    if(status==FILM_OK&&preview){
+        options.curve_cache=NULL;
+        if(preset->shot_curve_mode!=1)status=film_exposure_curve_apply(&reference.shot,&frame.recipe,&options);
+        if(status==FILM_OK){
+            options.meter_ev=reference.shot.ev;
+            frame.recipe.input_tone.value[FILM_TONE_EV]=preset->recipe.input_tone.value[FILM_TONE_EV];
+        }
+    }
+    if(status==FILM_OK&&preset->recipe.grain_amount>0){
+        options.grain_profile=&plan->grain;
+        options.grain_renderer=film_grain_layered_texture;
+        phase="read grain seed record";
+        status=film_grain_seed_resolve(original,source_crc,0,frame.recipe.grain_seed,&frame.recipe.grain_seed);
+    }
+    if(status==FILM_OK){
+        status=film_darkroom_render_output(&room,&frame,&scene,plan->lut.samples?&plan->lut:NULL,&options);
+        if(status!=FILM_OK)phase=room.failure_phase;
+    }
+    if(status==FILM_OK){
+        unsigned width=room.preview.width,height=room.preview.height;
+        phase="publish new JPEG";
+        status=film_darkroom_finish(&room,true,output);
+        if(status==FILM_OK)
+            printf("%ux%u JPEG; ISP=%s; meter=%+.4f EV; creative=%+.4f EV%s\n",width,height,
+                plan->isp_label,(double)options.meter_ev,(double)preset->recipe.input_tone.value[FILM_TONE_EV],
+                preview?"; paired preview (approx)":"");
+    }
+    if(status!=FILM_OK)fprintf(stderr,"%s: %s: %s\n",original,phase?phase:"darkroom",film_status_name(status));
+    film_darkroom_discard(&room);
+    film_raw_scene_free(&scene);
+    film_frame_free(&frame);
+    return status;
+}
+
+static int order_paths(const void *a,const void *b)
+{ return strcasecmp(*(char *const *)a,*(char *const *)b); }
+
+static int batch(const DevelopPlan *plan,const char *directory,const char *preview_dir,int n,char **paths)
+{
+    struct stat st;
+    if(stat(directory,&st)||!S_ISDIR(st.st_mode)){
+        fprintf(stderr,"batch output is not an existing directory: %s\n",directory);
+        return 1;
+    }
+    char **out=calloc((size_t)n,sizeof *out),**sorted=calloc((size_t)n,sizeof *sorted);
+    int done=0;
+    bool valid=out&&sorted;
+    for(int i=0;valid&&i<n;i++)valid=(sorted[i]=out[i]=beside(directory,paths[i],".JPG"))!=NULL;
+    if(valid){
+        qsort(sorted,(size_t)n,sizeof *sorted,order_paths);
+        for(int i=1;i<n;++i)if(!strcasecmp(sorted[i-1],sorted[i])){
+            fprintf(stderr,"duplicate batch output: %s\n",sorted[i]);
+            valid=false;break;
+        }
+    }else fprintf(stderr,"invalid batch output filename or insufficient memory\n");
+    for(int i=0;valid&&i<n;++i){
+        char *paired=preview_dir?beside(preview_dir,paths[i],".F3Y"):NULL;
+        if(preview_dir&&!paired)fprintf(stderr,"%s: invalid paired preview path\n",paths[i]);
+        else if(render(plan,paths[i],out[i],paired)==FILM_OK)++done;
+        free(paired);
+    }
+    if(out)for(int i=0;i<n;++i)free(out[i]);
+    free(out);free(sorted);
+    if(valid)printf("Batch: %d/%d JPEGs saved\n",done,n);
+    return done==n?0:1;
+}
+
+/* Reject non-preset files and symlinks at either name before asking the
+ * two-slot writer to retire an old slot. CRC recovery of recognisable
+ * records remains the device writer's job. */
+static FilmStatus check_preset_destination(const char *dst)
+{
+    size_t n=strlen(dst);
+    if(n<=5||strcasecmp(dst+n-5,".F3DP"))return FILM_INVALID;
+    char backup[512];
+    int len=snprintf(backup,sizeof backup,"%s.bak",dst);
+    if(len<0||(size_t)len>=sizeof backup)return FILM_INVALID;
+    const char *slots[]={dst,backup};
+    bool any=false;
+    for(unsigned i=0;i<2;++i){
+        struct stat info;
+        if(lstat(slots[i],&info)){
+            if(errno==ENOENT)continue;
+            return FILM_IO;
+        }
+        any=true;
+        if(!S_ISREG(info.st_mode))return FILM_STATE;
+        FILE *file=fopen(slots[i],"rb");
+        if(!file)return FILM_IO;
+        char marker[4];
+        bool signature=fread(marker,1,sizeof marker,file)==sizeof marker&&!memcmp(marker,"F3DP",4);
+        bool io=ferror(file);
+        if(fclose(file)||io)return FILM_IO;
+        if(!signature)return FILM_STATE;
+    }
+    if(any){
+        FilmDarkroomPreset previous;
+        return film_darkroom_preset_read_required(dst,&previous);
+    }
+    return FILM_OK;
+}
+
+static bool toggle(const char *arg)
+{
+    return !strcmp(arg,"--halation")||!strcmp(arg,"--grain-noise-budget")||
+        !strcmp(arg,"--recover-highlights")||!strcmp(arg,"--meter");
+}
+
 int main(int argc,char **argv)
 {
     if(argc==2&&!strcmp(argv[1],"--help"))return usage(stdout);
     if(argc>1&&!strcmp(argv[1],"--set-grain-seed"))return argc==4?set_grain_seed(argv[2],argv[3]):usage(stderr);
     if(argc<3)return usage(stderr);
-    static const char *const modes[]={"off","shot-wb","shot-wb-ccm","trial","auto"};
-    static const unsigned ids[]={0,FILM_SHOT_WB_ONLY,FILM_REGISTER_WB,FILM_CCM_TRIAL,FILM_AUTO_BALANCE};
+    bool save=!strcmp(argv[1],"--save-preset"),many=!strcmp(argv[1],"--batch");
     static const char *const aspects[]={"4:3","3:2","1:1","16:9"};
     static const char *const scales[]={"1","1.5","2"};
-    const char *lut_path=NULL,*profile_path=NULL,*grain_path=NULL,*preview_path=NULL;
+    const char *lut_path=NULL,*profile_path=NULL,*grain_path=NULL,*preview_path=NULL,*preview_dir=NULL,*preset_path=NULL;
     bool explicit_isp=false,recover_highlights=false;
     FilmDarkroomPreset preset=film_darkroom_preset_default();
-    int isp=0;
-    for(int i=3;i<argc;i++){
+    int isp=0,end=argc;
+    for(int i=3;i<argc;++i){
+        const char *option=argv[i];
+        if(!strcmp(option,"--")){end=i;break;}
+        if(toggle(option))continue;
+        if(++i==argc)return usage(stderr);
+        if(!strcmp(option,"--preset")){
+            if(preset_path)return usage(stderr);
+            preset_path=argv[i];
+        }
+    }
+    if(many?(end>=argc-1):(end<argc))return usage(stderr);
+    if(preset_path){
+        FilmStatus status=film_darkroom_preset_read_required(preset_path,&preset);
+        if(status!=FILM_OK){fprintf(stderr,"read F3DP preset %s: %s\n",preset_path,film_status_name(status));return 1;}
+    }
+    for(int i=3;i<end;i++){
         const char *opt=argv[i];
         if(!strcmp(opt,"--halation")){preset.halation=true;continue;}
         if(!strcmp(opt,"--grain-noise-budget")){preset.grain_noise_budget=true;continue;}
         if(!strcmp(opt,"--recover-highlights")){recover_highlights=true;continue;}
         if(!strcmp(opt,"--meter")){preset.shot_curve_mode=3;continue;}
-        if(++i==argc)return usage(stderr);
+        if(++i==end)return usage(stderr);
         const char *arg=argv[i];
         if(!strcmp(opt,"--isp")){
             isp=choice(arg,modes,sizeof modes/sizeof modes[0]);
             if(isp<0)return usage(stderr);
             explicit_isp=true;
-        }else if(!strcmp(opt,"--raw-profile"))profile_path=arg;
+            preset.raw_calibration=ids[isp];
+        }else if(!strcmp(opt,"--preset"))continue;
+        else if(!strcmp(opt,"--raw-profile"))profile_path=arg;
         else if(!strcmp(opt,"--lut"))lut_path=arg;
         else if(!strcmp(opt,"--match-preview"))preview_path=arg;
+        else if(!strcmp(opt,"--preview-dir"))preview_dir=arg;
         else if(!strcmp(opt,"--grain-profile"))grain_path=arg;
         else if(!strcmp(opt,"--sharpness")){
             float value;
@@ -108,6 +335,17 @@ int main(int argc,char **argv)
                 if(index<0)return usage(stderr);
                 preset.recipe.output_tone.value[controls[index]]=value;
             }
+        }else if(!strcmp(opt,"--raw-shadows")||!strcmp(opt,"--raw-mid")||
+                 !strcmp(opt,"--raw-high")||!strcmp(opt,"--raw-shoulder")){
+            float value;
+            if(!number(arg,&value)||value < -2.5f||value > 2.5f)return usage(stderr);
+            if(!strcmp(opt,"--raw-shadows"))preset.raw_shadows=value;
+            else if(!strcmp(opt,"--raw-mid"))preset.raw_midtones=value;
+            else if(!strcmp(opt,"--raw-high"))preset.raw_highlights=value;
+            else {
+                if(value<0||value>.95f)return usage(stderr);
+                preset.raw_shoulder=value;
+            }
         }else if(!strcmp(opt,"--denoise")){
             if(!number(arg,&preset.chroma_denoise)||preset.chroma_denoise<0||preset.chroma_denoise>1)
                 return usage(stderr);
@@ -121,86 +359,57 @@ int main(int argc,char **argv)
             preset.recipe.scale=(FilmScale)v;
         }else return usage(stderr);
     }
-    if((explicit_isp&&profile_path)||(preset.recipe.grain_amount>0&&!grain_path)||
-       (preview_path&&preset.shot_curve_mode))return usage(stderr);
-    FilmFrame frame={0};
-    FilmRawScene scene={0};
-    FilmDarkroom room={0};
-    FilmLut lut={0};
-    FilmGrainProfile grain_profile={0};
-    FilmDevelopOptions options={0};
-    const char *phase="read 3DS RAW DNG";
-    FilmStatus status=film_frame_read(argv[1],&frame);
-    if(status==FILM_OK&&frame.source.format!=FILM_RAW10_RGGB)status=FILM_UNSUPPORTED;
-    if(status==FILM_OK&&profile_path){
-        phase="load F3ISP profile";
-        FilmRawIsp raw;
-        FILE *file=fopen(profile_path,"r");
-        status=file?film_raw_profile_load(file,&raw):FILM_IO;
-        if(file&&fclose(file)&&status==FILM_OK)status=FILM_IO;
-        if(status==FILM_OK){
-            phase="develop RAW with explicit profile";
-            FilmDevelopOptions capture={.raw_isp=&raw,.raw_denoise=preset.chroma_denoise,.raw_recover_highlights=recover_highlights};
-            status=film_raw_frame_scene(&frame,&capture,&scene);
-        }
-    }else if(status==FILM_OK)
-        status=film_darkroom_build_raw_scene(&frame,ids[isp],preset.chroma_denoise,recover_highlights,&scene,&phase);
+    bool preview=preview_path||preview_dir;
+    if((profile_path&&(explicit_isp||preset.raw_calibration))||(many&&preview_path)||
+       (preview_path&&preview_dir)||(preview&&preset.shot_curve_mode==3)||
+       (save&&(preview||profile_path||recover_highlights||grain_path))||
+       (!save&&preset.shot_curve_mode==1&&!preview)||
+       (!save&&preset.recipe.grain_amount>0&&!grain_path))return usage(stderr);
 
-    if(status==FILM_OK&&lut_path){
-        phase="load CUBE and adapter";
-        unsigned line=0;
-        status=film_lut_load_path(lut_path,&lut,&line);
-        if(status!=FILM_OK&&line)fprintf(stderr,"%s:%u\n",lut_path,line);
-    }
-    if(status==FILM_OK){
-        phase="resolve creative exposure and output recipe";
-        status=film_darkroom_prepare(&preset,&scene,NULL,&frame.recipe,&options);
-    }
-    if(status==FILM_OK&&preview_path){
-        FilmExposureMatrix reference=film_exposure_matrix_default();
-        phase="bind pre-shutter preview to RAW CRC";
-        status=film_gray_pair_reference(preview_path,film_roll_frame_crc(&frame),&reference);
-        if(status==FILM_OK){
-            phase="fit approximate pre-shutter brightness";
-            status=film_exposure_matrix_fit(&reference,&scene);
+    bool use_lut=lut_path&&(save||preset.recipe.lut_id[0]);
+    if(use_lut){
+        char key[64];
+        if(film_lut_catalog_key(basename_of(lut_path),key)!=FILM_OK||
+           (preset.recipe.lut_id[0]&&strcmp(preset.recipe.lut_id,key))){
+            fprintf(stderr,"CUBE does not match the preset's LUT name\n");return 1;
         }
-        if(status==FILM_OK){
-            status=film_exposure_curve_apply(&reference.shot,&frame.recipe,&options);
-            options.meter_ev=reference.shot.ev;
-            frame.recipe.input_tone.value[FILM_TONE_EV]=preset.recipe.input_tone.value[FILM_TONE_EV];
+        strcpy(preset.recipe.lut_id,key);
+    }
+    if(save){
+        FilmPresetWriteDetail detail={.preset_write_stage="destination"};
+        FilmStatus status=check_preset_destination(argv[2]);
+        if(status==FILM_OK&&lut_path){
+            FilmLut check={0};
+            detail.preset_write_stage="verify LUT";
+            status=film_lut_load_path(lut_path,&check,NULL);
+            film_lut_free(&check);
         }
+        if(status==FILM_OK)status=film_darkroom_preset_write(argv[2],&preset,&detail);
+        if(status!=FILM_OK)fprintf(stderr,"save F3DP preset (%s): %s\n",
+            detail.preset_write_stage?detail.preset_write_stage:"write",film_status_name(status));
+        else printf("Saved F3DP preset %s\n",argv[2]);
+        return status==FILM_OK?0:1;
     }
-    if(status==FILM_OK&&preset.recipe.grain_amount>0){
-        phase="load F3G grain profile";
-        FILE *file=fopen(grain_path,"r");
-        status=file?film_grain_profile_load(file,&grain_profile):FILM_IO;
-        if(file&&fclose(file)&&status==FILM_OK)status=FILM_IO;
-        options.grain_profile=&grain_profile;
-        options.grain_renderer=film_grain_layered_texture;
-        if(status==FILM_OK){
-            phase="read grain seed record";
-            status=film_grain_seed_resolve(argv[1],film_roll_frame_crc(&frame),0,
-                frame.recipe.grain_seed,&frame.recipe.grain_seed);
-        }
+    if(preset.recipe.lut_id[0]&&preset.recipe.profile.strength>0&&!lut_path){
+        fprintf(stderr,"load CUBE: preset requires --lut for %s\n",preset.recipe.lut_id);
+        return 1;
     }
-    if(status==FILM_OK){
-        status=film_darkroom_render_output(&room,&frame,&scene,lut_path?&lut:NULL,&options);
-        if(status!=FILM_OK)phase=room.failure_phase;
+    if(preset.grain_gpu)fprintf(stderr,"3DS GPU preset: using the explicit host CPU renderer\n");
+    isp=0;
+    while((size_t)isp+1<sizeof ids/sizeof ids[0]&&ids[isp]!=preset.raw_calibration)++isp;
+    DevelopPlan plan={.preset=preset,.explicit_profile=!!profile_path,
+        .recover_highlights=recover_highlights,.isp_label=profile_path?"explicit-profile":modes[isp]};
+    const char *phase="load batch resources";
+    FilmStatus status=plan_load(&plan,profile_path,lut_path,grain_path,&phase);
+    int exit_code=1;
+    if(status!=FILM_OK)fprintf(stderr,"%s: %s\n",phase,film_status_name(status));
+    else if(many)exit_code=batch(&plan,argv[2],preview_dir,argc-end-1,argv+end+1);
+    else {
+        char *paired=preview_dir?beside(preview_dir,argv[1],".F3Y"):NULL;
+        if(preview_dir&&!paired)fprintf(stderr,"invalid paired preview path\n");
+        else exit_code=render(&plan,argv[1],argv[2],paired?paired:preview_path)==FILM_OK?0:1;
+        free(paired);
     }
-    if(status==FILM_OK){
-        unsigned width=room.preview.width,height=room.preview.height;
-        phase="publish new JPEG";
-        status=film_darkroom_finish(&room,true,argv[2]);
-        if(status==FILM_OK)
-            printf("%ux%u JPEG; ISP=%s; meter=%+.4f EV; creative=%+.4f EV%s\n",width,height,
-                   profile_path?"explicit-profile":modes[isp],(double)options.meter_ev,
-                   (double)preset.recipe.input_tone.value[FILM_TONE_EV],
-                   preview_path?"; paired preview (approx)":"");
-    }
-    if(status!=FILM_OK)fprintf(stderr,"%s: %s\n",phase?phase:"darkroom",film_status_name(status));
-    film_darkroom_discard(&room);
-    film_lut_free(&lut);
-    film_raw_scene_free(&scene);
-    film_frame_free(&frame);
-    return status==FILM_OK?0:1;
+    film_lut_free(&plan.lut);
+    return exit_code;
 }

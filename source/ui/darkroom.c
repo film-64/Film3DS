@@ -152,6 +152,30 @@ FilmDarkroomInput film_darkroom_input(FilmDarkroom *room, uint32_t keys, uint32_
     return DARKROOM_INPUT_CONTINUE;
 }
 
+FilmStatus film_darkroom_bake(const FilmDarkroomPreset *preset,FilmDarkroomBake *out)
+{
+    if(!out)return FILM_INVALID;
+    out->curve.ready=false;
+    out->white.ready=false;
+    if(!preset||film_recipe_validate(&preset->recipe)!=FILM_OK)return FILM_INVALID;
+    /* A captured-reference fit is shot-specific and cannot be baked here. */
+    if(preset->shot_curve_mode!=1){
+        FilmStatus status=film_bake_scene_curve(&out->curve,
+            preset->raw_shadows,preset->raw_midtones,preset->raw_highlights);
+        if(status!=FILM_OK)return status;
+    }
+    FilmStatus status=film_bake_creative_white(&out->white,preset->recipe.white_balance);
+    if(status!=FILM_OK)out->curve.ready=false;
+    return status;
+}
+
+void film_darkroom_use_bake(const FilmDarkroomBake *bake,FilmDevelopOptions *options)
+{
+    if(!options)return;
+    options->curve_cache=bake&&bake->curve.ready?&bake->curve:NULL;
+    options->white_balance_cache=bake&&bake->white.ready?&bake->white:NULL;
+}
+
 FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *p, const FilmRawScene *scene,
                                  const FilmExposureMatrix *reference, FilmRecipe *recipe,
                                  FilmDevelopOptions *options)

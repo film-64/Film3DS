@@ -70,7 +70,7 @@ typedef struct {
 typedef struct {
     FilmUi ui;
     FilmDarkroomPreset settings, presets[PRESET_COUNT];
-    FilmSceneCurve curves[PRESET_COUNT - 1]; /* Only persisted presets have baked curves. */
+    FilmDarkroomBake bakes[PRESET_COUNT - 1]; /* Only persisted presets are baked. */
     FilmStatus preset_status[PRESET_COUNT];
     unsigned darkroom_preset, roll_preset;
     bool preset_confirm;
@@ -123,9 +123,9 @@ typedef struct {
 
 static App app;
 
-static const FilmSceneCurve *preset_curve(unsigned tab)
+static const FilmDarkroomBake *preset_bake(unsigned tab)
 {
-    return tab ? &app.curves[tab - 1] : NULL;
+    return tab ? &app.bakes[tab - 1] : NULL;
 }
 static const char *const preset_paths[PRESET_COUNT] = {NULL, ROOT "preset-2.f3dp", ROOT "preset-3.f3dp"};
 static const char *const aspect_names[] = {"4:3", "3:2", "1:1", "16:9"};
@@ -837,7 +837,7 @@ static void confirm_darkroom_preset(bool accept)
     FilmPresetWriteDetail detail;
     FilmStatus status = film_darkroom_preset_write(preset_paths[tab], &preset, &detail);
     if (status == FILM_OK) {
-        film_bake_scene_curve(&app.curves[tab - 1],preset.raw_shadows,preset.raw_midtones,preset.raw_highlights);
+        film_darkroom_bake(&preset,&app.bakes[tab - 1]);
         if(app.settings.recipe.grain_seed!=preset.recipe.grain_seed)film_darkroom_discard(&app.room);
         app.settings.recipe.grain_seed=preset.recipe.grain_seed;
         app.presets[tab] = preset;
@@ -1222,7 +1222,7 @@ static FilmStatus resolve_grain(FilmDevelopOptions *options)
 static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelFormat format,
                                   FilmRawScene *scene, unsigned *calibration,
                                   const FilmDarkroomPreset *settings, FilmExposureMatrix *reference,
-                                  const FilmSceneCurve *curve_cache, bool output_only, FilmGpuOutputTiming *bench_timing)
+                                  const FilmDarkroomBake *bake, bool output_only, FilmGpuOutputTiming *bench_timing)
 {
     bool timed = !bench_timing && app.debug.debug_mode && app.log;
     uint64_t started = timed ? shutter_ticks() : 0;
@@ -1242,7 +1242,7 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
         status = load_camera_color(frame.camera, &camera_color, &options.camera_color);
     if (status == FILM_OK) status = resolve_grain(&options);
 
-    options.curve_cache = curve_cache;
+    film_darkroom_use_bake(bake,&options);
     options.grain_renderer = settings->grain_gpu ? film_3ds_grain_layered : film_grain_layered_texture;
     if (settings->grain == FILM_GRAIN_MEDIUM && app.grain_texture.pixels) options.grain_texture = &app.grain_texture;
     if (settings->grain_gpu) {
@@ -1300,7 +1300,7 @@ static void preview_darkroom(bool output_only)
     bool resident = scene && scene->pixels;
     FilmStatus status = render_darkroom(&app.room, app.darkroom_id, app.darkroom_format, scene,
         &app.decoded.calibration, &app.settings, &app.shot_matrix,
-        preset_curve(app.darkroom_preset), output_only, NULL);
+        preset_bake(app.darkroom_preset), output_only, NULL);
     if (resident && !scene->pixels) {
         film_roll_scene_discard(&app.decoded);
         app.darkroom_format = 0;
@@ -1373,7 +1373,7 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
     FilmDarkroom output = {0};
     FilmPixelFormat format = scene->pixels ? FILM_RAW10_RGGB : FILM_YUYV;
     FilmStatus status = render_darkroom(&output, id, format, scene, calibration,
-        &app.presets[app.roll_preset], NULL, preset_curve(app.roll_preset), true, NULL);
+        &app.presets[app.roll_preset], NULL, preset_bake(app.roll_preset), true, NULL);
     if (status == FILM_OK) status = save_versioned_jpeg(&output, id, false);
     else film_darkroom_discard(&output);
     if (app.log) fprintf(app.log, "source=film-roll-preset-develop/v1 id=%04u preset=%u status=%s\n",
@@ -2079,7 +2079,7 @@ int main(int argc, char **argv)
         app.preset_status[tab] = film_darkroom_preset_read(preset_paths[tab], &app.presets[tab]);
         FilmDarkroomPreset *p=&app.presets[tab];
         if(app.preset_status[tab]==FILM_OK)
-            app.preset_status[tab]=film_bake_scene_curve(&app.curves[tab - 1],p->raw_shadows,p->raw_midtones,p->raw_highlights);
+            app.preset_status[tab]=film_darkroom_bake(p,&app.bakes[tab - 1]);
         if (app.preset_status[tab] != FILM_OK)
             film_log(app.log, "Darkroom preset read", app.preset_status[tab], tab + 1);
     }

@@ -204,6 +204,80 @@ class DarkroomEngine(unittest.TestCase):
             # A quiet chart can legitimately have no residual-noise compensation.
             self.assertEqual(images["guarded"], images["again"])
 
+    def test_saved_preset_batch_matches_single_and_keeps_other_results(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            preset = out / "look.F3DP"
+            lut = out / ("profile-" + "grain-" * 12 + "x.cube")
+            lut.write_text("LUT_3D_SIZE 2\n" + "".join(
+                f"{r*.8} {g*.9} {b}\n" for b in (0,1) for g in (0,1) for r in (0,1)))
+            settings = ("--isp", "shot-wb", "--ev", ".333333", "--raw-shadows", "-.5",
+                        "--raw-mid", ".2", "--raw-high", ".8", "--curve-high", ".6",
+                        "--halation", "--sharpness", "2", "--grain", ".45", "--grain-noise-budget",
+                        "--lut", lut)
+            grain = ROOT / "romfs/grain/medium.f3g"
+            def cli(*args):
+                return subprocess.run([ENGINE, *args], capture_output=True, text=True, timeout=90)
+            saved = cli("--save-preset", preset, *settings)
+            self.assertEqual(saved.returncode, 0, saved.stderr)
+            self.assertEqual(preset.read_bytes()[:8], b"F3DP\x03\x00\x00\x00")
+            self.assertNotIn(str(lut).encode(), preset.read_bytes())
+            original_preset = preset.read_bytes()
+            update = cli("--save-preset", preset, "--preset", preset, "--color", ".2")
+            self.assertEqual(update.returncode, 0, update.stderr)
+            self.assertEqual(preset.read_bytes(), original_preset)
+            self.assertTrue(preset.with_name(preset.name + ".bak").is_file())
+            one, two = (DATA / f"rolls/ROLL{i:04d}.DNG" for i in (1, 8))
+            inputs = {p:hashlib.sha256(p.read_bytes()).digest() for p in (one,two)}
+            overrides = ("--preset", preset, "--lut", lut, "--grain-profile", grain)
+            self.run_engine(one, out / "single.jpg", *overrides)
+            self.run_engine(one, out / "arguments.jpg", *settings, "--color", ".2", "--grain-profile", str(grain))
+            self.assertEqual(hashlib.sha256((out / "single.jpg").read_bytes()).digest(),
+                             hashlib.sha256((out / "arguments.jpg").read_bytes()).digest())
+            missing = out / "missing.DNG"
+            result = cli("--batch", out, *overrides, "--", one, missing, two)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Batch: 2/3 JPEGs saved", result.stdout)
+            self.assertIn("read 3DS RAW DNG: io", result.stderr)
+            for source, digest in inputs.items():
+                self.assertEqual(hashlib.sha256(source.read_bytes()).digest(), digest)
+                actual = out / (source.stem + ".JPG")
+                self.run_engine(source, out / f"{source.stem}-single.jpg", *overrides)
+                self.assertEqual(actual.read_bytes(), (out / f"{source.stem}-single.jpg").read_bytes())
+            baseline = (out / "ROLL0001.JPG").read_bytes()
+            duplicate = cli("--batch", out, *overrides, "--", one, one)
+            self.assertIn("duplicate batch output", duplicate.stderr)
+            existing = cli("--batch", out, *overrides, "--", one)
+            self.assertIn("publish new JPEG: bad_state", existing.stderr)
+            self.assertEqual((out / "ROLL0001.JPG").read_bytes(), baseline)
+            nonpreset = out / "unrelated.F3DP"
+            nonpreset.write_bytes(b"unrelated data")
+            self.assertIn("save F3DP preset (destination): bad_state",
+                          cli("--save-preset", nonpreset).stderr)
+            self.assertEqual(nonpreset.read_bytes(), b"unrelated data")
+            self.run_engine(one, out / "nope.jpg", "--preset", str(out / "absent.F3DP"),
+                            error="read F3DP preset")
+            self.run_engine(one, out / "nope.jpg", "--preset", str(nonpreset), error="corrupt")
+            self.run_engine(one, out / "nope.jpg", "--preset", str(preset),
+                            "--grain-profile", str(grain), error="preset requires --lut")
+            self.run_engine(one, out / "nope.jpg", "--preset", str(preset),
+                            "--grain-profile", str(grain), "--lut", "wrong.cube", error="does not match")
+            self.assertFalse((out / "nope.jpg").exists())
+
+    def test_batch_preview_is_matched_per_original(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            one = DATA / "rolls/ROLL0001.DNG"
+            two = DATA / "rolls/ROLL0002.DNG"
+            previews = DATA / "previews"
+            result = subprocess.run([ENGINE, "--batch", out, "--isp", "shot-wb", "--preview-dir",
+                                     previews, "--", one, two], capture_output=True, text=True, timeout=90)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.count("paired preview (approx)"), 2)
+            self.run_engine(two, out / "single.jpg", "--isp", "shot-wb",
+                            "--match-preview", str(previews / "ROLL0002.F3Y"))
+            self.assertEqual((out / "ROLL0002.JPG").read_bytes(), (out / "single.jpg").read_bytes())
+
     def test_invalid_inputs_cannot_publish_images(self):
         source = DATA / "rolls/ROLL0008.DNG"
         with TemporaryDirectory() as tmp:

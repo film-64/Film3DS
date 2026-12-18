@@ -3,6 +3,7 @@
 #include "film.h"
 typedef struct {const char *directory;char name[256],key[64];} FilmLook;
 typedef struct {FilmLook *looks;unsigned count;} FilmLookCatalog;
+FilmStatus film_lut_catalog_key(const char *filename,char out[64]);
 FilmStatus film_lut_catalog_scan(const char *,FilmLookCatalog *);
 void film_lut_catalog_free(FilmLookCatalog *);
 unsigned film_lut_catalog_find(const FilmLookCatalog *, const char *id);

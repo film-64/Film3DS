@@ -27,6 +27,14 @@ typedef struct {
     float raw_shadows, raw_midtones, raw_highlights, raw_shoulder, raw_local;
 } FilmDarkroomPreset;
 
+/* Immutable per-preset work, never shot WB/CCM, EV, LUT assets or noise. */
+typedef struct {
+    FilmSceneCurve curve;
+    FilmCreativeWhite white;
+} FilmDarkroomBake;
+FilmStatus film_darkroom_bake(const FilmDarkroomPreset *,FilmDarkroomBake *);
+void film_darkroom_use_bake(const FilmDarkroomBake *,FilmDevelopOptions *);
+
 /* Resolve a preset without borrowing UI state. A NULL scene denotes native RGB/YUV.
  * Backend callbacks and file-backed resources are supplied by the caller afterwards. */
 FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *, const FilmRawScene *,
@@ -47,6 +55,8 @@ typedef struct {
 } FilmPresetWriteDetail;
 FilmStatus film_darkroom_preset_write(const char *, const FilmDarkroomPreset *, FilmPresetWriteDetail *);
 FilmStatus film_darkroom_preset_read(const char *, FilmDarkroomPreset *);
+/* Do not substitute defaults when both named slots are absent. */
+FilmStatus film_darkroom_preset_read_required(const char *,FilmDarkroomPreset *);
 bool film_darkroom_preset_confirm_right(uint32_t pressed, uint32_t right_directions);
 
 enum { FILM_DARKROOM_VISIBLE_ROWS = 7, FILM_DARKROOM_ROW_Y = 51, FILM_DARKROOM_ROW_HEIGHT = 18 };

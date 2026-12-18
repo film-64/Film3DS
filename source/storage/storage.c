@@ -508,7 +508,7 @@ FilmStatus film_darkroom_preset_write(const char *path, const FilmDarkroomPreset
     return status;
 }
 
-FilmStatus film_darkroom_preset_read(const char *path, FilmDarkroomPreset *out)
+static FilmStatus read_preset(const char *path, FilmDarkroomPreset *out,bool required)
 {
     char alternate[512];
     if (!out || preset_slot_paths(path, alternate) != FILM_OK) return FILM_INVALID;
@@ -522,9 +522,16 @@ FilmStatus film_darkroom_preset_read(const char *path, FilmDarkroomPreset *out)
     }
     if (slots[0].status == FILM_IO || slots[1].status == FILM_IO) return FILM_IO;
     if (slots[0].exists || slots[1].exists) return FILM_CORRUPT;
+    if(required)return FILM_IO;
     *out = film_darkroom_preset_default();
     return FILM_OK;
 }
+
+FilmStatus film_darkroom_preset_read(const char *path,FilmDarkroomPreset *out)
+{ return read_preset(path,out,false); }
+
+FilmStatus film_darkroom_preset_read_required(const char *path,FilmDarkroomPreset *out)
+{ return read_preset(path,out,true); }
 
 FilmStatus film_frame_write(const char *path, const FilmFrame *frame)
 {

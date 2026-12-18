@@ -97,3 +97,25 @@ build/film-darkroom "$d/rolls/ROLL0008.DNG" grain.jpg --isp shot-wb-ccm \
 可用 `--sharpness -5..5`。与 `--grain-noise-budget` 同开时，
 正锐化在加颗粒前用余噪估计保护平坦区，边缘仍可锐化；负锐化不变。
 先做传感器 RAW 降噪，再做调色和缩放，之后锐化，最后加颗粒，避免把新加的颗粒再次锐化。
+
+## 保存配方并批量显影（35–37）
+
+```sh
+build/film-darkroom --save-preset travel.F3DP --isp shot-wb --ev +0.333 \
+  --curve-high -.25 --raw-mid .2 --grain .4 --grain-noise-budget
+mkdir -p developed
+build/film-darkroom --batch developed --preset travel.F3DP \
+  --grain-profile romfs/grain/medium.f3g -- "$d/rolls/ROLL0001.DNG" "$d/rolls/ROLL0008.DNG"
+build/film-darkroom "$d/rolls/ROLL0008.DNG" one.jpg --preset travel.F3DP \
+  --grain-profile romfs/grain/medium.f3g
+```
+
+F3DP 使用与 3DS 相同的预设格式和版本；更新时交替写入主文件与 `.bak`。
+保存的 CUBE 只有设备目录识别的名称键，不嵌入查找表，使用时提供同名 `--lut`；
+颗粒配置和显式 F3ISP 文件同样由使用者提供。批量时可用 `--preview-dir` 按原片
+文件名匹配 `.F3Y`，逐张核对源 CRC，绝不把一张预览应用到全部照片。
+输出目录须已存在。批量中坏片不会阻断随后照片，有失败就以非零状态退出；
+同名输出预先拒绝，已有 JPEG 不覆盖。CLI 总是以主机 CPU 显影，不假装运行 3DS GPU。
+
+批量期间复用 LUT、颗粒配置和固定曲线，并共享预计算的创作白平衡；
+实拍测光、逐片拟合、传感器 WB/CCM 与取决于原片的种子仍独立处理。

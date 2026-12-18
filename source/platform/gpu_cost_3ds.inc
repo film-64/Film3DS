@@ -93,7 +93,7 @@ static void gpu_cost_probe(C3D_RenderTarget *top,C3D_RenderTarget *bottom)
             unsigned calibration=0;
             uint64_t start=shutter_ticks();
             FilmStatus s=render_darkroom(&room,app.darkroom_id,FILM_RAW10_RGGB,input,
-                &calibration,&settings,NULL,preset_curve(app.roll_preset),!plan[i].half,&t);
+                &calibration,&settings,NULL,preset_bake(app.roll_preset),!plan[i].half,&t);
             uint64_t elapsed=cost_us(shutter_ticks()-start);
             unsigned linear=linearSpaceFree(),vram=vramSpaceFree();
             FilmImage *im=&room.preview;

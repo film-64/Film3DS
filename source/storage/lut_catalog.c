@@ -9,6 +9,19 @@
 #include <sys/stat.h>
 
 static bool cube(const char *name){size_t n=strlen(name);return n>5&&n<256&&!strcasecmp(name+n-5,".cube");}
+FilmStatus film_lut_catalog_key(const char *filename,char out[64])
+{
+    if(!filename||!out||strchr(filename,'/')||!cube(filename))return FILM_INVALID;
+    if(strlen(filename)<64)strcpy(out,filename);
+    else {
+        uint64_t hash=UINT64_C(14695981039346656037);
+        for(const unsigned char *p=(const unsigned char *)filename;*p;++p){
+            hash^=*p;hash*=UINT64_C(1099511628211);
+        }
+        snprintf(out,64,"cube:%016" PRIx64,hash);
+    }
+    return FILM_OK;
+}
 static bool path(char out[768],const char *directory,const char *name)
 {int n=snprintf(out,768,"%s%s%s",directory,directory[strlen(directory)-1]=='/'?"":"/",name);return n>0&&n<768;}
 static int order(const void *a,const void *b){return strcasecmp(((const FilmLook *)a)->name,((const FilmLook *)b)->name);}
@@ -23,8 +36,8 @@ FilmStatus film_lut_catalog_scan(const char *directory,FilmLookCatalog *out)
         if(result.count==UINT32_MAX||(size_t)result.count+1>SIZE_MAX/sizeof(FilmLook)){s=FILM_NOMEM;break;}
         FilmLook *items=realloc(result.looks,((size_t)result.count+1)*sizeof *items);if(!items){s=FILM_NOMEM;break;}result.looks=items;
         FilmLook *look=&items[result.count];*look=(FilmLook){.directory=directory};strcpy(look->name,e->d_name);
-        if(strlen(e->d_name)<sizeof look->key)strcpy(look->key,e->d_name);
-        else{uint64_t hash=UINT64_C(14695981039346656037);for(const unsigned char *p=(const unsigned char *)e->d_name;*p;++p){hash^=*p;hash*=UINT64_C(1099511628211);}snprintf(look->key,sizeof look->key,"cube:%016" PRIx64,hash);}
+        s=film_lut_catalog_key(e->d_name,look->key);
+        if(s!=FILM_OK)break;
         for(unsigned i=0;i<result.count;++i)if(!strcmp(items[i].key,look->key)){s=FILM_STATE;break;}
         if(s!=FILM_OK)break;++result.count;
     }

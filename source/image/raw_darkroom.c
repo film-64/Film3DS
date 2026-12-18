@@ -640,7 +640,14 @@ FilmStatus film_raw_scene_grade(const FilmRawScene *scene,const FilmRecipe *reci
     size_t n=(size_t)scene->width*scene->height;
     FilmRgb *work = malloc(n * sizeof *work);
     if (!work) return FILM_NOMEM;
-    float wb[3][3];FilmStatus status=film_white_balance_matrix(recipe->white_balance,wb);
+    float wb[3][3];
+    FilmStatus status=FILM_OK;
+    FilmWhiteBalance wanted=recipe->white_balance;
+    const FilmCreativeWhite *cached=o?o->white_balance_cache:NULL;
+    if(cached&&cached->ready&&cached->controls.kelvin==wanted.kelvin&&
+       cached->controls.red==wanted.red&&cached->controls.blue==wanted.blue)
+        memcpy(wb,cached->matrix,sizeof wb);
+    else status=film_white_balance_matrix(wanted,wb);
     if(o&&!range(o->meter_ev,-4,4)){free(work);return FILM_INVALID;}
     float exposure=exp2f(recipe->input_tone.value[FILM_TONE_EV])*(o?exp2f(o->meter_ev):1);
     if(status!=FILM_OK){free(work);return status;}

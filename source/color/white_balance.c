@@ -52,6 +52,18 @@ FilmStatus film_white_balance_matrix(FilmWhiteBalance wb, float out[3][3])
     return FILM_OK;
 }
 
+FilmStatus film_bake_creative_white(FilmCreativeWhite *out,FilmWhiteBalance controls)
+{
+    if(!out)return FILM_INVALID;
+    out->ready=false;
+    FilmStatus status=film_white_balance_matrix(controls,out->matrix);
+    if(status==FILM_OK){
+        out->controls=controls;
+        out->ready=true;
+    }
+    return status;
+}
+
 FilmRgb film_white_balance_apply(FilmRgb rgb, const float matrix[3][3])
 {
     float in[]={film_srgb_decode_component(rgb.r),film_srgb_decode_component(rgb.g),film_srgb_decode_component(rgb.b)},out[3];
