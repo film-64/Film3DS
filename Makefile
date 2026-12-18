@@ -19,7 +19,7 @@ build/neutral-balance-test: $(CORE) $(HEADERS) tests/neutral_balance.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/neutral_balance.c $(LDFLAGS) $(LDLIBS) -o $@
 
-.PHONY: all host test test-native-integration test-raw-darkroom test-standard-media sanitize bench 3ds clean
+.PHONY: all host test test-native-integration test-raw-darkroom test-darkroom-regression test-standard-media sanitize bench 3ds clean
 all: host
 host: build/filmctl
 build/filmctl: $(CORE) $(HEADERS) tools/host.c
@@ -91,6 +91,11 @@ test-raw-darkroom: build/filmscene build/filmraw build/raw-darkroom-test build/r
 	python3 tests/raw_darkroom_export.py
 	python3 tests/display_chart_calibrate.py
 	python3 tests/raw_scene_pipeline.py
+	$(MAKE) test-darkroom-regression
+
+test-darkroom-regression: build/isp-replay build/scene-replay build/raw-darkroom-test
+	python3 tests/darkroom_regression.py
+
 build/unit: $(CORE) $(HEADERS) tests/unit.c
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) tests/unit.c $(LDFLAGS) $(LDLIBS) -o $@
