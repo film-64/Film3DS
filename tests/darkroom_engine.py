@@ -128,6 +128,23 @@ class DarkroomEngine(unittest.TestCase):
                             str(DATA / "previews/ROLL0002.F3Y"), error="bind pre-shutter preview to RAW CRC: corrupt")
             self.assertFalse(wrong.exists())
 
+    def test_joint_exposure_output_curve_color(self):
+        source = DATA / "rolls/ROLL0008.DNG"
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            common = ("--isp", "shot-wb-ccm", "--ev", "2", "--post-ev", "1",
+                      "--curve-shadows", "-.5", "--curve-mid", ".6", "--curve-high", "1")
+            for index, value in enumerate(("0", "1", "1")):
+                self.run_engine(source, out / f"grade{index}.jpg", *common, "--color", value)
+            with Image.open(out / "grade0.jpg") as image:
+                clipped = np.all(np.asarray(image) == 255, axis=-1).sum()
+            with Image.open(out / "grade1.jpg") as image:
+                protected = np.all(np.asarray(image) == 255, axis=-1).sum()
+            self.assertGreater(clipped, 100)
+            self.assertLess(protected, clipped / 8)
+            self.assertEqual((out / "grade1.jpg").read_bytes(), (out / "grade2.jpg").read_bytes())
+            print(f"Joint grade on ROLL0008: all-white JPEG pixels {clipped} -> {protected}")
+
     def test_highlight_option_preserves_unclipped_real_capture(self):
         source = DATA / "rolls/ROLL0008.DNG"
         with TemporaryDirectory() as tmp:
@@ -145,6 +162,9 @@ class DarkroomEngine(unittest.TestCase):
             bad.write_bytes(source.read_bytes()[:80])
             self.run_engine(bad, jpeg, error="read 3DS RAW DNG")
             self.run_engine(source, jpeg, "--ev", "nan", error="Usage:")
+            self.run_engine(source, jpeg, "--color", "1.01", error="Usage:")
+            self.run_engine(source, jpeg, "--curve-mid", "-2", error="Usage:")
+            self.run_engine(source, jpeg, "--post-ev", "inf", error="Usage:")
             self.run_engine(source, jpeg, "--grain", ".5", error="Usage:")
             self.run_engine(source, jpeg, "--isp", "shot-wb", "--raw-profile", "sample",
                             error="Usage:")

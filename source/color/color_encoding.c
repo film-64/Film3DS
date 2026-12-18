@@ -34,7 +34,7 @@ static float encode(float v, FilmEncodingCurve curve)
     switch (curve) {
     case FILM_CURVE_LINEAR: return v;
     case FILM_CURVE_SRGB:
-        return v <= .0031308f ? 12.92f * v : 1.055f * powf(v, 1.f / 2.4f) - .055f;
+        return film_srgb_encode_component(v);
     case FILM_CURVE_REC709:
         return v < .018f ? 4.5f * v : 1.099f * powf(v, .45f) - .099f;
     case FILM_CURVE_FLOG2:
@@ -51,7 +51,7 @@ static float decode(float v, FilmEncodingCurve curve)
     switch (curve) {
     case FILM_CURVE_LINEAR: return v;
     case FILM_CURVE_SRGB:
-        return v <= .04045f ? v / 12.92f : powf((v + .055f) / 1.055f, 2.4f);
+        return film_srgb_decode_component(v);
     case FILM_CURVE_REC709:
         return v < .081f ? v / 4.5f : powf((v + .099f) / 1.099f, 1.f / .45f);
     case FILM_CURVE_FLOG2:

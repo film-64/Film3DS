@@ -302,6 +302,67 @@ static void scene_headroom(void)
         film_develop_canvas_free(&a);
     }
 }
+static unsigned chroma16(const uint16_t *p)
+{
+    unsigned hi = p[0], lo = p[0];
+    for (unsigned c = 1; c < 3; ++c) {
+        if (p[c] > hi) hi = p[c];
+        if (p[c] < lo) lo = p[c];
+    }
+    return hi - lo;
+}
+
+static void joint_color_protection(void)
+{
+    FilmRgb patches[16*12];
+    FilmRawScene scene={16,12,patches};
+    FilmRecipe recipe=film_default_recipe();
+    recipe.grain_amount=0;
+    for (unsigned i=0;i<192;++i) {
+        const float y=.36f+(.7f-.36f)*(i%16)/15;
+        patches[i]=i<16?(FilmRgb){y,y,y}:(FilmRgb){y*1.15f,y,y*.6f};
+    }
+    recipe.input_tone.value[FILM_TONE_EV]=2;
+    for (int high=-1;high<=1;high++) {
+        recipe.output_tone.value[FILM_TONE_MID]=.6f;
+        recipe.output_tone.value[FILM_TONE_HIGH]=high;
+        for (int color=-1;color<=1;color+=2) {
+            recipe.tone.value[FILM_TONE_SATURATION]=color;
+            FilmDevelopCanvas out={0};
+            assert(film_raw_scene_grade(&scene,&recipe,NULL,NULL,&out)==FILM_OK);
+            assert(out.pixels[45]>out.pixels[0]+100);
+            for (unsigned i=0;i<16;++i) {
+                const uint16_t *grey=out.pixels+3*i;
+                const uint16_t *tinted=out.pixels+3*(16+i);
+                assert(chroma16(grey)<=1 && grey[0]<UINT16_MAX);
+                if(i) assert(grey[0]>grey[-3]);
+                if(color>0) assert(tinted[0]>tinted[1] && tinted[1]>tinted[2]);
+                else assert(chroma16(tinted)<=1);
+            }
+            film_develop_canvas_free(&out);
+        }
+    }
+
+    /* Post EV + lifted curve shouldn't amplify small dark-tint error,
+     * while a colored patch at the same light level still responds. */
+    for(unsigned i=0;i<192;++i) patches[i]=(FilmRgb){.00204f,.002f,.00196f};
+    patches[1]=(FilmRgb){.004f,.0013f,.0007f};
+    patches[2]=(FilmRgb){.002f,.002f,.002f};
+    recipe.input_tone.value[FILM_TONE_EV]=0;
+    recipe.tone.value[FILM_TONE_EV]=2;
+    recipe.output_tone=(FilmTone){0};
+    recipe.output_tone.value[FILM_TONE_SHADOWS]=-.5f;
+    recipe.tone.value[FILM_TONE_SATURATION]=0;
+    FilmDevelopCanvas a={0},b={0};
+    assert(film_raw_scene_grade(&scene,&recipe,NULL,NULL,&a)==FILM_OK);
+    recipe.tone.value[FILM_TONE_SATURATION]=1;
+    assert(film_raw_scene_grade(&scene,&recipe,NULL,NULL,&b)==FILM_OK);
+    assert(chroma16(a.pixels)>8 && chroma16(b.pixels)==chroma16(a.pixels));
+    assert(chroma16(b.pixels+3)>chroma16(a.pixels+3)+150);
+    assert(chroma16(b.pixels+6)<=1);
+    film_develop_canvas_free(&a);film_develop_canvas_free(&b);
+    puts("PASS joint EV/curve/Color retains highlight steps and protects lifted near-neutral shadows");
+}
 static void grade(void)
 {
     FilmRawPrepared prepared={16,12,calloc(192,sizeof(FilmRgb))};assert(prepared.pixels);
@@ -614,4 +675,4 @@ static void meter_and_cache(void)
     }
 }
 
-int main(void){exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+int main(void){exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();joint_color_protection();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}

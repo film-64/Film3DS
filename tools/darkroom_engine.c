@@ -14,6 +14,8 @@ static int usage(FILE *out)
 {
     fputs("Usage: film-darkroom INPUT.DNG NEW.JPG [--isp off|shot-wb|shot-wb-ccm|trial|auto]\n"
           "       [--raw-profile FILE.f3isp] [--meter | --match-preview FILE.F3Y] [--ev EV] [--denoise 0..1]\n"
+          "       [--post-ev EV] [--color -1..1] [--curve-shadows -1..1]\n"
+          "       [--curve-mid -1..1] [--curve-high -1..1]\n"
           "       [--lut FILE.cube] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
           "       [--grain 0..1 --grain-profile FILE.f3g] [--recover-highlights]\n",out);
     return out==stdout?0:2;
@@ -65,10 +67,22 @@ int main(int argc,char **argv)
             if(!number(arg,&preset.recipe.grain_amount)||preset.recipe.grain_amount<0||preset.recipe.grain_amount>1)
                 return usage(stderr);
         }
-        else if(!strcmp(opt,"--ev")){
+        else if(!strcmp(opt,"--ev")||!strcmp(opt,"--post-ev")){
             float ev;
             if(!number(arg,&ev)||ev!=film_tone_limit(FILM_TONE_EV,ev))return usage(stderr);
-            preset.recipe.input_tone.value[FILM_TONE_EV]=ev;
+            FilmTone *stage=!strcmp(opt,"--ev")?&preset.recipe.input_tone:&preset.recipe.tone;
+            stage->value[FILM_TONE_EV]=ev;
+        }else if(!strcmp(opt,"--color")||!strncmp(opt,"--curve-",8)){
+            float value;
+            if(!number(arg,&value)||value < -1||value > 1)return usage(stderr);
+            if(!strcmp(opt,"--color"))preset.recipe.tone.value[FILM_TONE_SATURATION]=value;
+            else {
+                const char *const names[]={"shadows","mid","high"};
+                const FilmToneControl controls[]={FILM_TONE_SHADOWS,FILM_TONE_MID,FILM_TONE_HIGH};
+                int index=choice(opt+8,names,sizeof names/sizeof names[0]);
+                if(index<0)return usage(stderr);
+                preset.recipe.output_tone.value[controls[index]]=value;
+            }
         }else if(!strcmp(opt,"--denoise")){
             if(!number(arg,&preset.chroma_denoise)||preset.chroma_denoise<0||preset.chroma_denoise>1)
                 return usage(stderr);

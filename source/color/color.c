@@ -270,27 +270,17 @@ FilmRgb film_lut_sample(const FilmLut *lut, FilmRgb color)
     return result;
 }
 
-static float decode_srgb(float v)
-{
-    return v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
-}
-
-static float encode_srgb(float v)
-{
-    return v <= 0.0031308f ? 12.92f * v : 1.055f * powf(v, 1.0f / 2.4f) - 0.055f;
-}
-
 float film_srgb_linear_luma(FilmRgb code)
 {
-    return .2126f * decode_srgb(code.r) + .7152f * decode_srgb(code.g) + .0722f * decode_srgb(code.b);
+    return .2126f * film_srgb_decode_component(code.r) + .7152f * film_srgb_decode_component(code.g) + .0722f * film_srgb_decode_component(code.b);
 }
 
 FilmRgb film_srgb_add_halation(FilmRgb code, float energy)
 {
     if (energy <= 0) return code;
-    return (FilmRgb){encode_srgb(decode_srgb(code.r) + energy),
-                     encode_srgb(decode_srgb(code.g) + energy * .27f),
-                     encode_srgb(decode_srgb(code.b) + energy * .06f)};
+    return (FilmRgb){film_srgb_encode_component(film_srgb_decode_component(code.r) + energy),
+                     film_srgb_encode_component(film_srgb_decode_component(code.g) + energy * .27f),
+                     film_srgb_encode_component(film_srgb_decode_component(code.b) + energy * .06f)};
 }
 
 static FilmRgb lut_input(FilmRgb color, FilmTransfer transfer)
@@ -371,10 +361,10 @@ FilmGrade film_grade_prepare(const FilmLut *lut, const FilmProfile *p)
 FilmRgb film_camera_color_apply(FilmRgb code, const FilmCameraColor *color)
 {
     if (!color) return code;
-    const float rgb[] = {decode_srgb(code.r), decode_srgb(code.g), decode_srgb(code.b)};
+    const float rgb[] = {film_srgb_decode_component(code.r), film_srgb_decode_component(code.g), film_srgb_decode_component(code.b)};
     float mapped[3];
     for (unsigned i = 0; i < 3; ++i)
-        mapped[i] = encode_srgb(color->rows[i][0] * rgb[0] +
+        mapped[i] = film_srgb_encode_component(color->rows[i][0] * rgb[0] +
                                 color->rows[i][1] * rgb[1] + color->rows[i][2] * rgb[2]);
     return (FilmRgb){mapped[0], mapped[1], mapped[2]};
 }
@@ -412,12 +402,12 @@ static FilmRgb sample_lut_extended(const FilmLut *lut, FilmRgb color)
  * existing final gamut handling. This is not a gamut-compression operator. */
 static FilmRgb output_peak_shoulder(FilmRgb color)
 {
-    FilmRgb linear={decode_srgb(color.r),decode_srgb(color.g),decode_srgb(color.b)};
+    FilmRgb linear={film_srgb_decode_component(color.r),film_srgb_decode_component(color.g),film_srgb_decode_component(color.b)};
     float peak=fmaxf(linear.r,fmaxf(linear.g,linear.b));
     const float knee=.75f;
     if (peak<=knee) return color;
     float gain=(knee+(1-knee)*(-expm1f(-(peak-knee)/(1-knee))))/peak;
-    return (FilmRgb){encode_srgb(linear.r*gain),encode_srgb(linear.g*gain),encode_srgb(linear.b*gain)};
+    return (FilmRgb){film_srgb_encode_component(linear.r*gain),film_srgb_encode_component(linear.g*gain),film_srgb_encode_component(linear.b*gain)};
 }
 
 static FilmRgb apply_lut(FilmRgb color, const FilmGrade *grade, bool extended, const FilmRgb *linear)
@@ -425,9 +415,9 @@ static FilmRgb apply_lut(FilmRgb color, const FilmGrade *grade, bool extended, c
     const FilmProfile *p = grade->profile;
     if (p->exposure) {
         float gain = grade->exposure_gain;
-        color = (FilmRgb){encode_srgb(decode_srgb(color.r) * gain),
-                         encode_srgb(decode_srgb(color.g) * gain),
-                         encode_srgb(decode_srgb(color.b) * gain)};
+        color = (FilmRgb){film_srgb_encode_component(film_srgb_decode_component(color.r) * gain),
+                         film_srgb_encode_component(film_srgb_decode_component(color.g) * gain),
+                         film_srgb_encode_component(film_srgb_decode_component(color.b) * gain)};
     }
     if (grade->lut) {
         const FilmLut *lut = grade->lut;
@@ -517,12 +507,12 @@ static float linear_luma(FilmRgb rgb)
 
 static FilmRgb decode_rgb(FilmRgb code)
 {
-    return (FilmRgb){decode_srgb(code.r), decode_srgb(code.g), decode_srgb(code.b)};
+    return (FilmRgb){film_srgb_decode_component(code.r), film_srgb_decode_component(code.g), film_srgb_decode_component(code.b)};
 }
 
 static FilmRgb encode_rgb(FilmRgb rgb)
 {
-    return (FilmRgb){encode_srgb(rgb.r), encode_srgb(rgb.g), encode_srgb(rgb.b)};
+    return (FilmRgb){film_srgb_encode_component(rgb.r), film_srgb_encode_component(rgb.g), film_srgb_encode_component(rgb.b)};
 }
 
 static bool in_gamut(FilmRgb rgb)
@@ -639,15 +629,41 @@ static FilmRgb apply_input_tone(FilmRgb color, const FilmDevelopGrade *grade)
     return encode_rgb(rgb);
 }
 
-static FilmRgb apply_output_curve(FilmRgb rgb, const FilmDevelopGrade *grade)
+/* Taper the Color boost only for near-neutral, very dark input. Measure
+ * before post EV/curves so lifting the shadows cannot turn sensor tint
+ * into a strongly colored patch. Real dark colors retain the full boost. */
+static float shadow_color_amount(FilmRgb rgb, float amount)
 {
     float y = linear_luma(rgb);
-    float position = clamp01(encode_srgb(y)) * 4;
+    if (amount <= 0 || y >= .025f) return amount;
+    float spread = fmaxf(rgb.r, fmaxf(rgb.g, rgb.b)) - fminf(rgb.r, fminf(rgb.g, rgb.b));
+    float chromatic = clamp01((spread / fmaxf(y, .001f) - .05f) / .15f);
+    float lit = clamp01((y - .004f) / .021f);
+    float protect = (1 - lit * lit * (3 - 2 * lit)) * (1 - chromatic);
+    return amount * (1 - protect);
+}
+
+static FilmRgb apply_output_curve(FilmRgb rgb, const FilmDevelopGrade *grade, float protection)
+{
+    float y = linear_luma(rgb);
+    float code = film_srgb_encode_component(y);
+    float position = clamp01(code) * 4;
     unsigned segment = (unsigned)position;
     if (segment > 3) segment = 3;
     float t = position - segment;
     const float *c = grade->output_curve[segment];
-    float mapped = decode_srgb(clamp01(((c[3] * t + c[2]) * t + c[1]) * t + c[0]));
+    float curve = ((c[3] * t + c[2]) * t + c[1]) * t + c[0];
+    float mapped = clamp01(curve);
+    if (protection > 0) {
+        /* Extend the terminal knot at its existing unit slope rather than
+         * collapsing all exposed highlights to a constant. Soften the
+         * final 10% of display code with a C1 rational shoulder. */
+        float extended = curve + fmaxf(0, code - 1);
+        float above = extended - .9f;
+        if (above > 0) extended = .9f + .1f * above / (.1f + above);
+        mapped += protection * (clamp01(extended) - mapped);
+    }
+    mapped = film_srgb_decode_component(mapped);
     if (y > 1e-6f) {
         float scale = mapped / y;
         return (FilmRgb){rgb.r * scale, rgb.g * scale, rgb.b * scale};
@@ -671,6 +687,8 @@ static FilmRgb develop_pixel(FilmRgb color, const FilmDevelopGrade *grade,const 
     }
     if (grade->active || grade->output_active) {
         FilmRgb rgb = decode_rgb(color);
+        float amount = grade->tone.value[FILM_TONE_SATURATION];
+        float saturation = shadow_color_amount(rgb, amount);
         float gain = grade->post_gain;
         rgb = (FilmRgb){rgb.r * gain, rgb.g * gain, rgb.b * gain};
         float y = linear_luma(rgb);
@@ -684,8 +702,7 @@ static FilmRgb develop_pixel(FilmRgb color, const FilmDevelopGrade *grade,const 
                 rgb = (FilmRgb){rgb.r + shift, rgb.g + shift, rgb.b + shift};
             }
         }
-        if (grade->output_active) rgb = apply_output_curve(rgb, grade);
-        float saturation = grade->tone.value[FILM_TONE_SATURATION];
+        if (grade->output_active) rgb = apply_output_curve(rgb, grade, clamp01(4 * fabsf(amount)));
         if (!grade->grade.has_hsl) return color_saturation(rgb,saturation);
         color = extended_hsl(encode_rgb(rgb), grade->grade.profile);
         rgb = decode_rgb(color);

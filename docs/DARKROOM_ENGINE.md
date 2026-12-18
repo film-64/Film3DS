@@ -58,3 +58,15 @@ sh tools/verify_arm11.sh Film3DS.elf "${DEVKITPRO}/devkitARM/bin/arm-none-eabi-"
 3DS 工具链和 JPEG 固定版本见 [构建说明](BUILD.md)。
 
 [全部 62 项的代码与验收状态](DARKROOM_WORKLIST.md)。
+
+## 曝光、曲线和 Color 联合调色（20–23）
+
+```sh
+build/film-darkroom "$d/rolls/ROLL0008.DNG" grade.jpg --isp shot-wb-ccm \
+  --ev +2 --post-ev +1 --curve-shadows -.5 --curve-mid .6 --curve-high 1 --color 1
+```
+
+`--ev` 在 RAW/LUT 前，`--post-ev` 在 LUT 后；`--curve-*` 调整输出曲线，
+`--color` 控制最后的 Color。输出曲线和 Color 并用时，延伸并平滑压缩超白，
+不把有区分度的高光裁成一块白；正 Color 不放大原本接近中性的暗部色偏。
+这两项处理已经进入共用预览/导出代码，不是传感器高光重建或原厂 ISP 校正。

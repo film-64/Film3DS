@@ -1,4 +1,5 @@
 #include "roll.h"
+#include "color_encoding.h"
 #include "native_decode.h"
 #include "film_runtime_contract.h"
 #include "storage_internal.h"
@@ -130,7 +131,7 @@ FilmStatus film_roll_pair_publish_with_crc(const FilmFrame *frame,const FilmRawS
         float values[3]={rgb.r,rgb.g,rgb.b};
         for(unsigned c=0;c<3;++c){
             float v=values[c];if(!isfinite(v)){s=FILM_CORRUPT;break;}
-            if(scene){v=fmaxf(v,0);v=v<=.0031308f?12.92f*v:1.055f*powf(v,1/2.4f)-.055f;}
+            if(scene)v=film_srgb_encode_component(fmaxf(v,0));
             small.pixels[((size_t)y*320+x)*3+c]=(uint8_t)lroundf(fminf(fmaxf(v,0),1)*255);
         }
     }

@@ -310,8 +310,9 @@ static void recover_single_channel(FilmRgb *rgb,float *work,unsigned w,unsigned 
     }
 }
 
-static float encode(float v)
-{ v=fmaxf(v,0);return v<=.0031308f?12.92f*v:1.055f*powf(v,1/2.4f)-.055f; }
+/* Legacy prepared display clips negative values; scene grading does not. */
+static float encode_display(float v)
+{ return film_srgb_encode_component(fmaxf(v,0)); }
 
 /* Spatial base is computed on a small log-luminance grid. Bilateral range
  * weights avoid spreading exposure across strong scene edges. A shared gain
@@ -513,7 +514,7 @@ static FilmStatus prepare(const FilmRaw10View *raw, const FilmRawIsp *p,
             float k=p->shoulder;
             gain=(k+(1-k)*(1-expf(-(peak-k)/(1-k))))/peak;
         }
-        rgb[i]=(FilmRgb){encode(a[0]*gain),encode(a[1]*gain),encode(a[2]*gain)};
+        rgb[i]=(FilmRgb){encode_display(a[0]*gain),encode_display(a[1]*gain),encode_display(a[2]*gain)};
     }
     *display=(FilmRawPrepared){w,h,rgb};return FILM_OK;
 }
@@ -607,6 +608,7 @@ static FilmStatus grade_pixels(const FilmRgb *input, unsigned width, unsigned he
                                FilmTransfer transfer, const FilmRecipe *recipe,
                                const FilmLut *lut, FilmDevelopCanvas *out)
 {
+    if (transfer != FILM_LINEAR_SRGB && transfer != FILM_SRGB) return FILM_UNSUPPORTED;
     if (recipe->lut_id[0] && recipe->profile.strength && !lut) return FILM_STATE;
     if (lut && (!lut->samples || (lut->size<2 || lut->size>256))) return FILM_INVALID;
     FilmDevelopGrade grade=film_develop_grade_prepare(lut,recipe);

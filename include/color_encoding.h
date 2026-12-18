@@ -2,6 +2,7 @@
 #define FILM_COLOR_ENCODING_H
 
 #include "film.h"
+#include <math.h>
 
 /* FilmTransfer's persisted numeric values remain unchanged. Resolve them to
  * an explicit curve AND gamut; FLOG2C is F-Log2 on F-Gamut C, not BT.709. */
@@ -18,6 +19,17 @@ typedef struct {
 /* NULL for unknown IDs and the retired generic VENDOR_LOG placeholder. */
 const FilmColorEncoding *film_color_encoding(FilmTransfer transfer);
 bool film_color_encoding_parse(const char *name, FilmTransfer *out);
+
+/* Extended sRGB transfer on a single component, with no gamut clamp. */
+static inline float film_srgb_decode_component(float v)
+{
+    return v <= .04045f ? v / 12.92f : powf((v + .055f) / 1.055f, 2.4f);
+}
+
+static inline float film_srgb_encode_component(float v)
+{
+    return v <= .0031308f ? 12.92f * v : 1.055f * powf(v, 1.f / 2.4f) - .055f;
+}
 
 /* Pixel-loop primitives: caller validates the profile and finite input first.
  * Working RGB is scene-linear BT.709/D65. No gamut clipping, shoulder, WB,

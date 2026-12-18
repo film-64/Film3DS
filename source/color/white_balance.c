@@ -1,4 +1,5 @@
 #include "film.h"
+#include "color_encoding.h"
 #include "cie1931_5nm.h"
 
 #include <math.h>
@@ -51,19 +52,10 @@ FilmStatus film_white_balance_matrix(FilmWhiteBalance wb, float out[3][3])
     return FILM_OK;
 }
 
-static float linear(float x)
-{
-    return x<=.04045f?x/12.92f:powf((x+.055f)/1.055f,2.4f);
-}
-static float code(float x)
-{
-    return x<=.0031308f?12.92f*x:1.055f*powf(x,1/2.4f)-.055f;
-}
-
 FilmRgb film_white_balance_apply(FilmRgb rgb, const float matrix[3][3])
 {
-    float in[]={linear(rgb.r),linear(rgb.g),linear(rgb.b)},out[3];
-    for (unsigned i=0;i<3;++i) out[i]=code(matrix[i][0]*in[0]+matrix[i][1]*in[1]+matrix[i][2]*in[2]);
+    float in[]={film_srgb_decode_component(rgb.r),film_srgb_decode_component(rgb.g),film_srgb_decode_component(rgb.b)},out[3];
+    for (unsigned i=0;i<3;++i) out[i]=film_srgb_encode_component(matrix[i][0]*in[0]+matrix[i][1]*in[1]+matrix[i][2]*in[2]);
     return (FilmRgb){out[0],out[1],out[2]};
 }
 
@@ -73,7 +65,7 @@ FilmStatus film_white_balance_swatch_grid(unsigned kelvin,FilmRgb out[361])
     float base[3][3];
     FilmStatus status=film_white_balance_matrix((FilmWhiteBalance){kelvin,0,0},base);
     if(status!=FILM_OK)return status;
-    const float gray=linear(.5f);
+    const float gray=film_srgb_decode_component(.5f);
     float neutral[3];
     for(unsigned c=0;c<3;++c)
         neutral[c]=gray*(base[c][0]+base[c][1]+base[c][2]);
@@ -82,9 +74,9 @@ FilmStatus film_white_balance_swatch_grid(unsigned kelvin,FilmRgb out[361])
         double r=exp2(red/12.),b=exp2(blue/12.);
         double norm=.2126*r+.7152+.0722*b;
         out[y*19+x]=(FilmRgb){
-            code((float)(neutral[0]*r/norm)),
-            code((float)(neutral[1]/norm)),
-            code((float)(neutral[2]*b/norm))};
+            film_srgb_encode_component((float)(neutral[0]*r/norm)),
+            film_srgb_encode_component((float)(neutral[1]/norm)),
+            film_srgb_encode_component((float)(neutral[2]*b/norm))};
     }
     return FILM_OK;
 }
