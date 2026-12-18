@@ -223,10 +223,8 @@ void film_lut_free(FilmLut *lut);
 bool film_lut_geometry_valid(const FilmLut *lut);
 /* Fold partial creative LUT strength into the original lattice, not a resampled cube. */
 FilmStatus film_lut_bake_blend(FilmLut *lut, const FilmProfile *profile);
-#ifndef __3DS__
 /* Best-effort persistent cache in a caller-selected directory. */
 FilmStatus film_lut_cache_blend(FilmLut *, const FilmProfile *, const char *directory, bool *hit);
-#endif
 FilmRgb film_lut_sample(const FilmLut *lut, FilmRgb color);
 FilmStatus film_profile_validate(const FilmProfile *profile);
 FilmGrade film_grade_prepare(const FilmLut *lut, const FilmProfile *profile);

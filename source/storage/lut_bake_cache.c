@@ -1,4 +1,3 @@
-#ifndef __3DS__
 #include "storage_internal.h"
 #include "../color/lut_bake_internal.h"
 
@@ -74,7 +73,13 @@ static void key(uint8_t out[HEADER],const FilmLut *lut,const FilmProfile *profil
 static bool read_cache(const char *path,const uint8_t header[HEADER],size_t count,FilmLut *lut,
                        float strength,bool *absent)
 {
+#ifdef __3DS__
+    /* The device caller uses SD FAT, without links or special file nodes.
+     * Do not depend on POSIX-only open flags in libctru. */
+    int fd=open(path,O_RDONLY);
+#else
     int fd=open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+#endif
     if(fd<0){*absent=errno==ENOENT;return false;}
     struct stat st;
     if(fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size!=(off_t)(HEADER+count*12+4)){
@@ -147,6 +152,3 @@ FilmStatus film_lut_cache_blend(FilmLut *lut,const FilmProfile *profile,const ch
     if(result==FILM_OK&&absent)publish(path,header,count,lut->blend_samples);
     return result;
 }
-#else
-typedef int film_lut_bake_cache_host_only;
-#endif

@@ -33,6 +33,8 @@
 #define EXPORTS ROOT "exports/"
 #define PREVIEWS ROOT "previews/"
 #define LUTS ROOT "luts/"
+#define LUT_BAKE_OPT_IN ROOT "lut-bake.enable"
+#define LUT_BAKE_CACHE ROOT "lut-cache"
 #define RAWS ROOT "raw/"
 #define PACKED_LUTS "romfs:/luts/"
 #define MAX_PHOTOS FILM_ROLL_MAX_PHOTOS
@@ -96,6 +98,7 @@ typedef struct {
     FilmLookCatalog look_catalog;
     FilmLut preview_lut; /* reusable parsed LUT; no reload for every WB/Color edit */
     char preview_lut_key[64];
+    bool batch_lut_bake, batch_lut_tried;
     char status[96];
     const char *probe_title;
     char probe_rows[6][72];
@@ -707,7 +710,16 @@ static void import_raw_on_device(void)
     update_status(imported?"RAW imported; SELECT decodes":"RAW import (RAWnnnn.BIN)",status,0);
 }
 
+static uint64_t shutter_ticks(void);
+static int64_t shutter_elapsed_us(uint64_t start, uint64_t end);
 static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned *calibration);
+
+static void finish_batch_lut_bake(void)
+{
+    free(app.preview_lut.blend_samples);
+    app.preview_lut.blend_samples = NULL;
+    app.batch_lut_bake = app.batch_lut_tried = false;
+}
 
 static void prepare_selected_preview(void)
 {
@@ -722,6 +734,10 @@ static void prepare_selected_preview(void)
         film_darkroom_discard(&app.room);
         app.darkroom_id=0;
         app.darkroom_format=0;
+        finish_batch_lut_bake();
+        struct stat opt_in;
+        app.batch_lut_bake = app.roll_preset &&
+            !stat(LUT_BAKE_OPT_IN, &opt_in) && S_ISREG(opt_in.st_mode);
     }
 }
 
@@ -730,6 +746,9 @@ static void decode_roll_step(void)
     FilmRollDecode *batch=&app.roll_decode;
     /* While a decode batch is active, the input loop cannot change the Roll preset or its saved values. */
     bool batch_develop = app.roll_preset && !film_darkroom_preset_is_default(&app.presets[app.roll_preset]);
+    bool timed = batch_develop && app.log && app.debug.debug_mode;
+    uint64_t started = timed ? shutter_ticks() : 0;
+    bool retained_lut = app.preview_lut.blend_samples != NULL;
     unsigned id=batch->decode_ids[batch->decode_position];
     bool selected=id==app.photos[app.ui.selection];
     FilmRawScene temporary = {0};
@@ -746,7 +765,11 @@ static void decode_roll_step(void)
         if (selected && app.decoded.id && !scene->pixels) film_roll_scene_discard(&app.decoded);
     }
     film_raw_scene_free(&temporary);
+    if (timed) fprintf(app.log, "ROLL_BATCH_TIMING id=%04u preset=%u lut=%s status=%s total_us=%" PRId64 "\n",
+        id, app.roll_preset + 1, !app.preview_lut.blend_samples ? "live" : retained_lut ? "retained" : "prepared",
+        film_status_name(status), shutter_elapsed_us(started, shutter_ticks()));
     film_roll_decode_advance(batch,status==FILM_OK);
+    if (!batch->decode_count) finish_batch_lut_bake();
     if(selected)app.roll_preview_id=0;
     for(unsigned i=0;i<ROLL_VISIBLE_TEXTURES;++i)if(app.thumbnails[i].id==id)app.thumbnails[i].id=0;
     roll_show_selection();
@@ -1223,7 +1246,8 @@ static FilmStatus resolve_grain(FilmDevelopOptions *options)
 static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelFormat format,
                                   FilmRawScene *scene, unsigned *calibration,
                                   const FilmDarkroomPreset *settings, FilmExposureMatrix *reference,
-                                  const FilmDarkroomBake *bake, bool output_only, FilmGpuOutputTiming *bench_timing)
+                                  const FilmDarkroomBake *bake, bool output_only, bool batch_lut,
+                                  FilmGpuOutputTiming *bench_timing)
 {
     bool timed = !bench_timing && app.debug.debug_mode && app.log;
     uint64_t started = timed ? shutter_ticks() : 0;
@@ -1239,6 +1263,23 @@ static FilmStatus render_darkroom(FilmDarkroom *room, unsigned id, FilmPixelForm
         calibration, settings, reference, &frame, &options);
     if (status == FILM_OK) status = film_lut_catalog_resolve(&app.look_catalog, &app.preview_lut, app.preview_lut_key,
                                                   &frame.recipe, &lut, app.log);
+    if (status == FILM_OK && lut && batch_lut && !app.batch_lut_tried) {
+        /* The saved recipe and resolved LUT are held constant by the Roll
+         * batch loop. Retain only one extra table and only for this batch. */
+        app.batch_lut_tried = true;
+        uint64_t bake_start = shutter_ticks();
+        bool hit = false;
+        FilmStatus lut_status = FILM_UNSUPPORTED;
+        if (lut->size <= 33) { /* At most 431,244 extra table bytes on ARM11. */
+            const char *cache = mkdir(LUT_BAKE_CACHE, 0777) == 0 || errno == EEXIST
+                ? LUT_BAKE_CACHE : NULL;
+            lut_status = film_lut_cache_blend(&app.preview_lut, &frame.recipe.profile, cache, &hit);
+        }
+        if (app.log) fprintf(app.log, "LUT_BATCH_BAKE id=%04u grid=%u strength=%.6f mode=%s status=%s us=%" PRId64 "\n",
+            id, lut->size, (double)frame.recipe.profile.strength,
+            lut_status != FILM_OK ? "live" : hit ? "sd" : "baked",
+            film_status_name(lut_status), shutter_elapsed_us(bake_start, shutter_ticks()));
+    }
     if (status == FILM_OK && !raw)
         status = load_camera_color(frame.camera, &camera_color, &options.camera_color);
     if (status == FILM_OK) status = resolve_grain(&options);
@@ -1301,7 +1342,7 @@ static void preview_darkroom(bool output_only)
     bool resident = scene && scene->pixels;
     FilmStatus status = render_darkroom(&app.room, app.darkroom_id, app.darkroom_format, scene,
         &app.decoded.calibration, &app.settings, &app.shot_matrix,
-        preset_bake(app.darkroom_preset), output_only, NULL);
+        preset_bake(app.darkroom_preset), output_only, false, NULL);
     if (resident && !scene->pixels) {
         film_roll_scene_discard(&app.decoded);
         app.darkroom_format = 0;
@@ -1374,7 +1415,7 @@ static FilmStatus develop_roll_preset(unsigned id, FilmRawScene *scene, unsigned
     FilmDarkroom output = {0};
     FilmPixelFormat format = scene->pixels ? FILM_RAW10_RGGB : FILM_YUYV;
     FilmStatus status = render_darkroom(&output, id, format, scene, calibration,
-        &app.presets[app.roll_preset], NULL, preset_bake(app.roll_preset), true, NULL);
+        &app.presets[app.roll_preset], NULL, preset_bake(app.roll_preset), true, app.batch_lut_bake, NULL);
     if (status == FILM_OK) status = save_versioned_jpeg(&output, id, false);
     else film_darkroom_discard(&output);
     if (app.log) fprintf(app.log, "source=film-roll-preset-develop/v1 id=%04u preset=%u status=%s\n",
@@ -2132,7 +2173,7 @@ int main(int argc, char **argv)
 
         if(app.roll_decode.decode_count){
             if(keys&KEY_START)break;
-            if(keys&KEY_B){film_roll_decode_cancel(&app.roll_decode);update_status("Decode stopped",FILM_OK,0);}
+            if(keys&KEY_B){film_roll_decode_cancel(&app.roll_decode);finish_batch_lut_bake();update_status("Decode stopped",FILM_OK,0);}
             else{
                 snprintf(app.status,sizeof app.status,"Decode %u/%u #%04u; B stops",
                     app.roll_decode.decode_position+1,app.roll_decode.decode_count,

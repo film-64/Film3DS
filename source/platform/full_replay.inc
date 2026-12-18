@@ -46,7 +46,7 @@ static void full_replay(C3D_RenderTarget *top,C3D_RenderTarget *bottom)
         FilmStatus s=film_roll_open_original(ROLLS, PREVIEWS, id,&frame,&(FilmRollPair){0});
         if(s==FILM_OK)s=film_raw_frame_scene(&frame,NULL,&scene);
         uint64_t b=shutter_ticks();
-        if(s==FILM_OK)s=render_darkroom(&room,id,FILM_RAW10_RGGB,&scene,&calibration,&preset,NULL,preset_bake(app.roll_preset),true,&t);
+        if(s==FILM_OK)s=render_darkroom(&room,id,FILM_RAW10_RGGB,&scene,&calibration,&preset,NULL,preset_bake(app.roll_preset),true,false,&t);
         if(s==FILM_OK && gpu && !t.tiles)s=FILM_STATE;
         uint64_t c=shutter_ticks();
         if(s==FILM_OK)s=film_jpeg_write_darkroom(path,&room.preview);
