@@ -5,6 +5,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
+import numpy as np
 from PIL import Image, JpegImagePlugin
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,61 @@ class DarkroomEngine(unittest.TestCase):
             profile = DATA / "profiles/ROLL0008-shot-wb-ccm.f3isp"
             self.assertIn("ISP=explicit-profile", self.run_engine(
                 source, out / "profile.jpg", "--raw-profile", str(profile)))
+
+    def test_capture_metadata_is_independent_of_creative_exposure(self):
+        source = DATA / "rolls/ROLL0008.DNG"
+        original = hashlib.sha256(source.read_bytes()).digest()
+        meter, output = set(), set()
+        with TemporaryDirectory() as tmp:
+            for i, ev in enumerate(("-2", "0", "+2")):
+                path = Path(tmp) / f"creative-{i}.jpg"
+                result = self.run_engine(source, path, "--isp", "shot-wb-ccm", "--meter", "--ev", ev)
+                meter.add(result.split("meter=", 1)[1].split(" EV", 1)[0])
+                output.add(hashlib.sha256(path.read_bytes()).digest())
+                self.assertIn(f"creative={float(ev):+.4f} EV", result)
+                self.assertEqual(hashlib.sha256(source.read_bytes()).digest(), original)
+        self.assertEqual(len(meter), 1)
+        self.assertEqual(len(output), 3)
+
+    def test_paired_preview_reduces_midtone_error_and_requires_crc_binding(self):
+        # Independent JPEG/F3Y readback at the 16x16 production sampling grid.
+        grid_y, grid_x = np.arange(15, 480, 30), np.arange(20, 640, 40)
+        def bands(rgb):
+            rgb = np.clip(rgb, 0, 1)
+            linear = np.where(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055) ** 2.4)
+            return np.sort((linear @ [.2126, .7152, .0722]).ravel())[[25, 127, 229]]
+
+        errors = []
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for n in range(1, 9):
+                roll = f"ROLL{n:04d}"
+                source, preview = DATA / f"rolls/{roll}.DNG", DATA / f"previews/{roll}.F3Y"
+                f3y = preview.read_bytes()
+                self.assertEqual(f3y[4:8], b"\x02\x00\x00\x00")
+                self.assertEqual(f3y[24:28], b"\x02\x00\x00\x00")  # BT.709 full-range
+                pairs = np.frombuffer(f3y[80:], np.uint8).reshape(480, 320, 4)
+                yuv = pairs[np.ix_(grid_y, grid_x // 2)].astype(float)
+                y, u, v = yuv[:, :, 0] / 255, (yuv[:, :, 1] - 128) / 255, (yuv[:, :, 3] - 128) / 255
+                target = bands(np.stack((y + 1.5748*v, y - .187324*u - .468124*v, y + 1.8556*u), axis=-1))
+                row = []
+                for mode in ("plain", "paired"):
+                    path = out / f"{roll}-{mode}.jpg"
+                    options = ("--match-preview", str(preview)) if mode == "paired" else ()
+                    self.run_engine(source, path, "--isp", "shot-wb", *options)
+                    with Image.open(path) as image:
+                        observed = bands(np.array(image)[np.ix_(grid_y, grid_x)] / 255)
+                    row.append(np.abs(observed - target))
+                errors.append(row)
+            mean = np.mean(errors, axis=0)
+            self.assertLess(mean[1, 1], .008)  # median lightness of the chart scenes
+            self.assertLess(mean[1, 1], .25 * mean[0, 1])
+            self.assertLess(mean[1, 2], mean[0, 2])
+            print("Paired F3Y p10/p50/p90 MAE: plain", mean[0].round(6), "matched", mean[1].round(6))
+            wrong = out / "wrong.jpg"
+            self.run_engine(DATA / "rolls/ROLL0001.DNG", wrong, "--match-preview",
+                            str(DATA / "previews/ROLL0002.F3Y"), error="bind pre-shutter preview to RAW CRC: corrupt")
+            self.assertFalse(wrong.exists())
 
     def test_invalid_inputs_cannot_publish_images(self):
         source = DATA / "rolls/ROLL0008.DNG"

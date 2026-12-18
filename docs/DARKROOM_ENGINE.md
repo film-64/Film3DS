@@ -27,6 +27,14 @@ build/film-darkroom "$d/rolls/ROLL0008.DNG" wide.jpg --isp shot-wb-ccm \
 
 `--raw-profile` 可显式输入 F3ISP1，与 `--isp` 互斥；屏幕拟合文件只用于对应画面实验。外置 CUBE 可用 `--lut`（沿用现有适配规则）。`--meter` 仅计算当前场景归一化，`--ev` 是独立的创作曝光；两者不回写拍摄曝光。降噪只接受现有模型覆盖的 RAW 增益，不对未知增益套用。颗粒按原片 CRC 派生确定性种子；开启颗粒需要显式载入 F3G 文件。JPEG 写入拒绝覆盖。
 
+### 对照同一原片的快门前预览（第 17 项）
+
+```sh
+build/film-darkroom "$d/rolls/ROLL0008.DNG" paired.jpg --isp shot-wb   --match-preview "$d/previews/ROLL0008.F3Y" --ev +0.333
+```
+
+此开关检查 F3Y 头、数据 CRC 和原片绑定，读取原厂 YUV 的矩阵与全/限范围，按显影既有 sRGB 近似转线性。用同一 16×16 网格拟合 RAW 的亮度分布，原片和 F3Y 不变。与 `--meter` 互斥；创作 EV 始终独立。它不修改 3DS 端的默认 Shot 逻辑，也不声称 F3Y 和 RAW 同时曝光。8 组实拍回放中，p10/p50/p90 线性亮度 MAE 从 0.038203/0.047455/0.150727 变为 0.041815/0.002527/0.064909。暗部误差没有改善，不能用此曲线代替标定。
+
 ## 复验
 
 ```sh
@@ -42,3 +50,5 @@ sh tools/verify_arm11.sh Film3DS.elf "${DEVKITPRO}/devkitARM/bin/arm-none-eabi-"
 - 物理黑白电平、真实 ISO、传感器线性与光学校准没有补造；详见 [硬件交接](DARKROOM_REGRESSION.md)。本构建不表示 62 项硬件与算法验收全部结案。
 
 3DS 工具链和 JPEG 固定版本见 [构建说明](BUILD.md)。
+
+[全部 62 项的代码与验收状态](DARKROOM_WORKLIST.md)。

@@ -23,10 +23,20 @@ static void gray_capture(void)
     assert(film_gray_pair_verify(directory,27,0)==FILM_CORRUPT);
     assert(film_gray_pair_verify(directory,28,sample.raw_source_crc)==FILM_IO);
     char filename[256];snprintf(filename,sizeof filename,"%s/ROLL0027.F3Y",directory);
+    FilmExposureMatrix reference={0}, unchanged={0};
+    assert(film_gray_pair_reference(filename,sample.raw_source_crc,&reference)==FILM_OK);
+    assert(reference.preview_valid && !reference.fitted && reference.id==27 &&
+           reference.native_level==-5 && reference.source_crc==sample.raw_source_crc);
+    assert(reference.preview_linear[0]>=.001f && reference.preview_linear[2]<=1.f);
+    assert(reference.preview_linear[0]<=reference.preview_linear[1] &&
+           reference.preview_linear[1]<=reference.preview_linear[2]);
+    assert(film_gray_pair_reference(filename,0,&unchanged)==FILM_CORRUPT && !unchanged.preview_valid);
     FILE *f=fopen(filename,"r+b");assert(f);
     assert(fseek(f,80+119,SEEK_SET)==0);
     assert(fputc(0xff,f)!=EOF);assert(fclose(f)==0);
     assert(film_gray_pair_verify(directory,27,sample.raw_source_crc)==FILM_CORRUPT);
+    assert(film_gray_pair_reference(filename,sample.raw_source_crc,&unchanged)==FILM_CORRUPT &&
+           !unchanged.preview_valid);
     assert(unlink(filename)==0);
     sample.native_level=5;
     assert(film_gray_pair_write(directory,&sample)==FILM_OK);

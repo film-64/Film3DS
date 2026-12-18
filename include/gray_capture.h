@@ -3,6 +3,7 @@
 
 #include "film.h"
 #include "ae_region.h"
+#include "exposure_matrix.h"
 
 /* Calibration evidence from the last completed native YUYV preview, paired
  * by photo ID and Bayer source CRC with the separately verified original DNG.
@@ -24,5 +25,11 @@ typedef struct {
 FilmStatus film_gray_pair_write(const char *directory,const FilmGrayPair *pair);
 /* Readback/digest/length validation; missing or corrupted data is an error. */
 FilmStatus film_gray_pair_verify(const char *directory,unsigned id,uint32_t raw_source_crc);
+
+/* Explicit development reference only: same verified F3Y and original CRC.
+ * Full-frame percentile samples use the declared YUV encoding and the
+ * development sRGB approximation; these are not calibrated sensor readings. */
+FilmStatus film_gray_pair_reference(const char *path,uint32_t raw_source_crc,
+                                    FilmExposureMatrix *out);
 
 #endif

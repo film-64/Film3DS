@@ -1,6 +1,8 @@
 #include "gray_capture.h"
 #include "storage_internal.h"
 #include <errno.h>
+#include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -48,15 +50,20 @@ FilmStatus film_gray_pair_write(const char *directory,const FilmGrayPair *p)
         s=FILM_IO;
     return film_write_end_new(&w,s);
 }
-FilmStatus film_gray_pair_verify(const char *directory,unsigned id,uint32_t raw_crc)
+static int ascending(const void *a,const void *b)
 {
-    char path[512];FilmStatus s=name(path,directory,id);if(s!=FILM_OK)return s;
+    float x=*(const float *)a,y=*(const float *)b;
+    return (x>y)-(x<y);
+}
+
+static FilmStatus read_reference(const char *path,unsigned id,uint32_t raw_crc,FilmExposureMatrix *out)
+{
     FILE *f=fopen(path,"rb");if(!f)return FILM_IO;
     uint8_t b[HEADER]={0},block[CHUNK];
     bool valid=fread(b,1,LEGACY_HEADER,f)==LEGACY_HEADER;
     unsigned version=valid?get(b+4):0;
     if(valid&&version==2)valid=fread(b+LEGACY_HEADER,1,HEADER-LEGACY_HEADER,f)==HEADER-LEGACY_HEADER;
-    if(valid)valid=!memcmp(b,"F3YG",4)&&(version==1||version==2)&&get(b+8)==id&&
+    if(valid)valid=!memcmp(b,"F3YG",4)&&(version==1||version==2)&&get(b+8)>=1&&get(b+8)<=9999&&(!id||get(b+8)==id)&&
         get(b+12)==raw_crc&&get(b+16)==WIDTH&&get(b+20)==HEIGHT&&
         get(b+24)<=FILM_709_LIMITED&&(int32_t)get(b+28)>=-5&&(int32_t)get(b+28)<=5&&
         get(b+32)<=1&&get(b+36)<=1&&get(b+40)<=1&&
@@ -66,12 +73,53 @@ FilmStatus film_gray_pair_verify(const char *directory,unsigned id,uint32_t raw_
             get(b+76)==~update(UINT32_MAX,b,76);
     if(valid&&version==1)valid=get(b+60)==~update(UINT32_MAX,b,60);
     uint32_t digest=UINT32_MAX;
+    float values[256];unsigned samples=0;
+    FilmYuvTransform transform={0};
+    if(valid&&out)transform=film_yuv_transform((FilmYuv)get(b+24),0);
     if(valid)for(unsigned pos=0;pos<FRAME;){
         unsigned n=FRAME-pos;if(n>CHUNK)n=CHUNK;
         if(fread(block,1,n,f)!=n){valid=false;break;}
+        if(out)while(samples<256){
+            unsigned x=(2*(samples%16)+1)*WIDTH/32,y=(2*(samples/16)+1)*HEIGHT/32;
+            unsigned pair=(y*WIDTH+(x&~1u))*2;
+            if(pair+4>pos+n)break;
+            const uint8_t *p=block+(pair-pos);
+            float code=(p[(x&1u)*2]-transform.y_offset)*transform.y_gain;
+            int cb=p[1]-128,cr=p[3]-128;
+            FilmRgb rgb={code+transform.r_cr*cr,code+transform.g_cb*cb+transform.g_cr*cr,
+                         code+transform.b_cb*cb};
+            values[samples++]=fminf(fmaxf(film_srgb_linear_luma(rgb),.001f),1.f);
+        }
         digest=update(digest,block,n);pos+=n;
     }
     if(valid)valid=~digest==get(b+56)&&fgetc(f)==EOF&&!ferror(f);
     if(fclose(f))valid=false;
-    return valid?FILM_OK:FILM_CORRUPT;
+    if(!valid)return FILM_CORRUPT;
+    if(out){
+        if(samples!=256)return FILM_CORRUPT;
+        qsort(values,256,sizeof values[0],ascending);
+        FilmExposureMatrix reference=film_exposure_matrix_default();
+        reference.id=get(b+8);
+        reference.source_crc=raw_crc;
+        reference.native_level=(int32_t)get(b+28);
+        reference.exposure_mode=get(b+32);
+        reference.preview_valid=true;
+        reference.preview_linear[0]=values[25];
+        reference.preview_linear[1]=values[127];
+        reference.preview_linear[2]=values[229];
+        *out=reference;
+    }
+    return FILM_OK;
+}
+
+FilmStatus film_gray_pair_verify(const char *directory,unsigned id,uint32_t raw_crc)
+{
+    char path[512];
+    FilmStatus status=name(path,directory,id);
+    return status==FILM_OK?read_reference(path,id,raw_crc,NULL):status;
+}
+
+FilmStatus film_gray_pair_reference(const char *path,uint32_t raw_crc,FilmExposureMatrix *out)
+{
+    return path&&*path&&out?read_reference(path,0,raw_crc,out):FILM_INVALID;
 }

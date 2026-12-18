@@ -173,6 +173,28 @@ static GreenEstimate green_axis(float center, float near_a, float near_b, float 
                            fabsf(near_a - near_b) + fabsf(curvature)};
 }
 
+/* A near-neutral two-level edge crossing both axes can make both green
+ * interpolators blend across a diagonal. Only snap to the measured side
+ * when the green samples and the farther same-CFA samples on BOTH axes
+ * independently agree with that two-level model. Color edges and general
+ * textures keep the original directional estimator. */
+static bool neutral_diagonal_green(float center, float left, float right, float up, float down,
+                                   float left2, float right2, float up2, float down2, float *out)
+{
+    const float contrast_min = .12f, plateau_delta = .012f;
+    if (fabsf(left-right)<contrast_min || fabsf(up-down)<contrast_min) return false;
+    bool same_left = fabsf(center-left)<fabsf(center-right);
+    bool same_up = fabsf(center-up)<fabsf(center-down);
+    float close_h = same_left ? left : right, far_h = same_left ? right : left;
+    float close_v = same_up ? up : down, far_v = same_up ? down : up;
+    if (fabsf(center-close_h)>plateau_delta || fabsf(center-close_v)>plateau_delta ||
+        fabsf(far_h-far_v)>plateau_delta ||
+        fabsf(left2-left)>plateau_delta || fabsf(right2-right)>plateau_delta ||
+        fabsf(up2-up)>plateau_delta || fabsf(down2-down)>plateau_delta) return false;
+    *out=(close_h+close_v)*.5f;
+    return true;
+}
+
 /* Interpolate chroma instead of brightness. Neighbors with similar green
  * contribute more so a brightness edge is less likely to become a color edge. */
 static float interpolate_chroma(const float *raw, const FilmRgb *rgb, float green,
@@ -198,9 +220,14 @@ static void demosaic(const float *raw, FilmRgb *rgb, unsigned w, unsigned h, Fil
             size_t i = row+x;
             rgb[i].g = raw[i];
             if (color(cfa,x,y) == 1) continue;
-            GreenEstimate horizontal = green_axis(raw[i], raw[row+reflect((int)x-1,w)], raw[row+reflect((int)x+1,w)],
-                                                 raw[row+reflect((int)x-2,w)], raw[row+reflect((int)x+2,w)]);
-            GreenEstimate vertical = green_axis(raw[i], raw[up+x], raw[down+x], raw[up2+x], raw[down2+x]);
+            float left=raw[row+reflect((int)x-1,w)], right=raw[row+reflect((int)x+1,w)];
+            float upper=raw[up+x], lower=raw[down+x];
+            float left2=raw[row+reflect((int)x-2,w)], right2=raw[row+reflect((int)x+2,w)];
+            float upper2=raw[up2+x], lower2=raw[down2+x];
+            if (neutral_diagonal_green(raw[i],left,right,upper,lower,left2,right2,upper2,lower2,&rgb[i].g))
+                continue;
+            GreenEstimate horizontal=green_axis(raw[i],left,right,left2,right2);
+            GreenEstimate vertical=green_axis(raw[i],upper,lower,upper2,lower2);
             if (horizontal.gradient < vertical.gradient) rgb[i].g = horizontal.green;
             else if (vertical.gradient < horizontal.gradient) rgb[i].g = vertical.green;
             else rgb[i].g = (horizontal.green + vertical.green)*.5f;

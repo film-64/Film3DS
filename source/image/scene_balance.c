@@ -42,8 +42,9 @@ static bool valid(const FilmRawScene *s)
     return s&&s->pixels&&s->width>=4&&s->height>=4&&s->width<=FILM_RAW_MAX_PIXELS/s->height;
 }
 
-/* The median is exposure-equivariant. Exclude sensor black, keep highlights
- * in the population and reject frames with no usable midtone. */
+/* The median is exposure-equivariant within the usable population. Reject
+ * both near-black and clipped whites: a bright window must not count as a
+ * neutral midtone. More than isolated valid points are required. */
 FilmStatus film_scene_meter(const FilmRawScene *s,float *ev)
 {
     if(!valid(s)||!ev)return FILM_INVALID;
@@ -54,12 +55,11 @@ FilmStatus film_scene_meter(const FilmRawScene *s,float *ev)
         FilmRgb p=s->pixels[y*s->width+x];
         float v=.2126f*p.r+.7152f*p.g+.0722f*p.b;
         if(!isfinite(v))return FILM_CORRUPT;
-        if(v>.002f)values[n++]=v;
+        if(v>.002f&&v<.98f)values[n++]=v;
     }
     if(n<32)return FILM_STATE;
     qsort(values,n,sizeof(float),compare);
     float mid=.5f*(values[(n-1)/2]+values[n/2]);
-    if(mid>=.98f)return FILM_STATE;
     *ev=fmaxf(-4,fminf(4,log2f(.18f/mid)));
     return FILM_OK;
 }

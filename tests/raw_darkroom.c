@@ -177,6 +177,49 @@ static void demosaic_edges(void)
     puts("PASS four CFA patterns, neutral highlight edges and saturated color patches");
 }
 
+static void diagonal_quality(void)
+{
+    enum { W=96, H=64 };
+    uint16_t raw[W*H];
+    FilmRaw10View view={W,H,raw};
+    const int slopes[][2]={{1,1},{1,-1},{2,1},{1,2}};
+    const unsigned levels[][2]={{28,780},{180,680},{810,1023}};
+    double fringe=0, error=0, boundary=0;
+    unsigned interior_count=0, boundary_count=0;
+    for(unsigned cfa=0;cfa<4;cfa++)
+        for(unsigned slope=0;slope<sizeof slopes/sizeof slopes[0];slope++)
+            for(unsigned pair=0;pair<sizeof levels/sizeof levels[0];pair++)
+                for(unsigned phase=0;phase<4;phase++){
+                    for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+                        unsigned band=(unsigned)(128+slopes[slope][0]*x+slopes[slope][1]*y+(int)phase);
+                        raw[y*W+x]=(uint16_t)levels[pair][(band/12)&1];
+                    }
+                    FilmRawIsp isp=film_raw_isp_default();isp.cfa=(FilmCfa)cfa;
+                    FilmRawScene image={0};
+                    assert(film_raw_scene_prepare(&view,&isp,&image)==FILM_OK);
+                    for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+                        unsigned i=y*W+x;
+                        FilmRgb v=image.pixels[i];
+                        const float components[]={v.r,v.g,v.b};
+                        float target=raw[i]/1023.f;
+                        unsigned measured=cfa_color(cfa,2*(y&1)+(x&1));
+                        assert(fabsf(components[measured]-target)<1e-6f);
+                        float spread=fmaxf(v.r,fmaxf(v.g,v.b))-fminf(v.r,fminf(v.g,v.b));
+                        float delta=(fabsf(v.r-target)+fabsf(v.g-target)+fabsf(v.b-target))/3;
+                        if(x<2||x+2>=W||y<2||y+2>=H){boundary+=delta;boundary_count++;}
+                        else{fringe+=spread;error+=delta;interior_count++;}
+                    }
+                    film_raw_scene_free(&image);
+                }
+    /* Independent synthetic truth: test measured samples and each regime,
+     * not just the improvement averaged over all four Bayer layouts. */
+    assert(fringe/interior_count<.0003 && error/interior_count<.0001);
+    assert(boundary/boundary_count<.0125);
+    printf("Demosaic diagonals: mean fringe %.8f, interior MAE %.8f, boundary MAE %.8f\n",
+           fringe/interior_count,error/interior_count,boundary/boundary_count);
+    fflush(stdout);
+}
+
 static void local_and_offset(void)
 {
     uint16_t raw[128*64];
@@ -420,6 +463,76 @@ static void display_range(void)
     film_develop_canvas_free(&a);
 }
 
+static void exposure_normalization(void)
+{
+    FilmRgb base[256], bracket[256], saved[256];
+    FilmRawScene source={16,16,base}, changed={16,16,bracket};
+    FilmRecipe recipe=film_default_recipe();
+    FilmDevelopOptions a={0}, b={0};
+    for(unsigned i=0;i<256;i++){
+        float level=.04f+.0002f*i;
+        base[i]=(FilmRgb){level*.8f,level,level*.9f};
+        bracket[i]=(FilmRgb){2*base[i].r,2*base[i].g,2*base[i].b};
+    }
+    memcpy(saved,bracket,sizeof saved);
+    assert(film_scene_meter(&source,&a.meter_ev)==FILM_OK);
+    assert(film_scene_meter(&changed,&b.meter_ev)==FILM_OK);
+    assert(fabsf(a.meter_ev-b.meter_ev-1)<1e-6f);
+    FilmDevelopCanvas first={0}, second={0};
+    assert(film_raw_scene_grade(&source,&recipe,NULL,&a,&first)==FILM_OK);
+    assert(film_raw_scene_grade(&changed,&recipe,NULL,&b,&second)==FILM_OK);
+    for(unsigned i=0;i<768;i++)assert(abs((int)first.pixels[i]-second.pixels[i])<=1);
+    assert(memcmp(saved,bracket,sizeof saved)==0);
+    film_develop_canvas_free(&first);film_develop_canvas_free(&second);
+
+    float ev=9;
+    for(unsigned i=0;i<256;i++)base[i]=(FilmRgb){.003f,.003f,.003f};
+    assert(film_scene_meter(&source,&ev)==FILM_OK && ev==4);
+    for(unsigned i=0;i<256;i++)base[i]=(FilmRgb){.72f,.72f,.72f};
+    assert(film_scene_meter(&source,&ev)==FILM_OK && fabsf(ev+2)<1e-6f);
+    for(unsigned i=0;i<256;i++)base[i]=i<170?(FilmRgb){1.2f,1.2f,1.2f}:
+        i<192?(FilmRgb){0,0,0}:(FilmRgb){.09f,.09f,.09f};
+    assert(film_scene_meter(&source,&ev)==FILM_OK && fabsf(ev-1)<1e-6f);
+    for(unsigned i=192;i<240;i++)base[i]=(FilmRgb){1,1,1};
+    ev=9;
+    assert(film_scene_meter(&source,&ev)==FILM_STATE && ev==9);
+    base[0].g=NAN;
+    assert(film_scene_meter(&source,&ev)==FILM_CORRUPT && ev==9);
+    puts("PASS bracket EV invariance and dark, bright, clipped-window and invalid-scene metering");
+}
+
+static void shoulder_continuity(void)
+{
+    FilmRgb pixels[16];
+    FilmRawScene scene={4,4,pixels};
+    FilmRecipe recipe=film_default_recipe();
+    for(unsigned mode=0;mode<2;mode++){
+        float knee=mode?.7f:.8f;
+        const float offsets[]={-.10f,-.03f,-.01f,0,.01f,.03f,.10f,.2f,.3f,.4f,.6f,.8f,1,2,4,8};
+        for(unsigned i=0;i<16;i++){
+            float peak=knee+offsets[i];
+            pixels[i]=(FilmRgb){peak,peak*.5f,peak*.25f};
+        }
+        FilmDevelopOptions options={.raw_shoulder=mode?knee:0};
+        FilmDevelopCanvas canvas={0};
+        assert(film_raw_scene_grade(&scene,&recipe,NULL,&options,&canvas)==FILM_OK);
+        float r[16];
+        for(unsigned i=0;i<16;i++){
+            const uint16_t *v=canvas.pixels+3*i;
+            r[i]=linear(v[0]/65535.f);
+            assert(fabsf(linear(v[1]/65535.f)-r[i]*.5f)<.00008f);
+            assert(fabsf(linear(v[2]/65535.f)-r[i]*.25f)<.00008f);
+            if(i)assert(r[i]>=r[i-1]);
+        }
+        assert(fabsf(r[3]-knee)<.00005f);
+        assert(fabsf((r[3]-r[2])/.01f-1)<.015f);
+        assert(fabsf((r[4]-r[3])/.01f-1)<.065f);
+        assert(r[15]>.99f && r[15]<=1);
+        film_develop_canvas_free(&canvas);
+    }
+    puts("PASS default and explicit highlight knees: linear-domain continuity, monotonicity and channel ratio");
+}
+
 static void meter_and_cache(void)
 {
     FilmRgb pixels[256];
@@ -457,4 +570,4 @@ static void meter_and_cache(void)
     }
 }
 
-int main(void){meter_and_cache();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+int main(void){exposure_normalization();shoulder_continuity();meter_and_cache();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}

@@ -1,6 +1,7 @@
 /* Headless Film3DS darkroom: develop a real DNG using the shared production engine. */
 #include "darkroom.h"
 #include "layered_grain.h"
+#include "gray_capture.h"
 #include "roll.h"
 #include "raw_darkroom.h"
 
@@ -12,7 +13,7 @@
 static int usage(FILE *out)
 {
     fputs("Usage: film-darkroom INPUT.DNG NEW.JPG [--isp off|shot-wb|shot-wb-ccm|trial|auto]\n"
-          "       [--raw-profile FILE.f3isp] [--meter] [--ev EV] [--denoise 0..1]\n"
+          "       [--raw-profile FILE.f3isp] [--meter | --match-preview FILE.F3Y] [--ev EV] [--denoise 0..1]\n"
           "       [--lut FILE.cube] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
           "       [--grain 0..1 --grain-profile FILE.f3g]\n",out);
     return out==stdout?0:2;
@@ -42,7 +43,7 @@ int main(int argc,char **argv)
     static const unsigned ids[]={0,FILM_SHOT_WB_ONLY,FILM_REGISTER_WB,FILM_CCM_TRIAL,FILM_AUTO_BALANCE};
     static const char *const aspects[]={"4:3","3:2","1:1","16:9"};
     static const char *const scales[]={"1","1.5","2"};
-    const char *lut_path=NULL,*profile_path=NULL,*grain_path=NULL;
+    const char *lut_path=NULL,*profile_path=NULL,*grain_path=NULL,*preview_path=NULL;
     bool explicit_isp=false;
     FilmDarkroomPreset preset=film_darkroom_preset_default();
     int isp=0;
@@ -57,6 +58,7 @@ int main(int argc,char **argv)
             explicit_isp=true;
         }else if(!strcmp(opt,"--raw-profile"))profile_path=arg;
         else if(!strcmp(opt,"--lut"))lut_path=arg;
+        else if(!strcmp(opt,"--match-preview"))preview_path=arg;
         else if(!strcmp(opt,"--grain-profile"))grain_path=arg;
         else if(!strcmp(opt,"--grain")){
             if(!number(arg,&preset.recipe.grain_amount)||preset.recipe.grain_amount<0||preset.recipe.grain_amount>1)
@@ -79,7 +81,8 @@ int main(int argc,char **argv)
             preset.recipe.scale=(FilmScale)v;
         }else return usage(stderr);
     }
-    if((explicit_isp&&profile_path)||(preset.recipe.grain_amount>0&&!grain_path))return usage(stderr);
+    if((explicit_isp&&profile_path)||(preset.recipe.grain_amount>0&&!grain_path)||
+       (preview_path&&preset.shot_curve_mode))return usage(stderr);
     FilmFrame frame={0};
     FilmRawScene scene={0};
     FilmDarkroom room={0};
@@ -113,6 +116,20 @@ int main(int argc,char **argv)
         phase="resolve creative exposure and output recipe";
         status=film_darkroom_prepare(&preset,&scene,NULL,&frame.recipe,&options);
     }
+    if(status==FILM_OK&&preview_path){
+        FilmExposureMatrix reference=film_exposure_matrix_default();
+        phase="bind pre-shutter preview to RAW CRC";
+        status=film_gray_pair_reference(preview_path,film_roll_frame_crc(&frame),&reference);
+        if(status==FILM_OK){
+            phase="fit approximate pre-shutter brightness";
+            status=film_exposure_matrix_fit(&reference,&scene);
+        }
+        if(status==FILM_OK){
+            status=film_exposure_curve_apply(&reference.shot,&frame.recipe,&options);
+            options.meter_ev=reference.shot.ev;
+            frame.recipe.input_tone.value[FILM_TONE_EV]=preset.recipe.input_tone.value[FILM_TONE_EV];
+        }
+    }
     if(status==FILM_OK&&preset.recipe.grain_amount>0){
         phase="load F3G grain profile";
         FILE *file=fopen(grain_path,"r");
@@ -131,9 +148,10 @@ int main(int argc,char **argv)
         phase="publish new JPEG";
         status=film_darkroom_finish(&room,true,argv[2]);
         if(status==FILM_OK)
-            printf("%ux%u JPEG; ISP=%s; meter=%+.4f EV; creative=%+.4f EV\n",width,height,
+            printf("%ux%u JPEG; ISP=%s; meter=%+.4f EV; creative=%+.4f EV%s\n",width,height,
                    profile_path?"explicit-profile":modes[isp],(double)options.meter_ev,
-                   (double)preset.recipe.input_tone.value[FILM_TONE_EV]);
+                   (double)preset.recipe.input_tone.value[FILM_TONE_EV],
+                   preview_path?"; paired preview (approx)":"");
     }
     if(status!=FILM_OK)fprintf(stderr,"%s: %s\n",phase?phase:"darkroom",film_status_name(status));
     film_darkroom_discard(&room);
