@@ -20,9 +20,9 @@ static int usage(FILE *out)
           "       [--raw-profile FILE.f3isp] [--meter | --match-preview FILE.F3Y] [--ev EV] [--denoise 0..1]\n"
           "       [--post-ev EV] [--color -1..1] [--curve-shadows -1..1]\n"
           "       [--curve-mid -1..1] [--curve-high -1..1] [--halation] [--sharpness -5..5]\n"
-          "       [--lut FILE.cube] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
+          "       [--lut FILE.cube] [--lut-strength 0..1] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
           "       [--grain 0..1 --grain-profile FILE.f3g] [--grain-noise-budget] [--recover-highlights]\n"
-          "       [--preset FILE.F3DP] [--preview-dir DIR]\n"
+          "       [--preset FILE.F3DP] [--preview-dir DIR] [--bake-lut | --lut-bake-dir DIR]\n"
           "       [--raw-shadows EV] [--raw-mid EV] [--raw-high EV] [--raw-shoulder 0..0.95]\n"
           "       film-darkroom --save-preset FILE.F3DP [options]\n"
           "       film-darkroom --batch OUTPUT_DIR [options] -- INPUT.DNG ...\n"
@@ -93,7 +93,7 @@ static char *beside(const char *directory,const char *original,const char *exten
 }
 
 static FilmStatus plan_load(DevelopPlan *plan,const char *profile_path,const char *lut_path,
-                            const char *grain_path,const char **phase)
+                            const char *grain_path,bool bake_lut,const char *bake_dir,const char **phase)
 {
     const FilmDarkroomPreset *preset=&plan->preset;
     FilmStatus status=FILM_OK;
@@ -108,6 +108,13 @@ static FilmStatus plan_load(DevelopPlan *plan,const char *profile_path,const cha
         unsigned line=0;
         status=film_lut_load_path(lut_path,&plan->lut,&line);
         if(status!=FILM_OK&&line)fprintf(stderr,"%s:%u\n",lut_path,line);
+    }
+    if(status==FILM_OK&&plan->lut.samples&&(bake_lut||bake_dir)){
+        bool hit=false;
+        FilmStatus baked=bake_dir?film_lut_cache_blend(&plan->lut,&preset->recipe.profile,bake_dir,&hit):
+            film_lut_bake_blend(&plan->lut,&preset->recipe.profile);
+        if(baked==FILM_OK)printf("LUT bake: %s\n",hit?"cache hit":"built");
+        else fprintf(stderr,"LUT bake: live fallback (%s)\n",film_status_name(baked));
     }
     if(status==FILM_OK&&preset->recipe.grain_amount>0){
         *phase="load F3G grain profile";
@@ -262,7 +269,7 @@ static FilmStatus check_preset_destination(const char *dst)
 static bool toggle(const char *arg)
 {
     return !strcmp(arg,"--halation")||!strcmp(arg,"--grain-noise-budget")||
-        !strcmp(arg,"--recover-highlights")||!strcmp(arg,"--meter");
+        !strcmp(arg,"--recover-highlights")||!strcmp(arg,"--meter")||!strcmp(arg,"--bake-lut");
 }
 
 int main(int argc,char **argv)
@@ -274,7 +281,8 @@ int main(int argc,char **argv)
     static const char *const aspects[]={"4:3","3:2","1:1","16:9"};
     static const char *const scales[]={"1","1.5","2"};
     const char *lut_path=NULL,*profile_path=NULL,*grain_path=NULL,*preview_path=NULL,*preview_dir=NULL,*preset_path=NULL;
-    bool explicit_isp=false,recover_highlights=false;
+    const char *bake_dir=NULL;
+    bool explicit_isp=false,recover_highlights=false,bake_lut=false;
     FilmDarkroomPreset preset=film_darkroom_preset_default();
     int isp=0,end=argc;
     for(int i=3;i<argc;++i){
@@ -297,6 +305,7 @@ int main(int argc,char **argv)
         if(!strcmp(opt,"--halation")){preset.halation=true;continue;}
         if(!strcmp(opt,"--grain-noise-budget")){preset.grain_noise_budget=true;continue;}
         if(!strcmp(opt,"--recover-highlights")){recover_highlights=true;continue;}
+        if(!strcmp(opt,"--bake-lut")){bake_lut=true;continue;}
         if(!strcmp(opt,"--meter")){preset.shot_curve_mode=3;continue;}
         if(++i==end)return usage(stderr);
         const char *arg=argv[i];
@@ -308,6 +317,12 @@ int main(int argc,char **argv)
         }else if(!strcmp(opt,"--preset"))continue;
         else if(!strcmp(opt,"--raw-profile"))profile_path=arg;
         else if(!strcmp(opt,"--lut"))lut_path=arg;
+        else if(!strcmp(opt,"--lut-bake-dir"))bake_dir=arg;
+        else if(!strcmp(opt,"--lut-strength")){
+            float strength;
+            if(!number(arg,&strength)||strength<0||strength>1)return usage(stderr);
+            preset.recipe.profile.strength=strength;
+        }
         else if(!strcmp(opt,"--match-preview"))preview_path=arg;
         else if(!strcmp(opt,"--preview-dir"))preview_dir=arg;
         else if(!strcmp(opt,"--grain-profile"))grain_path=arg;
@@ -362,7 +377,8 @@ int main(int argc,char **argv)
     bool preview=preview_path||preview_dir;
     if((profile_path&&(explicit_isp||preset.raw_calibration))||(many&&preview_path)||
        (preview_path&&preview_dir)||(preview&&preset.shot_curve_mode==3)||
-       (save&&(preview||profile_path||recover_highlights||grain_path))||
+       (save&&(preview||profile_path||recover_highlights||grain_path||bake_dir||bake_lut))||
+       ((bake_dir||bake_lut)&&!lut_path)||(bake_dir&&bake_lut)||
        (!save&&preset.shot_curve_mode==1&&!preview)||
        (!save&&preset.recipe.grain_amount>0&&!grain_path))return usage(stderr);
 
@@ -400,7 +416,7 @@ int main(int argc,char **argv)
     DevelopPlan plan={.preset=preset,.explicit_profile=!!profile_path,
         .recover_highlights=recover_highlights,.isp_label=profile_path?"explicit-profile":modes[isp]};
     const char *phase="load batch resources";
-    FilmStatus status=plan_load(&plan,profile_path,lut_path,grain_path,&phase);
+    FilmStatus status=plan_load(&plan,profile_path,lut_path,grain_path,bake_lut,bake_dir,&phase);
     int exit_code=1;
     if(status!=FILM_OK)fprintf(stderr,"%s: %s\n",phase,film_status_name(status));
     else if(many)exit_code=batch(&plan,argv[2],preview_dir,argc-end-1,argv+end+1);

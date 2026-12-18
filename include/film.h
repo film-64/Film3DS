@@ -47,6 +47,9 @@ typedef struct {
     bool has_adapter, bypass_raw_shoulder;
     /* F3LUT2 only: explicit scene/display intent, no inference from encoding. */
     bool has_output_intent, scene_output, map_output_peak;
+    /* Optional host bake. The loaded LUT/adapter is immutable until freed. */
+    FilmRgb *blend_samples;
+    float blend_strength;
 } FilmLut;
 
 typedef struct {
@@ -206,6 +209,12 @@ FilmStatus film_lut_load(FILE *file, FilmLut *out, unsigned *error_line);
 FilmStatus film_lut_load_path(const char *path, FilmLut *out, unsigned *error_line);
 bool film_lut_bypasses_raw_shoulder(const FilmLut *lut, const FilmRecipe *recipe);
 void film_lut_free(FilmLut *lut);
+/* Fold partial creative LUT strength into the original lattice, not a resampled cube. */
+FilmStatus film_lut_bake_blend(FilmLut *lut, const FilmProfile *profile);
+#ifndef __3DS__
+/* Best-effort persistent cache in a caller-selected directory. */
+FilmStatus film_lut_cache_blend(FilmLut *, const FilmProfile *, const char *directory, bool *hit);
+#endif
 FilmRgb film_lut_sample(const FilmLut *lut, FilmRgb color);
 FilmStatus film_profile_validate(const FilmProfile *profile);
 FilmGrade film_grade_prepare(const FilmLut *lut, const FilmProfile *profile);

@@ -28,6 +28,50 @@ class DarkroomEngine(unittest.TestCase):
             self.assertEqual(JpegImagePlugin.get_sampling(image), 0)
         return result.stdout
 
+    def test_opt_in_lut_bake_cache(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            cache = out / "cache"
+            cache.mkdir()
+            source = DATA / "rolls/ROLL0008.DNG"
+            cube = out / "look.cube"
+            cube.write_text("LUT_3D_SIZE 2\n" + "".join(
+                f"{.03 + .84 * r + .04 * g} {.05 + .82 * g} {.06 + .77 * b + .08 * r}\n"
+                for b in range(2) for g in range(2) for r in range(2)))
+            args = ("--lut", cube, "--lut-strength", ".43", "--post-ev", ".3", "--color", ".2")
+            self.run_engine(source, out / "live.jpg", *args)
+            first = self.run_engine(source, out / "first.jpg", *args, "--lut-bake-dir", cache)
+            hit = self.run_engine(source, out / "hit.jpg", *args, "--lut-bake-dir", cache)
+            self.assertIn("built", first)
+            self.assertIn("cache hit", hit)
+            expected = (out / "first.jpg").read_bytes()
+            self.assertEqual(expected, (out / "hit.jpg").read_bytes())
+            with Image.open(out / "live.jpg") as live, Image.open(out / "first.jpg") as baked:
+                delta = np.abs(np.asarray(live, dtype=np.int16) - np.asarray(baked, dtype=np.int16))
+                self.assertLessEqual(float(delta.mean()), .005)
+                self.assertLessEqual(int(delta.max()), 3)
+            stored, = cache.glob("*.F3LB")
+            intact = stored.read_bytes()
+            # Version and payload/CRC failures must use the rebuilt lattice, not the file.
+            for seq, offset in enumerate((4, 8, 64, -1)):
+                corrupt = bytearray(intact)
+                corrupt[offset] ^= 0xff
+                stored.write_bytes(corrupt)
+                log = self.run_engine(source, out / f"rebuild{seq}.jpg", *args, "--lut-bake-dir", cache)
+                self.assertIn("built", log)
+                self.assertEqual(expected, (out / f"rebuild{seq}.jpg").read_bytes())
+                self.assertEqual(stored.read_bytes(), corrupt)
+            # Same parsed rows but different original file bytes must generate a new entry.
+            cube.write_text("# metadata changed\n" + cube.read_text())
+            log = self.run_engine(source, out / "new.jpg", *args, "--lut-bake-dir", cache)
+            self.assertIn("built", log)
+            self.assertEqual(expected, (out / "new.jpg").read_bytes())
+            self.assertEqual(len(list(cache.glob("*.F3LB"))), 2)
+            self.run_engine(source, out / "strength.jpg", *args, "--lut-strength", ".61",
+                            "--lut-bake-dir", cache)
+            self.assertEqual(len(list(cache.glob("*.F3LB"))), 3)
+            self.assertNotEqual(expected, (out / "strength.jpg").read_bytes())
+
     def test_real_rolls_all_render_in_explicit_supported_modes(self):
         with TemporaryDirectory() as tmp:
             out = Path(tmp)

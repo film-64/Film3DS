@@ -211,10 +211,11 @@ fail:
 void film_lut_free(FilmLut *lut)
 {
     free(lut->samples);
+    free(lut->blend_samples);
     *lut = (FilmLut){0};
 }
 
-FilmRgb film_lut_sample(const FilmLut *lut, FilmRgb color)
+static FilmRgb sample_lattice(const FilmLut *lut, const FilmRgb *samples, FilmRgb color)
 {
     const float in[] = {color.r, color.g, color.b};
     const float low[] = {lut->min.r, lut->min.g, lut->min.b};
@@ -241,7 +242,7 @@ FilmRgb film_lut_sample(const FilmLut *lut, FilmRgb color)
                 if (upper) index += stride[i];
                 weight *= upper ? fraction[i] : 1 - fraction[i];
             }
-            FilmRgb vertex = lut->samples[index];
+            FilmRgb vertex = samples[index];
             result.r += weight * vertex.r;
             result.g += weight * vertex.g;
             result.b += weight * vertex.b;
@@ -260,7 +261,7 @@ FilmRgb film_lut_sample(const FilmLut *lut, FilmRgb color)
     for (unsigned i = 0; i < 4; ++i) {
         float next = i < 3 ? fraction[order[i]] : 0;
         float weight = previous - next;
-        FilmRgb vertex = lut->samples[base];
+        FilmRgb vertex = samples[base];
         result.r += weight * vertex.r;
         result.g += weight * vertex.g;
         result.b += weight * vertex.b;
@@ -268,6 +269,11 @@ FilmRgb film_lut_sample(const FilmLut *lut, FilmRgb color)
         previous = next;
     }
     return result;
+}
+
+FilmRgb film_lut_sample(const FilmLut *lut, FilmRgb color)
+{
+    return sample_lattice(lut,lut->samples,color);
 }
 
 float film_srgb_linear_luma(FilmRgb code)
@@ -427,17 +433,29 @@ static FilmRgb apply_lut(FilmRgb color, const FilmGrade *grade, bool extended, c
         bool outside = input.r < lut->min.r || input.r > lut->max.r ||
                        input.g < lut->min.g || input.g > lut->max.g ||
                        input.b < lut->min.b || input.b > lut->max.b;
-        FilmRgb mapped = extended && outside && input_encoding == output_encoding && !lut->shadow_shaper
-            ? sample_lut_extended(lut, input) : film_lut_sample(lut, input);
-        mapped = lut_output(mapped, output_encoding);
+        bool use_blend = lut->blend_samples && p->strength == lut->blend_strength &&
+            input_encoding == FILM_SRGB && output_encoding == FILM_SRGB &&
+            !lut->shadow_shaper && !outside &&
+            input.r == color.r && input.g == color.g && input.b == color.b;
 #ifdef FILM_HOST_LUT_LIMITS
-        extern void film_observe_lut(FilmRgb, const FilmLut *, bool, FilmRgb);
-        film_observe_lut(input,lut,extended && outside && input_encoding==output_encoding &&
-                         !lut->shadow_shaper,mapped);
+        /* The diagnostic records the original mapped LUT values, not the mix. */
+        use_blend = false;
 #endif
-        color = (FilmRgb){color.r * (1 - p->strength) + mapped.r * p->strength,
-                          color.g * (1 - p->strength) + mapped.g * p->strength,
-                          color.b * (1 - p->strength) + mapped.b * p->strength};
+        if (use_blend)
+            color = sample_lattice(lut,lut->blend_samples,input);
+        else {
+            FilmRgb mapped = extended && outside && input_encoding == output_encoding && !lut->shadow_shaper
+                ? sample_lut_extended(lut, input) : film_lut_sample(lut, input);
+            mapped = lut_output(mapped, output_encoding);
+#ifdef FILM_HOST_LUT_LIMITS
+            extern void film_observe_lut(FilmRgb, const FilmLut *, bool, FilmRgb);
+            film_observe_lut(input,lut,extended && outside && input_encoding==output_encoding &&
+                             !lut->shadow_shaper,mapped);
+#endif
+            color = (FilmRgb){color.r * (1 - p->strength) + mapped.r * p->strength,
+                              color.g * (1 - p->strength) + mapped.g * p->strength,
+                              color.b * (1 - p->strength) + mapped.b * p->strength};
+        }
         if (p->strength>0 && lut->has_adapter && lut->has_output_intent &&
             lut->scene_output && lut->map_output_peak)
             color=output_peak_shoulder(color);
