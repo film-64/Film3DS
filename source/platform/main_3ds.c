@@ -889,9 +889,10 @@ static void adjust_darkroom(int direction)
     }
     else if (app.room.row == DARKROOM_LOOK) change_darkroom_look(direction);
     else if(app.room.row==DARKROOM_RAW_CALIBRATION){
-        static const unsigned profiles[]={0,FILM_CCM_TRIAL,FILM_REGISTER_WB,FILM_AUTO_BALANCE};
-        for(int i=0;i<4;i++)if(profiles[i]==app.settings.raw_calibration){
-            app.settings.raw_calibration=profiles[(i+direction+4)%4];break;
+        static const unsigned profiles[]={0,FILM_CCM_TRIAL,FILM_REGISTER_WB,FILM_SHOT_WB_ONLY,FILM_AUTO_BALANCE};
+        enum { count = sizeof profiles / sizeof profiles[0] };
+        for(int i=0;i<count;i++)if(profiles[i]==app.settings.raw_calibration){
+            app.settings.raw_calibration=profiles[(i+(direction>0?1:-1)+count)%count];break;
         }
     }
     else if(app.room.row==DARKROOM_RAW_CURVE){
@@ -1467,6 +1468,7 @@ static void darkroom_value(FilmDarkroomRow row, char *value, size_t size)
     case DARKROOM_RAW_CALIBRATION:snprintf(value,size,"%s",
         app.settings.raw_calibration==FILM_CCM_TRIAL?"CCM trial":
         app.settings.raw_calibration==FILM_REGISTER_WB?"Shot WB+CCM":
+        app.settings.raw_calibration==FILM_SHOT_WB_ONLY?"Shot WB only":
         app.settings.raw_calibration==FILM_AUTO_BALANCE?"Auto WB+CCM":"Off");break;
     case DARKROOM_RAW_CURVE:snprintf(value,size,"%s",
         app.darkroom_format && app.darkroom_format!=FILM_RAW10_RGGB?"RAW only":

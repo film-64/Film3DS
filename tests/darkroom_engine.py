@@ -1,0 +1,92 @@
+"""Run the actual headless engine on the data branch's originals."""
+import hashlib
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+
+from PIL import Image, JpegImagePlugin
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "datasets/darkroom-engine/dev-fixtures/data"
+ENGINE = ROOT / "build/film-darkroom"
+
+
+class DarkroomEngine(unittest.TestCase):
+    def run_engine(self, source, output, *options, error=None, dimensions=(640, 480)):
+        result = subprocess.run([ENGINE, source, output, *options], text=True,
+                                capture_output=True, timeout=90)
+        if error:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+            return
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with Image.open(output) as image:
+            image.load()
+            self.assertEqual((image.format, image.mode, image.size), ("JPEG", "RGB", dimensions))
+            self.assertEqual(JpegImagePlugin.get_sampling(image), 0)
+        return result.stdout
+
+    def test_real_rolls_all_render_in_explicit_supported_modes(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for n in range(1, 9):
+                with self.subTest(roll=n):
+                    source = DATA / f"rolls/ROLL{n:04d}.DNG"
+                    original = hashlib.sha256(source.read_bytes()).hexdigest()
+                    image = out / f"wb{n}.jpg"
+                    self.run_engine(source, image, "--isp", "shot-wb")
+                    self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original)
+                    strict = out / f"strict{n}.jpg"
+                    if n < 8:
+                        self.run_engine(source, strict, "--isp", "shot-wb-ccm",
+                                        error="Shot CCM unavailable: bad_state")
+                        self.assertFalse(strict.exists())
+                    else:
+                        self.run_engine(source, strict, "--isp", "shot-wb-ccm")
+                        self.assertNotEqual(image.read_bytes(), strict.read_bytes())
+                        previous = strict.read_bytes()
+                        self.run_engine(source, strict, "--ev", "+1", error="publish new JPEG: bad_state")
+                        self.assertEqual(strict.read_bytes(), previous)
+
+    def test_creative_chain_and_independent_grain(self):
+        source = DATA / "rolls/ROLL0008.DNG"
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            lut = out / "mix.cube"
+            lut.write_text("LUT_3D_SIZE 2\n" + "".join(
+                f"{r * .6 + .1} {g * .7 + .1} {b * .8 + .1}\n"
+                for b in (0, 1) for g in (0, 1) for r in (0, 1)))
+            creative = ("--isp", "shot-wb-ccm", "--meter", "--ev", "+0.667", "--denoise", ".75",
+                        "--lut", str(lut), "--aspect", "16:9", "--scale", "2")
+            geometry = {"dimensions": (1280, 720)}
+            text = self.run_engine(source, out / "creative.jpg", *creative, **geometry)
+            self.assertIn("creative=+0.6670 EV", text)
+            self.assertNotIn("meter=+0.0000 EV", text)
+            grain = ("--grain", ".5", "--grain-profile", str(ROOT / "romfs/grain/medium.f3g"))
+            for i in (1, 2):
+                self.run_engine(source, out / f"grain{i}.jpg", *creative, *grain, **geometry)
+            self.assertEqual((out / "grain1.jpg").read_bytes(), (out / "grain2.jpg").read_bytes())
+            self.assertNotEqual((out / "grain1.jpg").read_bytes(), (out / "creative.jpg").read_bytes())
+            profile = DATA / "profiles/ROLL0008-shot-wb-ccm.f3isp"
+            self.assertIn("ISP=explicit-profile", self.run_engine(
+                source, out / "profile.jpg", "--raw-profile", str(profile)))
+
+    def test_invalid_inputs_cannot_publish_images(self):
+        source = DATA / "rolls/ROLL0008.DNG"
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            jpeg = out / "invalid.jpg"
+            bad = out / "bad.DNG"
+            bad.write_bytes(source.read_bytes()[:80])
+            self.run_engine(bad, jpeg, error="read 3DS RAW DNG")
+            self.run_engine(source, jpeg, "--ev", "nan", error="Usage:")
+            self.run_engine(source, jpeg, "--grain", ".5", error="Usage:")
+            self.run_engine(source, jpeg, "--isp", "shot-wb", "--raw-profile", "sample",
+                            error="Usage:")
+            self.run_engine(source, jpeg, "--lut", str(out / "absent.cube"), error="load CUBE")
+            self.assertFalse(jpeg.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

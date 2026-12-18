@@ -279,39 +279,79 @@ static FilmStatus read_shot_reference(const char *previews, const FilmRollPair *
     return status;
 }
 
-/* Rebuild only on a cache miss. Keep the previous scene until the new
- * original, calibration and gain are known to be usable. */
+static FilmStatus raw_scene_input(const FilmFrame *frame, unsigned mode, float denoise,
+                                  FilmRawIsp *isp, FilmDevelopOptions *input, const char **phase)
+{
+    *phase = "RAW input";
+    if (!frame || frame->source.format != FILM_RAW10_RGGB ||
+        !film_darkroom_isp_valid(mode) || !isfinite(denoise) || denoise < 0 || denoise > 1)
+        return FILM_INVALID;
+
+    *input = (FilmDevelopOptions){.raw_denoise = denoise};
+    FilmStatus status = FILM_OK;
+    if (mode == FILM_CCM_TRIAL) {
+        *phase = "CCM trial";
+        status = film_raw_ccm_trial(isp);
+        input->raw_isp = isp;
+    } else if (mode == FILM_REGISTER_WB || mode == FILM_SHOT_WB_ONLY) {
+        bool strict = mode == FILM_REGISTER_WB;
+        *phase = strict && frame->shot_wb[1] ? "Shot CCM unavailable" : "Shot WB unavailable";
+        status = strict ? film_shot_isp(frame, isp) : film_shot_wb_isp(frame, isp);
+        input->raw_isp = isp;
+    }
+    if (status == FILM_OK && denoise > 0 &&
+        !film_raw_noise_supported(frame->exposure_words[2], frame->exposure_words[5])) {
+        *phase = "RAW NR gain unavailable";
+        return FILM_UNSUPPORTED;
+    }
+    return status;
+}
+
+static FilmStatus develop_raw_scene(const FilmFrame *frame, unsigned mode,
+                                   const FilmDevelopOptions *input, FilmRawScene *out, const char **phase)
+{
+    *phase = "RAW scene";
+    FilmStatus status = film_raw_frame_scene(frame, input, out);
+    if (status == FILM_OK && mode == FILM_AUTO_BALANCE) {
+        *phase = "Auto WB+CCM";
+        status = film_scene_auto_balance(out);
+    }
+    if (status != FILM_OK) film_raw_scene_free(out);
+    else *phase = NULL;
+    return status;
+}
+
+FilmStatus film_darkroom_build_raw_scene(const FilmFrame *frame, unsigned mode, float denoise,
+                                         FilmRawScene *out, const char **failure_phase)
+{
+    const char *phase = "RAW scene target";
+    FilmRawIsp isp;
+    FilmDevelopOptions input;
+    FilmStatus status = !out || out->pixels ? FILM_INVALID :
+        raw_scene_input(frame, mode, denoise, &isp, &input, &phase);
+    if (status == FILM_OK) status = develop_raw_scene(frame, mode, &input, out, &phase);
+    if (failure_phase) *failure_phase = phase;
+    return status;
+}
+
+/* Validate the metadata before dropping a resident scene. Free its full-size
+ * buffer before decoding to avoid keeping two linear scenes on the 3DS. */
 static FilmStatus rebuild_raw_scene(const char *originals, const char *previews, FilmDarkroom *room,
                                     unsigned id, FilmRawScene *scene, unsigned calibration, float denoise,
                                     FilmRollPair *pair, FilmExposureMatrix *resident_reference)
 {
     FilmFrame frame = {0};
+    room->failure_phase = "RAW original";
     FilmStatus status = film_roll_open_original(originals, previews, id, &frame, pair);
     if (status != FILM_OK) return status;
 
-    FilmRawIsp raw_isp;
-    FilmDevelopOptions input = {.raw_denoise = denoise};
-    if (calibration == FILM_CCM_TRIAL) {
-        status = film_raw_ccm_trial(&raw_isp);
-        input.raw_isp = &raw_isp;
-    } else if (calibration == FILM_REGISTER_WB) {
-        status = film_shot_isp(&frame,&raw_isp);
-        input.raw_isp = &raw_isp;
-        if (status != FILM_OK)
-            room->failure_phase = frame.shot_wb[1] ? "Shot CCM unavailable" : "Shot WB unavailable";
-    }
-    if (status == FILM_OK && denoise > 0 &&
-        !film_raw_noise_supported(frame.exposure_words[2], frame.exposure_words[5])) {
-        room->failure_phase = "RAW NR gain unavailable";
-        status = FILM_UNSUPPORTED;
-    }
+    FilmRawIsp isp;
+    FilmDevelopOptions input;
+    status = raw_scene_input(&frame, calibration, denoise, &isp, &input, &room->failure_phase);
     if (status == FILM_OK) {
         if (resident_reference) *resident_reference = film_exposure_matrix_default();
         film_raw_scene_free(scene);
-        status = film_raw_frame_scene(&frame, &input, scene);
-        if (status == FILM_OK && calibration == FILM_AUTO_BALANCE)
-            status = film_scene_auto_balance(scene);
-        if (status != FILM_OK) film_raw_scene_free(scene);
+        status = develop_raw_scene(&frame, calibration, &input, scene, &room->failure_phase);
     }
     film_frame_free(&frame);
     return status;
@@ -327,10 +367,10 @@ FilmStatus film_darkroom_prepare_original(const char *originals, const char *pre
     FilmRollPair pair = {0};
     FilmStatus status = FILM_OK;
     if (raw) {
-        if (!scene || !scene->pixels || !calibration) return FILM_STATE;
+        if (!scene || !calibration) return FILM_STATE;
         if (!film_darkroom_isp_valid(settings->raw_calibration)) return FILM_INVALID;
         unsigned isp_key = film_darkroom_scene_key(settings);
-        if (*calibration != isp_key) {
+        if (!scene->pixels || *calibration != isp_key) {
             status = rebuild_raw_scene(originals, previews, room, id, scene, settings->raw_calibration,
                                        (isp_key >> 8) * .01f, &pair, resident_reference);
             if (status == FILM_OK) *calibration = isp_key;

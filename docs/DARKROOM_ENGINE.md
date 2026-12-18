@@ -1,0 +1,44 @@
+# 暗房引擎：3DS 版与主机版
+
+本构建在 `minmain` 的显影底座上使用数据分支的实拍样本验证，不把数据包复制进 3DS ROMFS。主机与 3DS 复用 C 场景构建、创作调色和 JPEG 输出路径，不是用 Python 生成的示范图。
+
+## 3DS 上使用
+
+1. 将构建产物 `Film3DS.3dsx` 放到 SD 卡 `/3ds/Film3DS/Film3DS.3dsx`。已有同名版本时先备份；不需要替换胶卷或 LUT。
+2. 在 Homebrew Launcher 打开 Film3DS，选中 RAW，进入 DARKROOM。将 `RAW ISP` 选为：
+   - **Shot WB+CCM**：原片同时含有效的逐张 WB 和 CCM 才可显影；少一样会明确拒绝。
+   - **Shot WB only**：采用原片 WB（R/G、1、B/G），保持恒等矩阵，不借用 CCM。对有 WB 无 CCM 的旧 RAW 有效；不是完整传感器色彩校准。
+   - **Off**：不应用逐张 WB/CCM。已有 CCM trial、Auto WB+CCM 的行为不变。
+3. A 预览，SELECT 输出新的 JPEG。原 DNG 与已存在的 JPEG 不被改写。WB-only 与严格模式分别缓存；白平衡不存在时不会标作已应用。
+
+## 主机上的无界面显影
+
+安装 C 编译器、Make、libjpeg 开发包。Linux（Debian/Ubuntu）可使用 `build-essential libjpeg-dev`；Mac 使用已有 libjpeg 或 brew 的 libjpeg-turbo（非系统默认目录时给 Make 传对应头文件和链接路径）。
+
+```sh
+make -j4 darkroom-engine
+d=datasets/darkroom-engine/dev-fixtures/data
+build/film-darkroom "$d/rolls/ROLL0008.DNG" roll8.jpg --isp shot-wb-ccm
+build/film-darkroom "$d/rolls/ROLL0001.DNG" roll1.jpg --isp shot-wb
+build/film-darkroom "$d/rolls/ROLL0008.DNG" wide.jpg --isp shot-wb-ccm \
+  --meter --ev +0.667 --denoise .75 --aspect 16:9 --scale 2 \
+  --grain .25 --grain-profile romfs/grain/medium.f3g
+```
+
+`--raw-profile` 可显式输入 F3ISP1，与 `--isp` 互斥；屏幕拟合文件只用于对应画面实验。外置 CUBE 可用 `--lut`（沿用现有适配规则）。`--meter` 仅计算当前场景归一化，`--ev` 是独立的创作曝光；两者不回写拍摄曝光。降噪只接受现有模型覆盖的 RAW 增益，不对未知增益套用。颗粒按原片 CRC 派生确定性种子；开启颗粒需要显式载入 F3G 文件。JPEG 写入拒绝覆盖。
+
+## 复验
+
+```sh
+make -j4 test-darkroom-engine
+make -j4 test-raw-darkroom
+make -j4 3ds
+python3 tools/verify_3dsx.py Film3DS.3dsx
+sh tools/verify_arm11.sh Film3DS.elf "${DEVKITPRO}/devkitARM/bin/arm-none-eabi-"
+```
+
+- 主机真实 DNG：8 张均可走显式 WB-only；其中 7 张在严格 WB+CCM 模式正确拒绝；ROLL0008 的严格模式 JPEG 与原归档字节相同（已记录工具链）。另验证 F3ISP、合成 LUT、独立创作 EV、16:9 2×、颗粒复现，以及无法覆盖已有文件。
+- 设备构建能通过仓库的 3DSX/SMDH 与 ARM11 检查。真机启动、渲染时序和 GPU 实测仍需在设备上完成。
+- 物理黑白电平、真实 ISO、传感器线性与光学校准没有补造；详见 [硬件交接](DARKROOM_REGRESSION.md)。本构建不表示 62 项硬件与算法验收全部结案。
+
+3DS 工具链和 JPEG 固定版本见 [构建说明](BUILD.md)。

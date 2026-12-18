@@ -44,7 +44,7 @@ class UiPackageTests(unittest.TestCase):
         main = (ROOT/"source/platform/main_3ds.c").read_text()
         self.assertIn("app.decoded.calibration != film_darkroom_scene_key(&app.settings)",main)
         darkroom=(ROOT/"source/ui/darkroom.c").read_text()
-        self.assertIn('film_raw_ccm_trial(&raw_isp)',darkroom)
+        self.assertIn('film_raw_ccm_trial(isp)',darkroom)
         self.assertNotIn("isp_key == 1",darkroom)
         self.assertIn('?"CCM trial"',main)
 
@@ -317,9 +317,10 @@ class UiPackageTests(unittest.TestCase):
         gpu=(ROOT/"source/platform/grain_gpu_3ds.c").read_text()
         geometry=(ROOT/"include/preview_texture.h").read_text()
         layout=(ROOT/"include/gpu_layout.h").read_text()
-        self.assertIn("profiles[]={0,FILM_CCM_TRIAL,FILM_REGISTER_WB,FILM_AUTO_BALANCE}",main)
+        self.assertIn("profiles[]={0,FILM_CCM_TRIAL,FILM_REGISTER_WB,FILM_SHOT_WB_ONLY,FILM_AUTO_BALANCE}",main)
         darkroom=(ROOT/"source/ui/darkroom.c").read_text()
-        self.assertIn("film_shot_isp(&frame,&raw_isp)",darkroom)
+        self.assertIn("strict ? film_shot_isp(frame, isp) : film_shot_wb_isp(frame, isp)",darkroom)
+        self.assertIn('"Shot WB only"', main)
         self.assertNotIn(".f3wb",main)
         self.assertIn("Shot CCM unavailable",darkroom)
         for token in ("Gray original","Gray v2","display-gray","display-color",

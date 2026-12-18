@@ -92,7 +92,7 @@ static void raw_cluster_decode(void)
 static void preview(void)
 {
     char directory[]="build/roll-pair.XXXXXX";int fd=mkstemp(directory);assert(fd>=0);close(fd);unlink(directory);assert(mkdir(directory,0700)==0);
-    FilmFrame raw={.recipe=film_default_recipe()},native={.recipe=film_default_recipe()};
+    FilmFrame raw={.recipe=film_default_recipe(),.shot_wb={133,128,105}},native={.recipe=film_default_recipe()};
     assert(film_image_alloc(&raw.source,16,12,FILM_RAW10_RGGB)==FILM_OK);
     for(unsigned i=0;i<192;++i){raw.source.pixels[2*i]=50+i%30;raw.source.pixels[2*i+1]=i%4;}
     uint8_t before[384];memcpy(before,raw.source.pixels,sizeof before);
@@ -162,7 +162,9 @@ static void preview(void)
     assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
         NULL,&key,&preset,NULL,&prepared,&prepared_options)==FILM_STATE);
     assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
-        &empty,&key,&preset,NULL,&prepared,&prepared_options)==FILM_STATE);
+        &empty,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
+    assert(empty.pixels && key==0 && !memcmp(empty.pixels,direct.pixels,192*sizeof(FilmRgb)));
+    film_raw_scene_free(&empty);
     assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
         &scene,NULL,&preset,NULL,&prepared,&prepared_options)==FILM_STATE);
     FilmRgb *pixels=scene.pixels;
@@ -179,6 +181,28 @@ static void preview(void)
     assert(film_darkroom_prepare_original("/nonexistent","/nonexistent",&preparation,1,FILM_RAW10_RGGB,
         &scene,&key,&preset,NULL,&prepared,&prepared_options)!=FILM_OK);
     assert(scene.pixels==pixels && key==FILM_CCM_TRIAL);
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
+    assert(key==0 && !memcmp(scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
+
+    /* A WB-only capture keeps the prior scene on strict rejection. Explicit
+     * WB-only mode uses a different cache key and never inserts a guess CCM. */
+    pixels=scene.pixels;
+    preset.raw_calibration=FILM_REGISTER_WB;
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_STATE);
+    assert(scene.pixels==pixels && key==0 && !strcmp(preparation.failure_phase,"Shot CCM unavailable"));
+    preset.raw_calibration=FILM_SHOT_WB_ONLY;
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
+    assert(key==FILM_SHOT_WB_ONLY && memcmp(scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
+    FilmRawIsp wb=film_raw_isp_default();
+    wb.wb[0]=133.f/128;wb.wb[2]=105.f/128;
+    FilmDevelopOptions wb_input={.raw_isp=&wb};
+    assert(film_raw_frame_scene(&raw,&wb_input,&empty)==FILM_OK);
+    assert(!memcmp(scene.pixels,empty.pixels,192*sizeof(FilmRgb)));
+    film_raw_scene_free(&empty);
+    preset.raw_calibration=0;
     assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
         &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
     assert(key==0 && !memcmp(scene.pixels,direct.pixels,192*sizeof(FilmRgb)));

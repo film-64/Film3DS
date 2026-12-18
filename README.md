@@ -1,5 +1,7 @@
 # Film3DS
 
+[暗房引擎主机与 3DS 构建](docs/DARKROOM_ENGINE.md)：从真实 RAW 显影到 JPEG，含逐张 WB 与独立创作曝光。
+
 原生 Camera.app 高级模式的开发顺序与验收边界见 [闭环执行计划](docs/PRODUCT_EXECUTION_PLAN.md)。
 本批 Log 输入／输出适配及限制见 [色彩编码底座](docs/COLOR_ENCODING.md)。
 无需改写原 CUBE 的配置方法见 [LUT 旁车适配](docs/LUT_ADAPTER.md)。

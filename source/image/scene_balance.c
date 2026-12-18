@@ -3,13 +3,25 @@
 #include <math.h>
 #include <stdlib.h>
 
+FilmStatus film_shot_wb_isp(const FilmFrame *frame,FilmRawIsp *out)
+{
+    if(!frame||!out)return FILM_INVALID;
+    if(!frame->shot_wb[1])return FILM_STATE;
+    if(!film_shot_wb_valid(frame->shot_wb))return FILM_CORRUPT;
+    FilmRawIsp isp=film_raw_isp_default();
+    for(unsigned i=0;i<3;i++)isp.wb[i]=(float)frame->shot_wb[i]/frame->shot_wb[1];
+    *out=isp;
+    return FILM_OK;
+}
+
 FilmStatus film_shot_isp(const FilmFrame *frame,FilmRawIsp *out)
 {
     if(!frame||!out)return FILM_INVALID;
     if(!frame->shot_wb[1]||!film_shot_ccm_present(frame->shot_ccm))return FILM_STATE;
-    if(!film_shot_wb_valid(frame->shot_wb)||!film_shot_ccm_valid(frame->shot_ccm))return FILM_CORRUPT;
-    FilmRawIsp isp=film_raw_isp_default();
-    for(unsigned i=0;i<3;i++)isp.wb[i]=(float)frame->shot_wb[i]/frame->shot_wb[1];
+    FilmRawIsp isp;
+    FilmStatus status=film_shot_wb_isp(frame,&isp);
+    if(status!=FILM_OK)return status;
+    if(!film_shot_ccm_valid(frame->shot_ccm))return FILM_CORRUPT;
     const int16_t *m=frame->shot_ccm;
     for(unsigned i=0;i<9;i+=3){
         int sum=m[i]+m[i+1]+m[i+2];

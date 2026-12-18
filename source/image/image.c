@@ -496,6 +496,7 @@ FilmStatus film_develop_canvas(const FilmFrame *frame, const FilmLut *lut,
 
 static FilmStatus layered_render(FilmImage *image,const FilmRecipe *p,const FilmDevelopOptions *o,unsigned reference_width)
 {
+    if(p->grain_amount==0)return FILM_OK;
     if(!o->grain_profile||!o->grain_renderer)return FILM_STATE;
     FilmLayeredGrain grain={.amount=p->grain_amount,.size=o->grain_size,
         .coarse=o->grain==FILM_GRAIN_FINE?.2f:o->grain==FILM_GRAIN_COARSE?.8f:.5f,

@@ -12,10 +12,10 @@ typedef enum {
 } FilmDarkroomRow;
 
 /* Persisted F3DP IDs 1 and 2 are retired. Never reuse them. */
-enum { FILM_CCM_TRIAL=3, FILM_REGISTER_WB=5, FILM_AUTO_BALANCE=6 };
+enum { FILM_CCM_TRIAL=3, FILM_REGISTER_WB=5, FILM_AUTO_BALANCE=6, FILM_SHOT_WB_ONLY=7 };
 static inline bool film_darkroom_isp_valid(unsigned profile)
 {
-    return profile==0 || profile==FILM_CCM_TRIAL || profile==FILM_REGISTER_WB || profile==FILM_AUTO_BALANCE;
+    return profile==0 || profile==FILM_CCM_TRIAL || profile==FILM_REGISTER_WB || profile==FILM_AUTO_BALANCE || profile==FILM_SHOT_WB_ONLY;
 }
 
 typedef struct {
@@ -31,6 +31,10 @@ typedef struct {
  * Backend callbacks and file-backed resources are supplied by the caller afterwards. */
 FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *, const FilmRawScene *,
                                  const FilmExposureMatrix *, FilmRecipe *, FilmDevelopOptions *);
+/* Build an immutable full-size RAW scene, shared by the device and host.
+ * out must be empty. failure_phase may be NULL; any returned string is static. */
+FilmStatus film_darkroom_build_raw_scene(const FilmFrame *, unsigned isp_mode, float denoise,
+                                         FilmRawScene *out, const char **failure_phase);
 void film_darkroom_apply_raw_curve_preset(FilmDarkroomPreset *, const FilmExposureMatrix *, unsigned selected);
 unsigned film_darkroom_scene_key(const FilmDarkroomPreset *);
 FilmDarkroomPreset film_darkroom_preset_default(void);
