@@ -101,6 +101,7 @@ typedef struct {
     float code[9], rms[9], correlation[9];
 } FilmGrainProfile;
 struct FilmRawIsp;
+struct FilmRawGradeScratch;
 struct FilmLayeredGrain;
 struct FilmGrainTexture;
 struct FilmRecipe;
@@ -119,6 +120,7 @@ typedef struct {
 FilmStatus film_bake_scene_curve(FilmSceneCurve *,float,float,float);
 
 typedef struct FilmDevelopOptions {
+    struct FilmRawGradeScratch *raw_grade_scratch; /* optional; borrowed for one synchronous RAW grade */
     const FilmSceneCurve *curve_cache; /* borrowed, never serialized */
     const FilmCreativeWhite *white_balance_cache; /* only recipe WB, never sensor WB */
     bool adaptive_grain;

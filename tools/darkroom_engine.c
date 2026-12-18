@@ -129,7 +129,8 @@ static FilmStatus plan_load(DevelopPlan *plan,const char *profile_path,const cha
     return status;
 }
 
-static FilmStatus render(const DevelopPlan *plan,const char *original,const char *output,const char *preview)
+static FilmStatus render(const DevelopPlan *plan,const char *original,const char *output,
+                         const char *preview,FilmRawGradeScratch *scratch)
 {
     const FilmDarkroomPreset *preset=&plan->preset;
     FilmFrame frame={0};
@@ -163,7 +164,10 @@ static FilmStatus render(const DevelopPlan *plan,const char *original,const char
         phase="resolve creative exposure and output recipe";
         status=film_darkroom_prepare(preset,&scene,preview?&reference:NULL,&frame.recipe,&options);
     }
-    if(status==FILM_OK)film_darkroom_use_bake(&plan->bake,&options);
+    if(status==FILM_OK){
+        film_darkroom_use_bake(&plan->bake,&options);
+        options.raw_grade_scratch=scratch;
+    }
     if(status==FILM_OK&&preview){
         options.curve_cache=NULL;
         if(preset->shot_curve_mode!=1)status=film_exposure_curve_apply(&reference.shot,&frame.recipe,&options);
@@ -209,7 +213,7 @@ static int batch(const DevelopPlan *plan,const char *directory,const char *previ
         return 1;
     }
     char **out=calloc((size_t)n,sizeof *out),**sorted=calloc((size_t)n,sizeof *sorted);
-    int done=0;
+    int done=0;FilmRawGradeScratch scratch={0};
     bool valid=out&&sorted;
     for(int i=0;valid&&i<n;i++)valid=(sorted[i]=out[i]=beside(directory,paths[i],".JPG"))!=NULL;
     if(valid){
@@ -222,10 +226,11 @@ static int batch(const DevelopPlan *plan,const char *directory,const char *previ
     for(int i=0;valid&&i<n;++i){
         char *paired=preview_dir?beside(preview_dir,paths[i],".F3Y"):NULL;
         if(preview_dir&&!paired)fprintf(stderr,"%s: invalid paired preview path\n",paths[i]);
-        else if(render(plan,paths[i],out[i],paired)==FILM_OK)++done;
+        else if(render(plan,paths[i],out[i],paired,&scratch)==FILM_OK)++done;
         free(paired);
     }
     if(out)for(int i=0;i<n;++i)free(out[i]);
+    film_raw_grade_scratch_free(&scratch);
     free(out);free(sorted);
     if(valid)printf("Batch: %d/%d JPEGs saved\n",done,n);
     return done==n?0:1;
@@ -423,7 +428,7 @@ int main(int argc,char **argv)
     else {
         char *paired=preview_dir?beside(preview_dir,argv[1],".F3Y"):NULL;
         if(preview_dir&&!paired)fprintf(stderr,"invalid paired preview path\n");
-        else exit_code=render(&plan,argv[1],argv[2],paired?paired:preview_path)==FILM_OK?0:1;
+        else exit_code=render(&plan,argv[1],argv[2],paired?paired:preview_path,NULL)==FILM_OK?0:1;
         free(paired);
     }
     film_lut_free(&plan.lut);

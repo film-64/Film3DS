@@ -21,6 +21,13 @@ typedef struct FilmRawIsp {
  * only when the caller supplies an appropriate sensor-to-working-space CCM. */
 typedef struct { unsigned width,height; FilmRgb *pixels; } FilmRawPrepared;
 typedef struct { unsigned width,height; FilmRgb *pixels; } FilmRawScene;
+/* Zero-initialize. Exclusive to one sequential render session. Contents are
+ * unspecified after each call; never alias the scene or transfer to a canvas. */
+typedef struct FilmRawGradeScratch {
+    FilmRgb *pixels;
+    size_t capacity;
+} FilmRawGradeScratch;
+void film_raw_grade_scratch_free(FilmRawGradeScratch *);
 /* Explicit neutral patch in the ungraded, calibrated scene; coordinates are
  * full-frame pixels. Bounds are linear working RGB, not sensor clipping flags. */
 typedef struct {

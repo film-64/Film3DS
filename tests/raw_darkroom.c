@@ -789,4 +789,52 @@ static void reusable_preset_white(void)
     puts("PASS reusable preset creative WB stays bit-exact across EV/meter and rejects stale control keys");
 }
 
-int main(void){exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();all_baked_curve_extrema();reusable_preset_white();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();joint_color_protection();halation_ev();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+static void raw_grade_workspace(void)
+{
+    enum { SMALL=8*8,LARGE=40*24 };
+    FilmRgb a[SMALL],b[LARGE],bad[LARGE],snapshot[LARGE];
+    for(size_t i=0;i<SMALL;++i)a[i]=(FilmRgb){.025f+.004f*i,.02f+.003f*i,.03f+.002f*i};
+    for(size_t i=0;i<LARGE;++i)b[i]=(FilmRgb){.02f+.001f*(i%400),.025f+.001f*(i%180),.11f+.003f*(i%350)};
+    memcpy(bad,b,sizeof b);bad[615].b=NAN;
+    memcpy(snapshot,b,sizeof b);
+    FilmRawScene small={8,8,a},large={40,24,b},invalid={40,24,bad};
+    FilmRecipe recipe=film_default_recipe();
+    recipe.input_tone.value[FILM_TONE_EV]=1.3f;
+    recipe.white_balance=(FilmWhiteBalance){5400,2,-1};
+    FilmDevelopOptions opts={.halation=true,.raw_local=.25f,.raw_local_limit=.8f,
+        .chroma_denoise=.35f,.raw_midtones=.33f,.raw_shoulder=.9f};
+    FilmRawGradeScratch scratch={0};
+    FilmDevelopCanvas expected={0},current={0},larger={0};
+    assert(film_raw_scene_grade(&small,&recipe,NULL,&opts,&expected)==FILM_OK);
+    opts.raw_grade_scratch=&scratch;
+    assert(film_raw_scene_grade(&small,&recipe,NULL,&opts,&current)==FILM_OK);
+    assert(scratch.capacity==SMALL && scratch.pixels);
+    assert(!memcmp(expected.pixels,current.pixels,SMALL*3*sizeof(uint16_t)));
+    film_develop_canvas_free(&current);
+
+    assert(film_raw_scene_grade(&large,&recipe,NULL,&opts,&larger)==FILM_OK);
+    assert(scratch.capacity==LARGE && scratch.pixels);
+    FilmRgb *allocation=scratch.pixels;
+    assert(film_raw_scene_grade(&invalid,&recipe,NULL,&opts,&current)==FILM_INVALID);
+    assert(!current.pixels && !current.width && !current.height);
+    assert(scratch.capacity==LARGE && scratch.pixels==allocation);
+    assert(film_raw_scene_grade(&small,&recipe,NULL,&opts,&current)==FILM_OK);
+    assert(scratch.pixels==allocation);
+    assert(!memcmp(expected.pixels,current.pixels,SMALL*3*sizeof(uint16_t)));
+    assert(!memcmp(b,snapshot,sizeof b));
+    film_develop_canvas_free(&current);film_develop_canvas_free(&expected);
+
+    film_raw_grade_scratch_free(&scratch);
+    assert(!scratch.capacity&&!scratch.pixels);
+    film_raw_grade_scratch_free(&scratch);
+    opts.halation=false;opts.raw_local_limit=0;opts.chroma_denoise=0;
+    assert(film_raw_scene_grade(&large,&recipe,NULL,&opts,&current)==FILM_OK);
+    assert(!scratch.capacity&&!scratch.pixels); /* pointwise path uses no scratch */
+    assert(memcmp(current.pixels,larger.pixels,LARGE*3*sizeof(uint16_t)));
+    film_develop_canvas_free(&current);film_develop_canvas_free(&larger);
+    assert(film_raw_scene_grade(&invalid,&recipe,NULL,&opts,&current)==FILM_INVALID);
+    assert(!current.pixels&&!scratch.capacity&&!scratch.pixels);
+    puts("PASS RAW grade scratch growth/reuse/release and A/B/error/A byte parity; pointwise grade uses no float frame");
+}
+
+int main(void){raw_grade_workspace();exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();all_baked_curve_extrema();reusable_preset_white();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();joint_color_protection();halation_ev();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
