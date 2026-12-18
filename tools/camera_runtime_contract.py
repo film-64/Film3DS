@@ -376,6 +376,8 @@ CONTRACT_MATRIX = {
         curve_black_push=.025, curve_white_push=.025,
         curve_zero="exact_bypass", curve_parameter_storage="output_tone_v5",
         sharpness="after_resize_before_grain",
+        raw_halation="exposed_linear_before_display_shoulder_soft_threshold_bounded_no_edge_extension",
+        noise_aware_sharpen="opt_in_post_resize_noise_floor_and_coherent_edge_support_before_grain",
         grain_noise_budget="opt_in_RAW_post_resize_residual_variance_in_CPU_and_GPU_response",
         grain_seed="F3GS_v1_read_only_per_original_CRC_or_legacy_seed_derivation",
         white_balance="Planck_CIE1931_Bradford_to_D65_before_LUT",

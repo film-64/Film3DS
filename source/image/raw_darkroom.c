@@ -656,9 +656,11 @@ FilmStatus film_raw_scene_grade(const FilmRawScene *scene,const FilmRecipe *reci
     FilmRawIsp local=film_raw_isp_default();
     if(o){local.local_strength=o->raw_local;local.local_limit_ev=o->raw_local_limit;}
     if(status==FILM_OK)status=local_exposure(work,scene->width,scene->height,&local);
+    if(status==FILM_OK&&o&&o->halation)
+        status=film_raw_scene_halation(work,scene->width,scene->height);
     float knee=film_lut_bypasses_raw_shoulder(lut,recipe)?0:(o?o->raw_shoulder:0);
     bool bounded=!knee && display_domain(lut,&recipe->profile);
-    bool direct=!(o&&(o->halation||o->chroma_denoise));
+    bool direct=!(o&&o->chroma_denoise);
     for(size_t i=0;status==FILM_OK&&i<n;++i){
         FilmRgb a=work[i];float peak=fmaxf(a.r,fmaxf(a.g,a.b)),gain=1;
         if(knee&&peak>knee)gain=(knee+(1-knee)*(1-expf(-(peak-knee)/(1-knee))))/peak;
@@ -669,10 +671,6 @@ FilmStatus film_raw_scene_grade(const FilmRawScene *scene,const FilmRecipe *reci
         if(bounded && (linear.r<0 || linear.g<0 || linear.b<0))
             linear=film_fit_chroma(linear,.2126f*linear.r+.7152f*linear.g+.0722f*linear.b,1);
         work[i]=direct?linear:film_color_encode_linear(linear,FILM_SRGB);
-    }
-    if(status==FILM_OK&&o&&o->halation){
-        FilmRawPrepared display={scene->width,scene->height,work};
-        status=film_raw_prepared_halation(&display);
     }
     if(status==FILM_OK&&o&&o->chroma_denoise)status=film_darkroom_denoise(work,scene->width,scene->height,o->chroma_denoise);
     FilmRecipe final=*recipe;final.white_balance=(FilmWhiteBalance){0};final.input_tone.value[FILM_TONE_EV]=0;final.base_saturation=0;

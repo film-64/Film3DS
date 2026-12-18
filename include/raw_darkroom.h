@@ -66,6 +66,8 @@ void film_raw_prepared_free(FilmRawPrepared *prepared);
 FilmStatus film_raw_import(const char *input,const char *output);
 FilmStatus film_raw_frame_prepare(const FilmFrame *,const FilmDevelopOptions *,FilmRawPrepared *);
 FilmStatus film_raw_prepared_halation(FilmRawPrepared *);
+/* Add RAW glow in place after scene exposure and before display mapping. */
+FilmStatus film_raw_scene_halation(FilmRgb *,unsigned,unsigned);
 FilmStatus film_raw_export_pair(const FilmFrame *,const FilmLut *,const FilmDevelopOptions *,const char *,const char *);
 FilmStatus film_raw_grade_canvas(const FilmRawPrepared *prepared,
     const FilmRecipe *recipe,const FilmLut *lut,FilmDevelopCanvas *out);

@@ -170,13 +170,35 @@ static void make_kernels(Kernel *out, unsigned from, unsigned to, unsigned taps)
 
 enum { HALATION_CELL = 4 };
 
+static void blur_halation(float *mask, unsigned width, unsigned height, bool extend)
+{
+    float *scratch = mask + (size_t)width * height;
+    static const float weight[] = {.0625f, .25f, .375f, .25f, .0625f};
+    for (unsigned axis = 0; axis < 2; ++axis) {
+        const float *input = axis ? scratch : mask;
+        float *output = axis ? mask : scratch;
+        unsigned length = axis ? height : width;
+        for (unsigned y = 0; y < height; ++y)
+            for (unsigned x = 0; x < width; ++x) {
+                float value = 0;
+                for (int i = -2; i <= 2; ++i) {
+                    int at = (int)(axis ? y : x) + i;
+                    if (!extend && (at < 0 || (unsigned)at >= length)) continue;
+                    unsigned clamped = at < 0 ? 0 : (unsigned)at >= length ? length - 1 : (unsigned)at;
+                    size_t index = axis ? (size_t)clamped * width + x : (size_t)y * width + clamped;
+                    value += weight[i + 2] * input[index];
+                }
+                output[(size_t)y * width + x] = value;
+            }
+    }
+}
+
 static float *make_halation(const FilmImage *source, const FilmYuvTransform *transform,
                             const FilmCameraColor *color, unsigned width, unsigned height)
 {
     size_t count = (size_t)width * height;
     float *mask = malloc(count * sizeof *mask * 2);
     if (!mask) return NULL;
-    float *scratch = mask + count;
     for (unsigned y = 0; y < height; ++y)
         for (unsigned x = 0; x < width; ++x) {
             unsigned x0 = x * HALATION_CELL, y0 = y * HALATION_CELL;
@@ -191,23 +213,7 @@ static float *make_halation(const FilmImage *source, const FilmYuvTransform *tra
                 }
             mask[(size_t)y * width + x] = energy / pixels;
         }
-    static const float weight[] = {.0625f, .25f, .375f, .25f, .0625f};
-    for (unsigned axis = 0; axis < 2; ++axis) {
-        const float *input = axis ? scratch : mask;
-        float *output = axis ? mask : scratch;
-        unsigned length = axis ? height : width;
-        for (unsigned y = 0; y < height; ++y)
-            for (unsigned x = 0; x < width; ++x) {
-                float value = 0;
-                for (int i = -2; i <= 2; ++i) {
-                    int at = (int)(axis ? y : x) + i;
-                    unsigned clamped = at < 0 ? 0 : (unsigned)at >= length ? length - 1 : (unsigned)at;
-                    size_t index = axis ? (size_t)clamped * width + x : (size_t)y * width + clamped;
-                    value += weight[i + 2] * input[index];
-                }
-                output[(size_t)y * width + x] = value;
-            }
-    }
+    blur_halation(mask, width, height, true);
     return mask;
 }
 
@@ -221,6 +227,48 @@ static float halation_energy(const float *mask, unsigned width, unsigned height,
     float a = mask[(size_t)top * width + left] * (1 - fx) + mask[(size_t)top * width + right] * fx;
     float b = mask[(size_t)bottom * width + left] * (1 - fx) + mask[(size_t)bottom * width + right] * fx;
     return .18f * (a * (1 - fy) + b * fy);
+}
+
+/* RAW glow is excited by the exposed linear scene, before the highlight
+ * shoulder or any 8-bit conversion. A soft onset avoids threshold pumping;
+ * asymptotic strength avoids flooding the frame at extreme EV. */
+FilmStatus film_raw_scene_halation(FilmRgb *pixels, unsigned width, unsigned height)
+{
+    if (!pixels || !film_image_bytes(width,height,FILM_RGB24)) return FILM_INVALID;
+    unsigned gw=(width+HALATION_CELL-1)/HALATION_CELL;
+    unsigned gh=(height+HALATION_CELL-1)/HALATION_CELL;
+    float *mask=calloc((size_t)gw*gh*2,sizeof *mask);
+    if (!mask) return FILM_NOMEM;
+    bool active=false;
+    for (unsigned gy=0;gy<gh;++gy) for (unsigned gx=0;gx<gw;++gx) {
+        unsigned x0=gx*HALATION_CELL,y0=gy*HALATION_CELL,n=0;
+        float sum=0;
+        for (unsigned y=y0;y<height&&y<y0+HALATION_CELL;++y)
+            for (unsigned x=x0;x<width&&x<x0+HALATION_CELL;++x) {
+                FilmRgb c=pixels[(size_t)y*width+x];
+                float y_linear=.2126f*c.r+.7152f*c.g+.0722f*c.b;
+                if (!isfinite(y_linear)) { free(mask);return FILM_INVALID; }
+                float above=y_linear-.65f;
+                if (above>0) {
+                    float soft=above*(above/(above+.2f));
+                    sum+=.45f*(soft/(soft+.45f));
+                }
+                ++n;
+            }
+        mask[(size_t)gy*gw+gx]=sum/n;
+        active|=sum>0;
+    }
+    if (active) {
+        /* Do not replicate bright content outside an image border. */
+        blur_halation(mask,gw,gh,false);
+        for (unsigned y=0;y<height;++y) for (unsigned x=0;x<width;++x) {
+            float energy=halation_energy(mask,gw,gh,x,y);
+            FilmRgb *c=&pixels[(size_t)y*width+x];
+            c->r+=energy;c->g+=.27f*energy;c->b+=.06f*energy;
+        }
+    }
+    free(mask);
+    return FILM_OK;
 }
 
 static FilmStatus resize_rgb(const void *source, unsigned sw, unsigned sh, unsigned w, unsigned h,
@@ -541,7 +589,8 @@ FilmStatus film_develop_canvas_render(const FilmDevelopCanvas *canvas, const Fil
     FilmStatus status=resize_rgb(pixels,crop.width,crop.height,target.width,target.height,p->filter,true,&image);
     free(selected);
     if (status!=FILM_OK) return status;
-    status=film_sharpen(&image,p->sharpness);
+    status=options && options->grain_noise_budget ?
+        film_sharpen_noise_aware(&image,p->sharpness) : film_sharpen(&image,p->sharpness);
     if (status==FILM_OK && options && options->layered_grain)
         status=layered_render(&image,p,options,crop.width);
     else if (status==FILM_OK && options && options->grain_profile)

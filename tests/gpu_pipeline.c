@@ -245,6 +245,100 @@ static void grain_budget(void)
     free(planes);free(sigma);free(tone);
     film_image_free(&input);film_image_free(&old);film_image_free(&balanced);
 }
+static void scale_energy_and_exposure(void)
+{
+    enum {W=128,H=128,N=W*H};
+    FilmGrainProfile profile={0};
+    FILE *f=fopen("romfs/grain/medium.f3g","rb");assert(f);
+    assert(film_grain_profile_load(f,&profile)==FILM_OK);fclose(f);
+    FilmImage flat={0};
+    assert(film_image_alloc(&flat,W,H,FILM_RGB24)==FILM_OK);
+    memset(flat.pixels,128,3*N);
+    float *planes=malloc(N*3*sizeof *planes),*sigma=malloc(N*sizeof *sigma);
+    uint8_t *tone=malloc(N);
+    assert(planes&&sigma&&tone);
+    FilmLayeredGrain p={.amount=.8f,.size=1,.coarse=.5f,.shadow=1,.mid=1,.highlight=1,
+        .reference_width=W,.seed=765321};
+    assert(film_grain_response_prepare(&flat,&p,&profile,NULL,planes,sigma,tone)==FILM_OK);
+    double corr[3]={0};
+    for(unsigned b=0;b<3;++b){
+        double aa=0,bb=0,ab=0;
+        for(unsigned y=0;y<H;++y)for(unsigned x=1;x<W;++x){
+            float u=planes[3*(y*W+x-1)+b],v=planes[3*(y*W+x)+b];
+            aa+=u*u;bb+=v*v;ab+=u*v;
+        }
+        assert(aa/N>.001 && aa/N<1.5);
+        corr[b]=ab/sqrt(aa*bb);
+    }
+    assert(corr[1]>corr[0]+.2 && corr[2]>corr[1]+.12);
+    printf("Existing grain planes, lag-1 correlations: %.4f %.4f %.4f\n",corr[0],corr[1],corr[2]);
+    free(planes);free(sigma);free(tone);film_image_free(&flat);
+
+    FilmRgb *rgb=malloc(N*sizeof *rgb);assert(rgb);
+    for(unsigned i=0;i<N;++i)rgb[i]=(FilmRgb){.12f,.12f,.12f};
+    FilmRawScene scene={W,H,rgb};
+    FilmRecipe recipe=film_default_recipe(),clean=recipe;
+    clean.aspect=recipe.aspect=FILM_1_1;
+    recipe.grain_amount=.8f;recipe.grain_seed=p.seed;
+    FilmDevelopOptions o={.layered_grain=true,.grain=FILM_GRAIN_MEDIUM,.grain_size=1,
+        .grain_shadow=1,.grain_mid=1,.grain_highlight=1,.grain_profile=&profile,
+        .grain_renderer=film_grain_layered_texture};
+    double rms[3]={0};
+    for(int ev=-3;ev<=3;ev+=3){
+        FilmDevelopCanvas canvas={0};FilmImage textured={0},reference={0};
+        recipe.input_tone.value[FILM_TONE_EV]=ev;
+        assert(film_raw_scene_grade(&scene,&recipe,NULL,&o,&canvas)==FILM_OK);
+        assert(film_develop_canvas_render(&canvas,&recipe,&o,false,&textured)==FILM_OK);
+        assert(film_develop_canvas_render(&canvas,&clean,&o,false,&reference)==FILM_OK);
+        assert(textured.width==W&&textured.height==H&&reference.width==W&&reference.height==H);
+        double sum=0;
+        for(unsigned i=0;i<N;++i){
+            int d=(int)textured.pixels[3*i]-reference.pixels[3*i];
+            sum+=d*d;
+        }
+        rms[(ev+3)/3]=sqrt(sum/N);
+        film_image_free(&textured);film_image_free(&reference);film_develop_canvas_free(&canvas);
+    }
+    printf("Existing grain response at -3/0/+3 EV RMS: %.3f %.3f %.3f\n",rms[0],rms[1],rms[2]);
+    assert(rms[1]>1.3*rms[0] && rms[1]>2*rms[2] && rms[0]>1);
+    free(rgb);
+}
+
+static void sharpen_before_grain(void)
+{
+    enum {W=128,H=128,N=W*H};
+    FilmDevelopCanvas canvas={W,H,malloc(N*3*sizeof(uint16_t))};
+    assert(canvas.pixels);
+    uint32_t rng=UINT32_C(9897721);
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+        rng=rng*UINT32_C(1664525)+UINT32_C(1013904223);
+        int value=(x<W/2?100:160)+(int)((rng>>16)%21)-10;
+        for(unsigned c=0;c<3;++c)canvas.pixels[3*(y*W+x)+c]=257*value;
+    }
+    FilmRecipe recipe=film_default_recipe();recipe.sharpness=5;recipe.aspect=FILM_1_1;
+    FilmImage a={0},b={0};
+    FilmDevelopOptions guard={.grain_noise_budget=true};
+    assert(film_develop_canvas_render(&canvas,&recipe,NULL,false,&a)==FILM_OK);
+    assert(film_develop_canvas_render(&canvas,&recipe,&guard,false,&b)==FILM_OK);
+    double ordinary=0,protected=0,edge_diff=0;
+    unsigned n=0;
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+        unsigned i=(y*W+x)*3;
+        if(x==W/2-1||x==W/2){edge_diff+=abs((int)a.pixels[i]-b.pixels[i]);continue;}
+        int base=x<W/2?100:160;
+        int u=(int)a.pixels[i]-base,v=(int)b.pixels[i]-base;
+        ordinary+=u*u;protected+=v*v;++n;
+    }
+    printf("Sharp +5 flat-patch RMS %.3f -> %.3f; edge response difference %.3f codes\n",
+           sqrt(ordinary/n),sqrt(protected/n),edge_diff/(2*H));
+    assert(protected<ordinary*.93 && edge_diff/(2*H)<2);
+    film_image_free(&a);film_image_free(&b);
+    recipe.sharpness=-5;
+    assert(film_develop_canvas_render(&canvas,&recipe,NULL,false,&a)==FILM_OK);
+    assert(film_develop_canvas_render(&canvas,&recipe,&guard,false,&b)==FILM_OK);
+    assert(!memcmp(a.pixels,b.pixels,N*3));
+    film_image_free(&a);film_image_free(&b);film_develop_canvas_free(&canvas);
+}
 int main(void)
 {
     uint64_t us[3][2]={{3000,1000},{90000,1000},{4000,2000}};
@@ -254,5 +348,5 @@ int main(void)
     assert(film_cost_summary(us,&ratio,&saved)&&ratio<1&&saved==-2);
     us[1][1]=0;
     assert(!film_cost_summary(us,&ratio,&saved));
-    bad_pixels();layout();grain_and_pair();grain_budget();return 0;
+    bad_pixels();layout();grain_and_pair();grain_budget();scale_energy_and_exposure();sharpen_before_grain();return 0;
 }

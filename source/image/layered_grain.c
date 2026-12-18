@@ -93,8 +93,11 @@ FilmStatus film_grain_layered(FilmImage *im,const FilmLayeredGrain *p,const Film
  * noise residual that rejects a planar ramp. Use the quieter quartile of
  * 8x8 blocks in each tone band; reject blocks with varying 4x4 means,
  * clipping or too little evidence rather than spending grain on detail. */
-static void residual_budget(const FilmImage *im, float out[3])
+void film_grain_noise_variance(const FilmImage *im, float out[3])
 {
+    if(!out)return;
+    out[0]=out[1]=out[2]=0;
+    if(!im||!im->pixels||im->format!=FILM_RGB24||!film_image_bytes(im->width,im->height,im->format))return;
     unsigned hist[3][32]={{0}},count[3]={0};
     unsigned sx=8*((im->width+511)/512),sy=8*((im->height+511)/512);
     for(unsigned y=0;y+8<=im->height;y+=sy) for(unsigned x=0;x+8<=im->width;x+=sx){
@@ -132,15 +135,20 @@ static void residual_budget(const FilmImage *im, float out[3])
     }
 }
 
+float film_grain_noise_at(float code,const float budget[3])
+{
+    float pos=clamp(code*3-.5f,0,2);
+    unsigned band=pos>=1?1:0;
+    float t=pos-band;
+    return budget[band]*(1-t)+budget[band+1]*t;
+}
+
 static float grain_sigma(float l,float code,float rms,const FilmLayeredGrain *p,const float budget[3])
 {
     float response=p->shadow*(1-code)*(1-code)+p->mid*2*code*(1-code)+p->highlight*code*code;
     float target=fminf(p->amount*rms/255*response,fminf(code,1-code)*.5f);
     if(p->noise_budget){
-        float pos=clamp(code*3-.5f,0,2);
-        unsigned band=pos>=1?1:0;
-        float t=pos-band;
-        float residual=budget[band]*(1-t)+budget[band+1]*t;
+        float residual=film_grain_noise_at(code,budget);
         if(residual>0)target=sqrtf(fmaxf(0,target*target-residual));
     }
     float slope_l=l<=.0031308f?12.92f*l:(code+.055f)/2.4f;
@@ -186,7 +194,7 @@ FilmStatus film_grain_layered_mix(FilmImage *im,const FilmLayeredGrain *p,const 
     float *planes=mix?calloc(count*3,sizeof(float)):NULL,*noise=mix?calloc(count,sizeof(float)):NULL;
     if(mix&&(!planes||!noise)){free(planes);free(noise);return FILM_NOMEM;}
     float budget[3]={0};
-    if(p->noise_budget&&p->amount)residual_budget(im,budget);
+    if(p->noise_budget&&p->amount)film_grain_noise_variance(im,budget);
     float scale=(float)im->width/p->reference_width*p->size;
     for (unsigned y=0;y<im->height;++y) for (unsigned x=0;x<im->width;++x) {
         uint8_t *pixel=im->pixels+((size_t)y*im->width+x)*3;
@@ -272,7 +280,7 @@ FilmStatus film_grain_response_prepare(const FilmImage *im,const FilmLayeredGrai
         norms[i]=sqrtf(1+weight[i]*weight[i]+wc*wc);
     }
     float budget[3]={0};
-    if(p->noise_budget&&p->amount)residual_budget(im,budget);
+    if(p->noise_budget&&p->amount)film_grain_noise_variance(im,budget);
     float scale=(float)im->width/p->reference_width*p->size;
     for(unsigned y=0;y<im->height;++y)for(unsigned x=0;x<im->width;++x){
         size_t i=(size_t)y*im->width+x;const uint8_t *pixel=im->pixels+3*i;

@@ -187,6 +187,23 @@ class DarkroomEngine(unittest.TestCase):
             self.run_engine(first, rejected, *grain, error="read grain seed record: corrupt")
             self.assertFalse(rejected.exists())
 
+    def test_raw_halation_and_noise_aware_output_order(self):
+        source = DATA / "rolls/ROLL0008.DNG"
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            base = ("--isp", "shot-wb-ccm", "--ev", "2", "--denoise", ".6", "--sharpness", "5",
+                    "--grain", ".55", "--grain-profile", str(ROOT / "romfs/grain/medium.f3g"))
+            for name, options in (
+                ("plain", ()), ("glow", ("--halation",)),
+                ("guarded", ("--halation", "--grain-noise-budget")),
+                ("again", ("--halation", "--grain-noise-budget")),
+            ):
+                self.run_engine(source, out / f"{name}.jpg", *base, *options)
+            images = {p.stem:hashlib.sha256(p.read_bytes()).digest() for p in out.glob("*.jpg")}
+            self.assertNotEqual(images["plain"], images["glow"])
+            # A quiet chart can legitimately have no residual-noise compensation.
+            self.assertEqual(images["guarded"], images["again"])
+
     def test_invalid_inputs_cannot_publish_images(self):
         source = DATA / "rolls/ROLL0008.DNG"
         with TemporaryDirectory() as tmp:
@@ -196,6 +213,7 @@ class DarkroomEngine(unittest.TestCase):
             bad.write_bytes(source.read_bytes()[:80])
             self.run_engine(bad, jpeg, error="read 3DS RAW DNG")
             self.run_engine(source, jpeg, "--ev", "nan", error="Usage:")
+            self.run_engine(source, jpeg, "--sharpness", "1.5", error="Usage:")
             self.run_engine(source, jpeg, "--color", "1.01", error="Usage:")
             self.run_engine(source, jpeg, "--curve-mid", "-2", error="Usage:")
             self.run_engine(source, jpeg, "--post-ev", "inf", error="Usage:")

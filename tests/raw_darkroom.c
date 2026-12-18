@@ -1,4 +1,5 @@
 #include "raw_darkroom.h"
+#include "color_encoding.h"
 #include "darkroom.h"
 #include "layered_grain.h"
 #include "film_runtime_contract.h"
@@ -363,6 +364,56 @@ static void joint_color_protection(void)
     film_develop_canvas_free(&a);film_develop_canvas_free(&b);
     puts("PASS joint EV/curve/Color retains highlight steps and protects lifted near-neutral shadows");
 }
+static float energy_delta(const FilmDevelopCanvas *a,const FilmDevelopCanvas *b,unsigned x,unsigned y,unsigned c)
+{
+    size_t i=3*((size_t)y*a->width+x)+c;
+    return film_srgb_decode_component(a->pixels[i]/65535.f)-film_srgb_decode_component(b->pixels[i]/65535.f);
+}
+
+static void halation_ev(void)
+{
+    enum {W=64,H=64};
+    FilmRgb pixels[W*H],saved[W*H];
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+        float v=(x>=32&&x<36&&y>=32&&y<36)?.55f:.02f;
+        pixels[y*W+x]=(FilmRgb){v,v,v};
+    }
+    memcpy(saved,pixels,sizeof pixels);
+    FilmRawScene scene={W,H,pixels};
+    FilmRecipe recipe=film_default_recipe();
+    FilmDevelopOptions off={.raw_shoulder=.72f},on=off;
+    on.halation=true;
+    float previous=0;
+    for(int ev=-2;ev<=3;++ev){
+        FilmDevelopCanvas a={0},b={0};
+        recipe.input_tone.value[FILM_TONE_EV]=ev;
+        assert(film_raw_scene_grade(&scene,&recipe,NULL,&on,&a)==FILM_OK);
+        assert(film_raw_scene_grade(&scene,&recipe,NULL,&off,&b)==FILM_OK);
+        float red=energy_delta(&a,&b,29,34,0);
+        if(ev<=0)assert(!memcmp(a.pixels,b.pixels,W*H*3*sizeof(uint16_t)));
+        else {
+            assert(red>previous+.0002f && red<.02f);
+            assert(fabsf(energy_delta(&a,&b,38,34,0)-red)<.0001f);
+            assert(fabsf(energy_delta(&a,&b,29,34,1)/red-.27f)<.015f);
+            assert(fabsf(energy_delta(&a,&b,29,34,2)/red-.06f)<.015f);
+            assert(energy_delta(&a,&b,26,34,0)>0&&energy_delta(&a,&b,26,34,0)<red);
+            assert(energy_delta(&a,&b,15,34,0)==0);
+        }
+        printf("RAW glow at EV %+d: neighboring red linear delta %.6f\n",ev,red);
+        previous=red;
+        film_develop_canvas_free(&a);film_develop_canvas_free(&b);
+    }
+    assert(!memcmp(pixels,saved,sizeof pixels));
+    /* A corner light doesn't replicate outside the image or reach opposite sides. */
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+        float v=(x<4&&y<4)?2:.02f;
+        pixels[y*W+x]=(FilmRgb){v,v,v};
+    }
+    assert(film_raw_scene_halation(pixels,W,H)==FILM_OK);
+    assert(pixels[5].r>.02f&&pixels[5].r<.04f&&pixels[5*W].r==pixels[5].r);
+    assert(pixels[W*H-1].r==.02f);
+}
+
 static void grade(void)
 {
     FilmRawPrepared prepared={16,12,calloc(192,sizeof(FilmRgb))};assert(prepared.pixels);
@@ -675,4 +726,4 @@ static void meter_and_cache(void)
     }
 }
 
-int main(void){exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();joint_color_protection();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+int main(void){exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();joint_color_protection();halation_ev();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}

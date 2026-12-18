@@ -232,6 +232,7 @@ FilmStatus film_crop_rect(unsigned width, unsigned height, FilmAspect aspect, Fi
 FilmStatus film_scaled_dims(unsigned width, unsigned height, FilmScale scale, unsigned *w, unsigned *h);
 FilmStatus film_resize(const FilmImage *source, unsigned width, unsigned height, FilmFilter filter, FilmImage *out);
 FilmStatus film_sharpen(FilmImage *image, int level);
+FilmStatus film_sharpen_noise_aware(FilmImage *image, int level);
 FilmStatus film_composition_rect(unsigned width, unsigned height, const FilmRecipe *recipe, FilmRect *out);
 FilmStatus film_composition_percent(FilmRecipe *recipe, unsigned width, unsigned height, int direction);
 FilmStatus film_composition_pan(FilmRecipe *recipe, unsigned width, unsigned height, int dx, int dy);

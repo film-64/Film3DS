@@ -16,7 +16,7 @@ static int usage(FILE *out)
     fputs("Usage: film-darkroom INPUT.DNG NEW.JPG [--isp off|shot-wb|shot-wb-ccm|trial|auto]\n"
           "       [--raw-profile FILE.f3isp] [--meter | --match-preview FILE.F3Y] [--ev EV] [--denoise 0..1]\n"
           "       [--post-ev EV] [--color -1..1] [--curve-shadows -1..1]\n"
-          "       [--curve-mid -1..1] [--curve-high -1..1]\n"
+          "       [--curve-mid -1..1] [--curve-high -1..1] [--halation] [--sharpness -5..5]\n"
           "       [--lut FILE.cube] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
           "       [--grain 0..1 --grain-profile FILE.f3g] [--grain-noise-budget] [--recover-highlights]\n"
           "       film-darkroom --set-grain-seed INPUT.DNG 2..4294967295\n",out);
@@ -70,6 +70,7 @@ int main(int argc,char **argv)
     int isp=0;
     for(int i=3;i<argc;i++){
         const char *opt=argv[i];
+        if(!strcmp(opt,"--halation")){preset.halation=true;continue;}
         if(!strcmp(opt,"--grain-noise-budget")){preset.grain_noise_budget=true;continue;}
         if(!strcmp(opt,"--recover-highlights")){recover_highlights=true;continue;}
         if(!strcmp(opt,"--meter")){preset.shot_curve_mode=3;continue;}
@@ -83,7 +84,11 @@ int main(int argc,char **argv)
         else if(!strcmp(opt,"--lut"))lut_path=arg;
         else if(!strcmp(opt,"--match-preview"))preview_path=arg;
         else if(!strcmp(opt,"--grain-profile"))grain_path=arg;
-        else if(!strcmp(opt,"--grain")){
+        else if(!strcmp(opt,"--sharpness")){
+            float value;
+            if(!number(arg,&value)||value < -5||value > 5||value!=truncf(value))return usage(stderr);
+            preset.recipe.sharpness=(int)value;
+        }else if(!strcmp(opt,"--grain")){
             if(!number(arg,&preset.recipe.grain_amount)||preset.recipe.grain_amount<0||preset.recipe.grain_amount>1)
                 return usage(stderr);
         }
