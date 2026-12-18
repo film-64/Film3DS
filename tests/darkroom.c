@@ -82,6 +82,8 @@ static void preset_controls(void)
     }
     assert(film_darkroom_adjust_preset(&p, DARKROOM_SIZE, 1) && p.recipe.scale == FILM_150);
     assert(film_darkroom_adjust_preset(&p, DARKROOM_GRAIN_BACKEND, 1) && p.grain_gpu);
+    assert(film_darkroom_adjust_preset(&p, DARKROOM_GRAIN_BUDGET, 1) && p.grain_noise_budget);
+    assert(film_darkroom_adjust_preset(&p, DARKROOM_GRAIN_BUDGET, -1) && !p.grain_noise_budget);
     assert(film_darkroom_adjust_preset(&p, DARKROOM_HALATION, -1) && p.halation);
     assert(!film_darkroom_adjust_preset(&p, DARKROOM_SAVE_PRESET, 1));
 }

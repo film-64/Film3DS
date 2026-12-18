@@ -362,7 +362,7 @@ CONTRACT_MATRIX = {
         development_effects=False),
     "film-darkroom/v1": dict(
         controls=("RAW_calibration","RAW_shadows","RAW_midtones","RAW_highlights","RAW_shoulder","RAW_local", "aspect", "composition_percent", "size", "WB_kelvin", "WB_shift", "LUT", "exposure", "H", "M", "S",
-            "grain", "saturation", "sharpness", "resampling", "halation", "chroma_denoise", "grain_size", "grain_shadow", "grain_mid", "grain_highlight", "grain_backend"),
+            "grain", "saturation", "sharpness", "resampling", "halation", "chroma_denoise", "grain_size", "grain_shadow", "grain_mid", "grain_highlight", "grain_backend", "grain_noise_budget"),
         curve_levels=tuple(range(-5, 6)), effects="develop_only", legacy_recipes=True,
         raw_format="DNG_lossless_RAW_with_standard_digest_legacy_F3S_read_compatibility",grain_backend="explicit_CPU_or_GPU_no_silent_fallback",
         camera_calls=False, look_switch="asset_only_preserve_current_adjustments",
@@ -376,6 +376,8 @@ CONTRACT_MATRIX = {
         curve_black_push=.025, curve_white_push=.025,
         curve_zero="exact_bypass", curve_parameter_storage="output_tone_v5",
         sharpness="after_resize_before_grain",
+        grain_noise_budget="opt_in_RAW_post_resize_residual_variance_in_CPU_and_GPU_response",
+        grain_seed="F3GS_v1_read_only_per_original_CRC_or_legacy_seed_derivation",
         white_balance="Planck_CIE1931_Bradford_to_D65_before_LUT",
         wb_kelvin=(1000, 10000), wb_shift=(-9,9), wb_shift_ev_step=1/12,
         preview="one_A_grade_canvas_one_processed_output_reused_inside_full_frame_composition_view", preview_writes=False,

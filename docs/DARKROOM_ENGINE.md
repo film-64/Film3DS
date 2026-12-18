@@ -70,3 +70,20 @@ build/film-darkroom "$d/rolls/ROLL0008.DNG" grade.jpg --isp shot-wb-ccm \
 `--color` 控制最后的 Color。输出曲线和 Color 并用时，延伸并平滑压缩超白，
 不把有区分度的高光裁成一块白；正 Color 不放大原本接近中性的暗部色偏。
 这两项处理已经进入共用预览/导出代码，不是传感器高光重建或原厂 ISP 校正。
+
+## 颗粒余噪控制与逐片种子（28–30）
+
+`Grain noise budget`（3DS 暗房菜单）和 `--grain-noise-budget`（主机）默认关闭，
+开启后从上颗粒前的 RAW 成片估计各色调的残余亮度方差，CPU/GPU 只补足目标颗粒的剩余额度。
+不改变 RAW 降噪步骤，也不是相机增益标定。3DS 预设用 F3DP v3 保存开启状态，关闭的预设仍用 v2。
+
+```sh
+build/film-darkroom --set-grain-seed "$d/rolls/ROLL0008.DNG" 123456789
+build/film-darkroom "$d/rolls/ROLL0008.DNG" grain.jpg --isp shot-wb-ccm \
+  --grain .6 --grain-profile romfs/grain/medium.f3g --grain-noise-budget
+```
+
+请在工作副本上运行第一行。它只创建同名 `.F3GS` 文件，不改原片，也不覆盖已有记录。
+将侧车随原片一起复制到 3DS 的原片目录，逐张和批量显影都读取同一个固定种子。
+侧车不存在时沿用旧种子派生；记录截断、损坏或不属于这张原片时，有颗粒的显影会报错而不出片。
+种子一致不表示不同缩放、显影配方或 CPU/GPU 路径逐像素相同。

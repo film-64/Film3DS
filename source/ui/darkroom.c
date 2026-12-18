@@ -15,7 +15,7 @@ const char *film_darkroom_label(FilmDarkroomRow row)
         "Aspect ratio", "Composition", "Image size", "White balance", "WB shift", "Film sim", "Exposure", "Highlights",
         "Midtones", "Shadows", "Grain effect", "Grain type", "Color",
         "Sharpness", "LUT strength", "Resampling", "Halation",
-        "Grain size","Grain shadows","Grain midtones","Grain highlights","Grain backend","Denoise","RAW ISP","RAW curve","RAW shadows","RAW midtones","RAW highlights","RAW shoulder","RAW local exposure","save-lut"
+        "Grain size","Grain shadows","Grain midtones","Grain highlights","Grain backend","Denoise","RAW ISP","RAW curve","RAW shadows","RAW midtones","RAW highlights","RAW shoulder","RAW local exposure","Grain noise budget","save-lut"
     };
     return (unsigned)row < DARKROOM_ROW_COUNT ? labels[row] : "";
 }
@@ -97,6 +97,7 @@ bool film_darkroom_adjust_preset(FilmDarkroomPreset *p, FilmDarkroomRow row, int
     switch (row) {
     case DARKROOM_GRAIN_KIND: p->grain = (p->grain + FILM_GRAIN_COUNT + step) % FILM_GRAIN_COUNT; break;
     case DARKROOM_GRAIN_BACKEND: p->grain_gpu = !p->grain_gpu; break;
+    case DARKROOM_GRAIN_BUDGET: p->grain_noise_budget = !p->grain_noise_budget; break;
     case DARKROOM_HALATION: p->halation = !p->halation; break;
     case DARKROOM_GRAIN_SIZE: p->grain_size = fminf(4, fmaxf(.25f, p->grain_size + step*.25f)); break;
     case DARKROOM_GRAIN_SHADOW: p->grain_shadow = fminf(2, fmaxf(0, p->grain_shadow + step*.1f)); break;
@@ -159,6 +160,7 @@ FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *p, const FilmRawScene
     *recipe = p->recipe;
     *options = (FilmDevelopOptions){
         .adaptive_grain=true, .layered_grain=true, .grain=p->grain, .halation=p->halation,
+        .grain_noise_budget=scene && p->grain_noise_budget,
         .grain_size=p->grain_size, .grain_shadow=p->grain_shadow,
         .grain_mid=p->grain_mid, .grain_highlight=p->grain_highlight,
         .raw_shadows=p->raw_shadows, .raw_midtones=p->raw_midtones,
@@ -396,9 +398,16 @@ FilmStatus film_darkroom_prepare_original(const char *originals, const char *pre
         if (shot && status != FILM_OK) room->failure_phase = "Shot reference";
         if (shot && status == FILM_OK && resident_reference) *resident_reference = reference;
     }
-    if (status == FILM_OK && grain)
-        frame->recipe.grain_seed = film_grain_seed(frame->recipe.grain_seed,
-            pair.source_crc, id);
+    if (status == FILM_OK && grain) {
+        if (raw) {
+            char original[512];
+            status = film_roll_original_path(original, sizeof original, originals, id);
+            if (status == FILM_OK)
+                status = film_grain_seed_resolve(original, pair.source_crc, id,
+                    frame->recipe.grain_seed, &frame->recipe.grain_seed);
+            if (status != FILM_OK) room->failure_phase = "Grain seed record";
+        } else frame->recipe.grain_seed = film_grain_seed(frame->recipe.grain_seed, pair.source_crc, id);
+    }
     return status;
 }
 

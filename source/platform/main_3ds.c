@@ -1483,6 +1483,7 @@ static void darkroom_value(FilmDarkroomRow row, char *value, size_t size)
         break;
     case DARKROOM_RAW_LOCAL:snprintf(value,size,"%.0f%%",app.settings.raw_local*100);break;
     case DARKROOM_DENOISE:snprintf(value,size,"%.0f%%",app.settings.chroma_denoise*100);break;
+    case DARKROOM_GRAIN_BUDGET:snprintf(value,size,"%s",app.settings.grain_noise_budget?"On":"Off");break;
     case DARKROOM_GRAIN_SIZE:snprintf(value,size,"%.2fx",app.settings.grain_size);break;
     case DARKROOM_GRAIN_SHADOW:snprintf(value,size,"%.1f",app.settings.grain_shadow);break;
     case DARKROOM_GRAIN_MID:snprintf(value,size,"%.1f",app.settings.grain_mid);break;

@@ -198,6 +198,53 @@ static void grain_and_pair(void)
     film_image_free(&inset);film_frame_free(&frame);
     printf("PASS deterministic 3-scale masks, 254px boundaries, seed/size changes, single grain pass, composition/output and JPEG identity; software affine max error=%u/255\n",maximum);
 }
+static void grain_budget(void)
+{
+    enum { W=128,H=128,N=W*H };
+    FilmImage input={0},old={0},balanced={0};
+    assert(film_image_alloc(&input,W,H,FILM_RGB24)==FILM_OK);
+    assert(film_image_alloc(&old,W,H,FILM_RGB24)==FILM_OK);
+    assert(film_image_alloc(&balanced,W,H,FILM_RGB24)==FILM_OK);
+    float *planes=malloc(N*3*sizeof *planes),*sigma=malloc(N*sizeof *sigma);
+    uint8_t *tone=malloc(N);
+    assert(planes&&sigma&&tone);
+    FilmGrainProfile profile={0};
+    for(unsigned i=0;i<9;++i){profile.code[i]=i*31.875f;profile.rms[i]=12;}
+    FilmLayeredGrain p={.amount=.8f,.size=1,.coarse=.5f,.shadow=1,.mid=1,.highlight=1,
+        .reference_width=W,.seed=1234};
+    uint32_t rng=UINT32_C(16284637);
+    for(unsigned level=0;level<=2;++level){
+        for(unsigned i=0;i<N;++i){
+            rng=rng*UINT32_C(1664525)+UINT32_C(1013904223);
+            int residual=(int)((rng>>16)%15)-7;
+            int v=128+(int)level*residual;
+            memset(input.pixels+3*i,v,3);
+        }
+        memcpy(old.pixels,input.pixels,3*N);memcpy(balanced.pixels,input.pixels,3*N);
+        p.noise_budget=false;
+        assert(film_grain_layered(&old,&p,&profile)==FILM_OK);
+        p.noise_budget=true;
+        assert(film_grain_layered(&balanced,&p,&profile)==FILM_OK);
+        assert(film_grain_response_prepare(&input,&p,&profile,NULL,planes,sigma,tone)==FILM_OK);
+        float before=0,after=0,mean_delta=0;
+        unsigned error=0;
+        for(unsigned i=0;i<N;++i){
+            int a=(int)old.pixels[3*i]-128,b=(int)balanced.pixels[3*i]-128;
+            before+=a*a;after+=b*b;mean_delta+=b-(input.pixels[3*i]-128);
+            uint8_t mask[5];
+            assert(film_grain_gpu_masks(planes+3*i,sigma[i],tone[i],mask)==FILM_OK);
+            int diff=abs((int)compose(input.pixels[3*i],mask)-balanced.pixels[3*i]);
+            if((unsigned)diff>error)error=(unsigned)diff;
+        }
+        assert(error<=5 && fabsf(mean_delta/N)<1.2f);
+        if(level==0)assert(!memcmp(old.pixels,balanced.pixels,3*N));
+        else assert(after<(level==1?.97f:.91f)*before);
+        printf("Noise budget level %u: total RMS %.3f -> %.3f; software GPU max diff=%u/255\n",
+            level,sqrtf(before/N),sqrtf(after/N),error);
+    }
+    free(planes);free(sigma);free(tone);
+    film_image_free(&input);film_image_free(&old);film_image_free(&balanced);
+}
 int main(void)
 {
     uint64_t us[3][2]={{3000,1000},{90000,1000},{4000,2000}};
@@ -207,5 +254,5 @@ int main(void)
     assert(film_cost_summary(us,&ratio,&saved)&&ratio<1&&saved==-2);
     us[1][1]=0;
     assert(!film_cost_summary(us,&ratio,&saved));
-    bad_pixels();layout();grain_and_pair();return 0;
+    bad_pixels();layout();grain_and_pair();grain_budget();return 0;
 }

@@ -6,6 +6,7 @@
 #include "raw_darkroom.h"
 
 #include <errno.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,8 @@ static int usage(FILE *out)
           "       [--post-ev EV] [--color -1..1] [--curve-shadows -1..1]\n"
           "       [--curve-mid -1..1] [--curve-high -1..1]\n"
           "       [--lut FILE.cube] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
-          "       [--grain 0..1 --grain-profile FILE.f3g] [--recover-highlights]\n",out);
+          "       [--grain 0..1 --grain-profile FILE.f3g] [--grain-noise-budget] [--recover-highlights]\n"
+          "       film-darkroom --set-grain-seed INPUT.DNG 2..4294967295\n",out);
     return out==stdout?0:2;
 }
 
@@ -37,9 +39,26 @@ static int choice(const char *arg,const char *const *values,unsigned size)
     return -1;
 }
 
+static int set_grain_seed(const char *original,const char *digits)
+{
+    for(const char *p=digits;*p;++p)if(*p<'0'||*p>'9')return usage(stderr);
+    errno=0;
+    uintmax_t seed=strtoumax(digits,NULL,10);
+    if(errno||seed<2||seed>UINT32_MAX)return usage(stderr);
+    FilmFrame frame={0};
+    FilmStatus status=film_frame_read(original,&frame);
+    if(status==FILM_OK&&frame.source.format!=FILM_RAW10_RGGB)status=FILM_UNSUPPORTED;
+    if(status==FILM_OK)status=film_grain_seed_create(original,film_roll_frame_crc(&frame),(uint32_t)seed);
+    film_frame_free(&frame);
+    if(status==FILM_OK)printf("Saved per-photo grain seed %" PRIuMAX "\n",seed);
+    else fprintf(stderr,"create grain seed record: %s\n",film_status_name(status));
+    return status==FILM_OK?0:1;
+}
+
 int main(int argc,char **argv)
 {
     if(argc==2&&!strcmp(argv[1],"--help"))return usage(stdout);
+    if(argc>1&&!strcmp(argv[1],"--set-grain-seed"))return argc==4?set_grain_seed(argv[2],argv[3]):usage(stderr);
     if(argc<3)return usage(stderr);
     static const char *const modes[]={"off","shot-wb","shot-wb-ccm","trial","auto"};
     static const unsigned ids[]={0,FILM_SHOT_WB_ONLY,FILM_REGISTER_WB,FILM_CCM_TRIAL,FILM_AUTO_BALANCE};
@@ -51,6 +70,7 @@ int main(int argc,char **argv)
     int isp=0;
     for(int i=3;i<argc;i++){
         const char *opt=argv[i];
+        if(!strcmp(opt,"--grain-noise-budget")){preset.grain_noise_budget=true;continue;}
         if(!strcmp(opt,"--recover-highlights")){recover_highlights=true;continue;}
         if(!strcmp(opt,"--meter")){preset.shot_curve_mode=3;continue;}
         if(++i==argc)return usage(stderr);
@@ -152,7 +172,11 @@ int main(int argc,char **argv)
         if(file&&fclose(file)&&status==FILM_OK)status=FILM_IO;
         options.grain_profile=&grain_profile;
         options.grain_renderer=film_grain_layered_texture;
-        frame.recipe.grain_seed=film_grain_seed(frame.recipe.grain_seed,film_roll_frame_crc(&frame),0);
+        if(status==FILM_OK){
+            phase="read grain seed record";
+            status=film_grain_seed_resolve(argv[1],film_roll_frame_crc(&frame),0,
+                frame.recipe.grain_seed,&frame.recipe.grain_seed);
+        }
     }
     if(status==FILM_OK){
         status=film_darkroom_render_output(&room,&frame,&scene,lut_path?&lut:NULL,&options);

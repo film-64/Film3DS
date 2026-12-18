@@ -342,7 +342,7 @@ static FilmStatus preset_record(uint8_t data[PRESET_BYTES], const FilmDarkroomPr
     pack_recipe(data, 6, &preset->recipe);
     uint8_t *options = data + PRESET_OPTIONS;
     options[0] = preset->grain;
-    options[1] = preset->halation | (preset->grain_gpu << 1);
+    options[1] = preset->halation | (preset->grain_gpu << 1) | (preset->grain_noise_budget << 2);
     options[2] = preset->raw_calibration;
     options[3] = preset->shot_curve_mode;
     for (unsigned i = 0; i < sizeof values / sizeof *values; ++i) {
@@ -375,16 +375,17 @@ typedef struct {
 static FilmStatus decode_preset_record(const uint8_t data[PRESET_BYTES], PresetSlot *slot)
 {
     uint32_t version = get32(data + 4), generation = get32(data + 8);
-    if (memcmp(data, "F3DP", 4) || (version != 1 && version != 2) ||
-        (version == 2 && !generation) ||
+    if (memcmp(data, "F3DP", 4) || (version < 1 || version > 3) ||
+        (version >= 2 && !generation) ||
         get32(data + PRESET_BYTES - 4) != ~crc32(UINT32_MAX, data, PRESET_BYTES - 4)) return FILM_CORRUPT;
     FilmDarkroomPreset preset = {0};
     if (unpack_recipe(data, 6, &preset.recipe) != FILM_OK) return FILM_CORRUPT;
     const uint8_t *options = data + PRESET_OPTIONS;
     preset.grain = options[0];
-    if (options[1] > 3) return FILM_CORRUPT;
+    if (options[1] > (version >= 3 ? 7 : 3)) return FILM_CORRUPT;
     preset.halation = options[1] & 1;
     preset.grain_gpu = options[1] & 2;
+    preset.grain_noise_budget = options[1] & 4;
     /* Only verified legacy records may carry retired manual profiles. */
     preset.raw_calibration = (options[2]==1 || options[2]==2) ? 0 : options[2];
     preset.shot_curve_mode = options[3];
@@ -397,7 +398,7 @@ static FilmStatus decode_preset_record(const uint8_t data[PRESET_BYTES], PresetS
         if (!preset_value_valid(i, *values[i])) return FILM_CORRUPT;
     }
     film_darkroom_preset_normalize(&preset);
-    slot->generation = version == 2 ? generation : 0;
+    slot->generation = version >= 2 ? generation : 0;
     slot->preset = preset;
     return FILM_OK;
 }
@@ -472,7 +473,7 @@ FilmStatus film_darkroom_preset_write(const char *path, const FilmDarkroomPreset
     unsigned inactive = newest == 0 ? 1 : 0;
     uint32_t generation = newest < 0 ? 0 : slots[newest].generation;
     if (generation == UINT32_MAX) return FILM_STATE;
-    put32(data + 4, 2);
+    put32(data + 4, portable.grain_noise_budget ? 3 : 2);
     put32(data + 8, generation + 1);
     put32(data + PRESET_BYTES - 4, ~crc32(UINT32_MAX, data, PRESET_BYTES - 4));
 

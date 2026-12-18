@@ -5,6 +5,7 @@ typedef struct FilmLayeredGrain {
     float amount,size,coarse,shadow,mid,highlight;
     unsigned reference_width;
     uint32_t seed;
+    bool noise_budget;
 } FilmLayeredGrain;
 typedef struct FilmGrainTexture { unsigned side;float code[9];int16_t *pixels; } FilmGrainTexture;
 typedef FilmStatus (*FilmGrainMixer)(unsigned,unsigned,const float *,float *);

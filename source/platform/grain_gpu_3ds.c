@@ -339,7 +339,7 @@ static FilmStatus canvas_output(const FilmDevelopCanvas *canvas,const FilmRecipe
     FilmLayeredGrain p={.amount=recipe->grain_amount,.size=options->grain_size,
         .coarse=options->grain==FILM_GRAIN_FINE?.2f:options->grain==FILM_GRAIN_COARSE?.8f:.5f,
         .shadow=options->grain_shadow,.mid=options->grain_mid,.highlight=options->grain_highlight,
-        .reference_width=crop.width,.seed=recipe->grain_seed};
+        .reference_width=crop.width,.seed=recipe->grain_seed,.noise_budget=options->grain_noise_budget};
     if(s==FILM_OK&&grain)s=film_grain_response_prepare(&result,&p,options->grain_profile,
         options->grain_texture,gpu_workspace.planes,gpu_workspace.sigma,gpu_workspace.response_code);
     if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - response_started;
@@ -383,7 +383,7 @@ FilmStatus film_3ds_lab_output(const FilmDevelopCanvas *canvas,const FilmRecipe 
         FilmLayeredGrain p={.amount=recipe->grain_amount,.size=options->grain_size,
             .coarse=options->grain==FILM_GRAIN_FINE?.2f:options->grain==FILM_GRAIN_COARSE?.8f:.5f,
             .shadow=options->grain_shadow,.mid=options->grain_mid,.highlight=options->grain_highlight,
-            .reference_width=crop.width,.seed=recipe->grain_seed};
+            .reference_width=crop.width,.seed=recipe->grain_seed,.noise_budget=options->grain_noise_budget};
         s=film_grain_layered_texture(&tmp,&p,options->grain_profile,options->grain_texture);
     }
     options->output_timing->hybrid_cpu_ticks=svcGetSystemTick()-start;

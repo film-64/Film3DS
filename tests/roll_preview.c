@@ -207,6 +207,34 @@ static void preview(void)
         &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
     assert(key==0 && !memcmp(scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
 
+    /* The same cached or reopened original resolves the persisted absolute
+     * seed, independent of the selected preset. Old rolls keep derivation. */
+    preset.recipe.grain_amount=.5f;
+    preset.grain_noise_budget=true;
+    uint32_t source_crc=film_roll_frame_crc(&raw);
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
+    assert(prepared.recipe.grain_seed==film_grain_seed(preset.recipe.grain_seed,source_crc,1));
+    assert(prepared_options.grain_noise_budget);
+    assert(film_grain_seed_create(original,source_crc,42)==FILM_OK);
+    assert(film_grain_seed_create(original,source_crc,43)==FILM_STATE);
+    for(unsigned i=0;i<2;++i){
+        if(i){ film_raw_scene_free(&scene);key=0; }
+        preset.recipe.grain_seed+=1;
+        assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+            &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_OK);
+        assert(prepared.recipe.grain_seed==42 && prepared_options.grain_noise_budget);
+    }
+    char seed_file[512];snprintf(seed_file,sizeof seed_file,"%s/ROLL0001.F3GS",directory);
+    assert(unlink(seed_file)==0);
+    assert(film_grain_seed_create(original,source_crc^1,42)==FILM_OK);
+    assert(film_darkroom_prepare_original(directory,directory,&preparation,1,FILM_RAW10_RGGB,
+        &scene,&key,&preset,NULL,&prepared,&prepared_options)==FILM_CORRUPT);
+    assert(!strcmp(preparation.failure_phase,"Grain seed record"));
+    assert(unlink(seed_file)==0);
+    preset.recipe.grain_amount=0;
+    preset.grain_noise_budget=false;
+
     /* Both batch and interactive paths resolve Shot from the verified pair.
      * A resident fitted reference survives later edits without disk access. */
     preset.shot_curve_mode=1;

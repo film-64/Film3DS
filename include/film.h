@@ -116,6 +116,7 @@ typedef struct FilmDevelopOptions {
     const FilmGrainProfile *grain_profile;
     bool halation;
     bool layered_grain;
+    bool grain_noise_budget; /* Opt-in compensation for residual developed noise. */
     float grain_size,grain_shadow,grain_mid,grain_highlight;
     const struct FilmGrainTexture *grain_texture;
     FilmLayeredGrainRenderer grain_renderer;

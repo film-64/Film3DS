@@ -45,6 +45,56 @@ uint32_t film_roll_frame_crc(const FilmFrame *frame)
     put(levels+16,white);
     return legacy?crc:~update(~crc,levels,sizeof levels);
 }
+/* F3GS v1: magic, version, source CRC, absolute grain seed, record CRC.
+ * The original is never opened for writing. Keep portability across hosts
+ * and FAT by using the same no-replace publication as darkroom presets. */
+static FilmStatus seed_path(const char *original,char out[512])
+{
+    if(!original)return FILM_INVALID;
+    size_t n=strlen(original);
+    if(n>4&&(!strcasecmp(original+n-4,".DNG")||!strcasecmp(original+n-4,".F3S")))n-=4;
+    if(!n||n+sizeof ".F3GS">512)return FILM_INVALID;
+    memcpy(out,original,n);
+    memcpy(out+n,".F3GS",sizeof ".F3GS");
+    return FILM_OK;
+}
+
+FilmStatus film_grain_seed_resolve(const char *original,uint32_t crc,
+                                  unsigned id,uint32_t base,uint32_t *out)
+{
+    char name[512];
+    if(!out||seed_path(original,name)!=FILM_OK)return FILM_INVALID;
+    FILE *f=fopen(name,"rb");
+    if(!f){
+        if(errno!=ENOENT)return FILM_IO;
+        *out=film_grain_seed(base,crc,id);
+        return FILM_OK;
+    }
+    uint8_t bytes[20];
+    bool complete=fread(bytes,1,sizeof bytes,f)==sizeof bytes&&fgetc(f)==EOF;
+    bool io=ferror(f);
+    if(fclose(f)||io)return FILM_IO;
+    if(!complete||memcmp(bytes,"F3GS",4)||get(bytes+16)!=~update(UINT32_MAX,bytes,16))return FILM_CORRUPT;
+    if(get(bytes+4)!=1)return FILM_UNSUPPORTED;
+    if(get(bytes+8)!=crc||get(bytes+12)<2)return FILM_CORRUPT;
+    *out=get(bytes+12);
+    return FILM_OK;
+}
+
+FilmStatus film_grain_seed_create(const char *original,uint32_t crc,uint32_t seed)
+{
+    char name[512];
+    if(seed<2||seed_path(original,name)!=FILM_OK)return FILM_INVALID;
+    uint8_t bytes[20]={'F','3','G','S'};
+    put(bytes+4,1);put(bytes+8,crc);put(bytes+12,seed);
+    put(bytes+16,~update(UINT32_MAX,bytes,16));
+    FilmWrite write;
+    FilmStatus status=film_write_begin(&write,name);
+    if(status!=FILM_OK)return status;
+    status=fwrite(bytes,1,sizeof bytes,write.file)==sizeof bytes?FILM_OK:FILM_IO;
+    return film_write_end_new(&write,status);
+}
+
 static FilmStatus encoded(const char *name,uint8_t **data,size_t *bytes)
 {
     FILE *f=fopen(name,"rb");if(!f)return FILM_IO;

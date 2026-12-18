@@ -153,6 +153,40 @@ class DarkroomEngine(unittest.TestCase):
             self.run_engine(source, out / "on.jpg", "--isp", "shot-wb-ccm", "--recover-highlights")
             self.assertEqual((out / "off.jpg").read_bytes(), (out / "on.jpg").read_bytes())
 
+    def test_noise_budget_zero_grain_and_persistent_photo_seed(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            first, second = out / "first.DNG", out / "second.DNG"
+            for path, index in ((first, 8), (second, 7)):
+                path.write_bytes((DATA / f"rolls/ROLL{index:04d}.DNG").read_bytes())
+            original_hash = hashlib.sha256(first.read_bytes()).digest()
+            self.run_engine(first, out / "normal.jpg")
+            self.run_engine(first, out / "budget-zero.jpg", "--grain-noise-budget")
+            self.assertEqual((out / "normal.jpg").read_bytes(), (out / "budget-zero.jpg").read_bytes())
+            grain = ("--grain", ".6", "--grain-profile", str(ROOT / "romfs/grain/medium.f3g"))
+            self.run_engine(first, out / "legacy.jpg", *grain, "--grain-noise-budget")
+            cmd = [ENGINE, "--set-grain-seed", first, "123456789"]
+            created = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            self.assertEqual(created.returncode, 0, created.stderr)
+            sidecar = first.with_suffix(".F3GS")
+            record = sidecar.read_bytes()
+            self.assertEqual(record[:8], b"F3GS\x01\x00\x00\x00")
+            repeated = subprocess.run([*cmd[:-1], "9876"], capture_output=True, text=True, timeout=90)
+            self.assertNotEqual(repeated.returncode, 0)
+            self.assertEqual(sidecar.read_bytes(), record)
+            for i in (1, 2):
+                self.run_engine(first, out / f"saved-{i}.jpg", *grain, "--grain-noise-budget")
+            self.assertEqual((out / "saved-1.jpg").read_bytes(), (out / "saved-2.jpg").read_bytes())
+            self.assertNotEqual((out / "legacy.jpg").read_bytes(), (out / "saved-1.jpg").read_bytes())
+            self.assertEqual(hashlib.sha256(first.read_bytes()).digest(), original_hash)
+            second.with_suffix(".F3GS").write_bytes(record)
+            rejected = out / "wrong-source.jpg"
+            self.run_engine(second, rejected, *grain, error="read grain seed record: corrupt")
+            self.assertFalse(rejected.exists())
+            sidecar.write_bytes(record[:-1])
+            self.run_engine(first, rejected, *grain, error="read grain seed record: corrupt")
+            self.assertFalse(rejected.exists())
+
     def test_invalid_inputs_cannot_publish_images(self):
         source = DATA / "rolls/ROLL0008.DNG"
         with TemporaryDirectory() as tmp:

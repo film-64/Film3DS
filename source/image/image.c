@@ -501,7 +501,7 @@ static FilmStatus layered_render(FilmImage *image,const FilmRecipe *p,const Film
     FilmLayeredGrain grain={.amount=p->grain_amount,.size=o->grain_size,
         .coarse=o->grain==FILM_GRAIN_FINE?.2f:o->grain==FILM_GRAIN_COARSE?.8f:.5f,
         .shadow=o->grain_shadow,.mid=o->grain_mid,.highlight=o->grain_highlight,
-        .reference_width=reference_width,.seed=p->grain_seed};
+        .reference_width=reference_width,.seed=p->grain_seed,.noise_budget=o->grain_noise_budget};
     return o->grain_renderer(image,&grain,o->grain_profile,o->grain_texture);
 }
 

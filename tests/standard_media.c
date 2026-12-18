@@ -281,12 +281,14 @@ static void darkroom_preset_smoke(void)
     assert(!film_darkroom_preset_is_default(&preset));
     preset.recipe.white_balance = (FilmWhiteBalance){4200, 2, -1};
     preset.grain_size = 1.5f;
+    preset.grain_noise_budget = true;
     assert(film_darkroom_preset_write(preset_file, &preset, &detail) == FILM_OK);
     assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK);
     assert(!film_darkroom_preset_is_default(&readback) && readback.recipe.white_balance.kelvin == 4200 &&
            readback.recipe.white_balance.red == 2 && readback.recipe.white_balance.blue == -1 &&
            readback.recipe.grain_seed==preset.recipe.grain_seed &&
-           readback.raw_calibration == FILM_CCM_TRIAL && readback.grain_size == 1.5f && access(jpeg_file, F_OK) != 0);
+           readback.raw_calibration == FILM_CCM_TRIAL && readback.grain_size == 1.5f &&
+           readback.grain_noise_budget && access(jpeg_file, F_OK) != 0);
     write_text(alternate, "interrupted record");
     assert(film_darkroom_preset_read(preset_file, &readback) == FILM_OK && film_darkroom_preset_is_default(&readback));
     assert(film_darkroom_preset_write(preset_file, &preset, &detail) == FILM_OK);

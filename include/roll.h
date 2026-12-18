@@ -84,6 +84,11 @@ bool film_roll_export_name_valid(const char *);
 FilmStatus film_roll_delete_export(const char *directory, const char *name);
 FilmStatus film_roll_pair_verify(const FilmFrame *,const FilmRollPair *);
 FilmStatus film_roll_read_paired_frame(const char *, const FilmRollPair *, FilmFrame *);
+/* A portable per-DNG seed record (same basename, .F3GS). Missing records
+ * use the legacy base/CRC/id derivation. Corrupt or mismatched records fail. */
+FilmStatus film_grain_seed_resolve(const char *original, uint32_t crc,
+                                  unsigned roll_id, uint32_t base_seed, uint32_t *out);
+FilmStatus film_grain_seed_create(const char *original, uint32_t crc, uint32_t seed);
 FilmStatus film_roll_open_original(const char *, const char *, unsigned, FilmFrame *, FilmRollPair *);
 FilmStatus film_roll_prepare_catalog(const char *,const char *,const uint16_t *,unsigned,
     bool (*)(unsigned,unsigned,unsigned));

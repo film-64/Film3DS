@@ -1,4 +1,5 @@
 #include "layered_grain.h"
+#include "color_encoding.h"
 #include "film_runtime_contract.h"
 #include <math.h>
 #include <stdlib.h>
@@ -45,7 +46,6 @@ static float field(uint32_t seed,float x,float y)
             c*random_value(hash(seed,ix,iy+1))+d*random_value(hash(seed,ix+1,iy+1)))/sqrtf(a*a+b*b+c*c+d*d);
 }
 static const float decode8[256];
-static float encode(float x) {return x<=.0031308f?12.92f*x:1.055f*powf(x,1/2.4f)-.055f;}
 static float clamp(float x,float lo,float hi) {return fminf(fmaxf(x,lo),hi);}
 static bool valid(float x,float lo,float hi) {return isfinite(x)&&x>=lo&&x<=hi;}
 
@@ -88,18 +88,76 @@ static float texture_field(const FilmGrainTexture *t,uint32_t seed,float code,fl
 FilmStatus film_grain_layered(FilmImage *im,const FilmLayeredGrain *p,const FilmGrainProfile *profile)
 {return film_grain_layered_texture(im,p,profile,NULL);}
 
-static void density_pixel(uint8_t *pixel,const FilmLayeredGrain *p,const float *rms,float n)
+/* Residual variance in decoded image sRGB luma-code units, not a claim
+ * about RAW sensor DN. The 2x2 cross difference divided by 2 is a unit-gain
+ * noise residual that rejects a planar ramp. Use the quieter quartile of
+ * 8x8 blocks in each tone band; reject blocks with varying 4x4 means,
+ * clipping or too little evidence rather than spending grain on detail. */
+static void residual_budget(const FilmImage *im, float out[3])
+{
+    unsigned hist[3][32]={{0}},count[3]={0};
+    unsigned sx=8*((im->width+511)/512),sy=8*((im->height+511)/512);
+    for(unsigned y=0;y+8<=im->height;y+=sy) for(unsigned x=0;x+8<=im->width;x+=sx){
+        float q[4]={0},energy=0;
+        bool clipped=false;
+        for(unsigned j=0;j<8;j+=2) for(unsigned i=0;i<8;i+=2){
+            const uint8_t *p=im->pixels+((size_t)(y+j)*im->width+x+i)*3;
+            const uint8_t *below=p+3*im->width;
+            float a=255*film_srgb_encode_component(film_grain_linear_luma(p));
+            float b=255*film_srgb_encode_component(film_grain_linear_luma(p+3));
+            float c=255*film_srgb_encode_component(film_grain_linear_luma(below));
+            float d=255*film_srgb_encode_component(film_grain_linear_luma(below+3));
+            float low=fminf(fminf(a,b),fminf(c,d)),hi=fmaxf(fmaxf(a,b),fmaxf(c,d));
+            clipped|=low<3||hi>252;
+            float cross=.5f*(a-b-c+d);
+            energy+=cross*cross;
+            q[(j/4)*2+i/4]+=a+b+c+d;
+        }
+        float spread=fmaxf(fmaxf(q[0],q[1]),fmaxf(q[2],q[3]))-
+                     fminf(fminf(q[0],q[1]),fminf(q[2],q[3]));
+        if(clipped||spread>16*10.f||energy>=16*128.f)continue;
+        unsigned band=(unsigned)((q[0]+q[1]+q[2]+q[3])/(64*85.f));
+        if(band>=3)continue;
+        ++hist[band][(unsigned)(energy/(16*4.f))];
+        ++count[band];
+    }
+    for(unsigned b=0;b<3;++b){
+        if(count[b]<4)continue;
+        unsigned n=0,goal=(count[b]+3)/4;
+        for(unsigned k=0;k<32;++k)if((n+=hist[b][k])>=goal){
+            /* Lower edge of the bin avoids penalizing quantization noise. */
+            out[b]=4.f*k/(255.f*255.f);
+            break;
+        }
+    }
+}
+
+static float grain_sigma(float l,float code,float rms,const FilmLayeredGrain *p,const float budget[3])
+{
+    float response=p->shadow*(1-code)*(1-code)+p->mid*2*code*(1-code)+p->highlight*code*code;
+    float target=fminf(p->amount*rms/255*response,fminf(code,1-code)*.5f);
+    if(p->noise_budget){
+        float pos=clamp(code*3-.5f,0,2);
+        unsigned band=pos>=1?1:0;
+        float t=pos-band;
+        float residual=budget[band]*(1-t)+budget[band+1]*t;
+        if(residual>0)target=sqrtf(fmaxf(0,target*target-residual));
+    }
+    float slope_l=l<=.0031308f?12.92f*l:(code+.055f)/2.4f;
+    return fminf(target/fmaxf(slope_l,.000001f),.7f);
+}
+
+static void density_pixel(uint8_t *pixel,const FilmLayeredGrain *p,const float *rms,float n,
+                          const float budget[3])
 {
     float rgb[3]={decode8[pixel[0]],decode8[pixel[1]],decode8[pixel[2]]};
-    float l=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2],code=clamp(encode(l),0,1);
+    float l=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2],code=clamp(film_srgb_encode_component(l),0,1);
     if(l<=0||code>=1)return;
     unsigned idx=(unsigned)lroundf(code*255);
-    float response=p->shadow*(1-code)*(1-code)+p->mid*2*code*(1-code)+p->highlight*code*code;
-    float target=fminf(p->amount*rms[idx]/255*response,fminf(code,1-code)*.5f);
-    float slope_l=l<=.0031308f?12.92f*l:(code+.055f)/2.4f;
-    float sigma=fminf(target/fmaxf(slope_l,.000001f),.7f);
+    float sigma=grain_sigma(l,code,rms[idx],p,budget);
+    if(p->noise_budget&&sigma==0)return;
     float gain=expf(sigma*n-.5f*sigma*sigma);
-    for(unsigned k=0;k<3;++k)pixel[k]=(uint8_t)lroundf(clamp(encode(fmaxf(rgb[k]*gain,0)),0,1)*255);
+    for(unsigned k=0;k<3;++k)pixel[k]=(uint8_t)lroundf(clamp(film_srgb_encode_component(fmaxf(rgb[k]*gain,0)),0,1)*255);
 }
 
 FilmStatus film_grain_layered_texture(FilmImage *im,const FilmLayeredGrain *p,const FilmGrainProfile *profile,const FilmGrainTexture *texture)
@@ -127,12 +185,14 @@ FilmStatus film_grain_layered_mix(FilmImage *im,const FilmLayeredGrain *p,const 
     size_t count=(size_t)im->width*im->height;
     float *planes=mix?calloc(count*3,sizeof(float)):NULL,*noise=mix?calloc(count,sizeof(float)):NULL;
     if(mix&&(!planes||!noise)){free(planes);free(noise);return FILM_NOMEM;}
+    float budget[3]={0};
+    if(p->noise_budget&&p->amount)residual_budget(im,budget);
     float scale=(float)im->width/p->reference_width*p->size;
     for (unsigned y=0;y<im->height;++y) for (unsigned x=0;x<im->width;++x) {
         uint8_t *pixel=im->pixels+((size_t)y*im->width+x)*3;
         float rgb[3]={decode8[pixel[0]],decode8[pixel[1]],decode8[pixel[2]]};
         float l=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
-        float code=clamp(encode(l),0,1);
+        float code=clamp(film_srgb_encode_component(l),0,1);
         if (l<=0 || code>=1) continue;
         unsigned idx=(unsigned)lroundf(code*255);
         float u=(x+.5f)/scale,v=(y+.5f)/scale;
@@ -144,12 +204,12 @@ FilmStatus film_grain_layered_mix(FilmImage *im,const FilmLayeredGrain *p,const 
         float wb=.25f+.7f*p->coarse+.2f*corr[idx],wc=.15f*p->coarse;
         float norm=sqrtf(1+wb*wb+wc*wc);
         if(mix){size_t i=((size_t)y*im->width+x)*3;planes[i]=a/norm;planes[i+1]=wb*b/norm;planes[i+2]=wc*c/norm;}
-        else density_pixel(pixel,p,rms,(a+wb*b+wc*c)/norm);
+        else density_pixel(pixel,p,rms,(a+wb*b+wc*c)/norm,budget);
     }
     if(mix){FilmStatus status=mix(im->width,im->height,planes,noise);free(planes);
         if(status!=FILM_OK){free(noise);return status;}
         for(size_t i=0;i<count;++i)if(!isfinite(noise[i])){free(noise);return FILM_CORRUPT;}
-        for(size_t i=0;i<count;++i)density_pixel(im->pixels+3*i,p,rms,noise[i]);
+        for(size_t i=0;i<count;++i)density_pixel(im->pixels+3*i,p,rms,noise[i],budget);
         free(noise);
     }
     return FILM_OK;
@@ -211,17 +271,16 @@ FilmStatus film_grain_response_prepare(const FilmImage *im,const FilmLayeredGrai
         weight[i]=.25f+.7f*p->coarse+.2f*corr[i];
         norms[i]=sqrtf(1+weight[i]*weight[i]+wc*wc);
     }
+    float budget[3]={0};
+    if(p->noise_budget&&p->amount)residual_budget(im,budget);
     float scale=(float)im->width/p->reference_width*p->size;
     for(unsigned y=0;y<im->height;++y)for(unsigned x=0;x<im->width;++x){
         size_t i=(size_t)y*im->width+x;const uint8_t *pixel=im->pixels+3*i;
         float l=film_grain_linear_luma(pixel);
-        float code=clamp(encode(l),0,1);tone[i]=(uint8_t)lroundf(code*255);sigma[i]=0;planes[3*i]=planes[3*i+1]=planes[3*i+2]=0;
+        float code=clamp(film_srgb_encode_component(l),0,1);tone[i]=(uint8_t)lroundf(code*255);sigma[i]=0;planes[3*i]=planes[3*i+1]=planes[3*i+2]=0;
         if(l<=0||code>=1||!p->amount)continue;
         unsigned idx=tone[i];
-        float response=p->shadow*(1-code)*(1-code)+p->mid*2*code*(1-code)+p->highlight*code*code;
-        float target=fminf(p->amount*rms[idx]/255*response,fminf(code,1-code)*.5f);
-        float slope_l=l<=.0031308f?12.92f*l:(code+.055f)/2.4f;
-        sigma[i]=fminf(target/fmaxf(slope_l,.000001f),.7f);
+        sigma[i]=grain_sigma(l,code,rms[idx],p,budget);
         float u=(x+.5f)/scale,v=(y+.5f)/scale;
         float warp=field(p->seed^UINT32_C(0x561748ac),u/7.1f,v/7.1f);
         float a=texture?texture_field(texture,p->seed,code*255,u+.6f*warp,v-.4f*warp):
@@ -257,7 +316,7 @@ static FilmStatus grain_masks(const float planes[3],float sigma,uint8_t tone,uin
     /* CPU supplies only the scalar gray response, including the sRGB toe.
      * Color multiplication and the final photo blend are still GPU work. */
     float gray=tone/255.f;
-    float bias=encode(decode8[tone]*powf(gain,2.4f))-gray*gain;
+    float bias=film_srgb_encode_component(decode8[tone]*powf(gain,2.4f))-gray*gain;
     result[3]=(uint8_t)lroundf(clamp(bias,0,1)*255);
     result[4]=(uint8_t)lroundf(clamp(-bias,0,1)*255);
     memcpy(masks,result,sizeof result);return FILM_OK;
