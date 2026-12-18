@@ -731,14 +731,15 @@ static void decode_roll_step(void)
     /* While a decode batch is active, the input loop cannot change the Roll preset or its saved values. */
     bool batch_develop = app.roll_preset && !film_darkroom_preset_is_default(&app.presets[app.roll_preset]);
     unsigned id=batch->decode_ids[batch->decode_position];
-    film_roll_scene_discard(&app.decoded);
     bool selected=id==app.photos[app.ui.selection];
     FilmRawScene temporary = {0};
     FilmRawScene *scene = selected ? &app.decoded.scene : &temporary;
-    FilmStatus status=film_roll_decode(ROLLS,PREVIEWS,id,
-        selected || batch_develop ? scene : NULL,selected?&app.decoded.recipe:NULL);
+    /* Give the selected photo's ungraded scene to the same Roll namespace
+     * without decoding again on entry to the darkroom. */
+    if(!selected)film_roll_scene_discard(&app.decoded);
+    FilmStatus status=selected ? film_roll_scene_decode(ROLLS,PREVIEWS,id,&app.decoded) :
+        film_roll_decode(ROLLS,PREVIEWS,id,batch_develop?scene:NULL,NULL);
     bool decoded = status == FILM_OK;
-    if(decoded&&app.decoded.scene.pixels){app.decoded.id=id;}
     if (decoded && batch_develop) {
         unsigned calibration = 0;
         status = develop_roll_preset(id, scene, selected ? &app.decoded.calibration : &calibration);

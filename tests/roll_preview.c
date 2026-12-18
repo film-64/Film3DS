@@ -4,6 +4,8 @@
 #include "film_runtime_contract.h"
 #include <assert.h>
 #include <dirent.h>
+#include <fcntl.h>
+#include <time.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,7 +58,7 @@ static void raw_cluster_decode(void)
     assert(film_roll_capture_save(&frame,original,directory,1,&save)==FILM_OK);
     assert(film_roll_decode(directory,directory,1,NULL,NULL)==FILM_OK);
     FilmRawScene scene = {0};
-    for (uint8_t version = 2; version <= 5; ++version) {
+    for (uint8_t version = 2; version < FILM_RAW_SCENE_CACHE_VERSION; ++version) {
         FILE *file = fopen(cache,"r+b");
         assert(file);
         write_legacy_cache_header(file,version);
@@ -116,20 +118,22 @@ static void preview(void)
     assert(scene.width==16&&scene.height==12&&!memcmp(scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
     assert(!memcmp(resident.pixels,direct.pixels,192*sizeof(FilmRgb)));
     assert(film_roll_decode(directory,directory,1,&resident,&decoded_recipe)==FILM_INVALID);
-    FilmRollScene resident_cache={.scene=resident,.id=1,.recipe=decoded_recipe};
-    resident=(FilmRawScene){0};
+    film_raw_scene_free(&resident);
+    FilmRollScene resident_cache={0};
+    assert(film_roll_scene_decode(directory,directory,1,&resident_cache)==FILM_OK);
     FilmRgb *resident_pixels=resident_cache.scene.pixels;
     resident_cache.recipe.input_tone.value[FILM_TONE_EV]=.5f;
     FilmFrame source={.recipe=film_default_recipe()};
     FilmPixelFormat format=0;
-    assert(film_roll_scene_load("/nonexistent","/nonexistent",1,&resident_cache,&format,&source)==FILM_OK);
+    assert(film_roll_scene_load(directory,directory,1,&resident_cache,&format,&source)==FILM_OK);
     assert(format==FILM_RAW10_RGGB && source.source.width==16 && source.source.height==12);
     assert(!source.source.pixels && resident_cache.scene.pixels==resident_pixels);
     assert(source.recipe.input_tone.value[FILM_TONE_EV]==.5f);
     assert(!memcmp(resident_cache.scene.pixels,direct.pixels,192*sizeof(FilmRgb)));
     film_frame_free(&source);
     source=(FilmFrame){.recipe=film_default_recipe()};
-    assert(film_roll_scene_load(directory,directory,2,&resident_cache,&format,&source)==FILM_IO);
+    /* Same number in another Roll must miss even while the previous decode is resident. */
+    assert(film_roll_scene_load("/nonexistent","/nonexistent",1,&resident_cache,&format,&source)==FILM_IO);
     assert(!resident_cache.scene.pixels && !resident_cache.id && !resident_cache.calibration && !format);
     assert(!source.source.pixels && !source.source.width && !source.source.height);
     film_frame_free(&source);
@@ -415,4 +419,109 @@ static void yuyv_grain(void)
     film_grain_texture_free(&texture);film_frame_free(&frame);
     printf("PASS YUYV actual darkroom Fine/Medium/Coarse grain and bounded GPU encoding; field range %.3f..%.3f\n",range_min,range_max);
 }
-int main(void){preview();raw_cluster_decode();yuyv_grain();return 0;}
+static void copy_source(const char *input,const char *output)
+{
+    FILE *in=fopen(input,"rb"),*out=fopen(output,"wb");
+    assert(in&&out);
+    uint8_t bytes[4096];size_t n;
+    while((n=fread(bytes,1,sizeof bytes,in)))assert(fwrite(bytes,1,n,out)==n);
+    assert(!ferror(in)&&fclose(in)==0&&fclose(out)==0);
+}
+
+static void same_number_distinct_rolls(void)
+{
+    char a[]="/tmp/film-roll-a-XXXXXX",b[]="/tmp/film-roll-b-XXXXXX";
+    assert(mkdtemp(a)&&mkdtemp(b));
+    char path[128];
+    const char *data="datasets/darkroom-engine/dev-fixtures/data/rolls";
+    snprintf(path,sizeof path,"%s/ROLL0001.DNG",a);char first[128];
+    snprintf(first,sizeof first,"%s/ROLL0001.DNG",data);copy_source(first,path);
+    snprintf(path,sizeof path,"%s/ROLL0001.DNG",b);
+    snprintf(first,sizeof first,"%s/ROLL0008.DNG",data);copy_source(first,path);
+    FilmRollScene resident={0};
+    assert(film_roll_scene_decode(b,b,1,&resident)==FILM_OK);
+    assert(film_roll_scene_decode(a,a,1,&resident)==FILM_OK);
+    FilmFrame frame={.recipe=film_default_recipe()};
+    FilmPixelFormat format;
+    assert(film_roll_scene_load(a,a,1,&resident,&format,&frame)==FILM_OK);
+    size_t size=(size_t)resident.scene.width*resident.scene.height*sizeof *resident.scene.pixels;
+    void *copy=malloc(size);assert(copy);
+    memcpy(copy,resident.scene.pixels,size);
+    film_frame_free(&frame);
+    assert(film_roll_scene_load(b,b,1,&resident,&format,&frame)==FILM_OK);
+    assert(format==FILM_RAW10_RGGB&&strcmp(resident.originals,a)&&memcmp(copy,resident.scene.pixels,size));
+    film_frame_free(&frame);
+    assert(film_roll_scene_load(a,a,1,&resident,&format,&frame)==FILM_OK);
+    assert(format==FILM_RAW10_RGGB&&!memcmp(copy,resident.scene.pixels,size));
+    film_frame_free(&frame);
+    film_roll_scene_discard(&resident);free(copy);
+    const char *extensions[]={"DNG","F3C","F3I","JPG"};
+    for(unsigned i=0;i<4;++i){
+        snprintf(path,sizeof path,"%s/ROLL0001.%s",a,extensions[i]);assert(unlink(path)==0);
+        snprintf(path,sizeof path,"%s/ROLL0001.%s",b,extensions[i]);assert(unlink(path)==0);
+    }
+    assert(rmdir(a)==0&&rmdir(b)==0);
+    puts("PASS resident isolation for Roll A/B/A at the same photo number");
+}
+
+static void real_source_identity(void)
+{
+    char temp[]="/tmp/film-source-binding-XXXXXX"; char *dir=mkdtemp(temp);
+    assert(dir);
+    const char *data="datasets/darkroom-engine/dev-fixtures/data/rolls";
+    double cold_seconds=0;
+    for(unsigned id=1;id<=8;++id){
+        char fixture[156],original[156],derived[156];
+        snprintf(fixture,sizeof fixture,"%s/ROLL%04u.DNG",data,id);
+        snprintf(original,sizeof original,"%s/ROLL%04u.DNG",dir,id);
+        copy_source(fixture,original);
+        FilmRawScene fresh={0},disk={0}; FilmFrame frame={0};
+        assert(film_roll_decode(dir,dir,id,&fresh,NULL)==FILM_OK);
+        clock_t start=clock();
+        assert(film_roll_decode_load(dir,dir,id,&disk)==FILM_OK);
+        cold_seconds+=(double)(clock()-start)/CLOCKS_PER_SEC;
+        size_t size=(size_t)fresh.width*fresh.height*sizeof *fresh.pixels;
+        assert(fresh.width==640&&fresh.height==480&&disk.width==fresh.width&&disk.height==fresh.height);
+        assert(!memcmp(fresh.pixels,disk.pixels,size));
+        film_raw_scene_free(&disk);
+
+        struct stat st,edited; assert(stat(original,&st)==0);
+#ifdef __APPLE__
+        struct timespec times[]={st.st_atimespec,st.st_mtimespec};
+#else
+        struct timespec times[]={st.st_atim,st.st_mtim};
+#endif
+        FILE *f=fopen(original,"r+b");uint8_t header[512];
+        assert(f&&fread(header,1,sizeof header,f)==sizeof header);
+        /* WhiteLevel is inline and outside RawImageDigest. Mutate a real RAW
+         * dependency while making changes to neither file size nor mtime. */
+        unsigned tags=header[8]|(unsigned)header[9]<<8,white_offset=0;
+        assert(tags<=40);
+        for(unsigned k=0;k<tags;++k){
+            unsigned e=10+12*k;
+            if((header[e]|(unsigned)header[e+1]<<8)==50717)white_offset=e+8;
+        }
+        assert(white_offset&&header[white_offset]==255&&header[white_offset+1]==3);
+        assert(fseek(f,(long)white_offset,SEEK_SET)==0&&fputc(254,f)!=EOF&&fclose(f)==0);
+        assert(utimensat(AT_FDCWD,original,times,0)==0);
+        assert(stat(original,&edited)==0&&edited.st_size==st.st_size&&edited.st_mtime==st.st_mtime);
+        assert(film_roll_decode_load(dir,dir,id,&disk)==FILM_CORRUPT&&!disk.pixels);
+        assert(film_roll_decode(dir,dir,id,NULL,NULL)==FILM_OK);
+        assert(film_roll_decode_load(dir,dir,id,&disk)==FILM_OK);
+        assert(film_frame_read(original,&frame)==FILM_OK&&frame.raw_white==1022);
+        assert(memcmp(fresh.pixels,disk.pixels,size));
+        film_raw_scene_free(&fresh);
+        assert(film_raw_frame_scene(&frame,NULL,&fresh)==FILM_OK);
+        assert(!memcmp(fresh.pixels,disk.pixels,size));
+        film_frame_free(&frame);film_raw_scene_free(&fresh);film_raw_scene_free(&disk);
+        assert(unlink(original)==0);
+        const char *ext[]={"F3C","F3I","JPG"};
+        for(unsigned i=0;i<3;++i){
+            snprintf(derived,sizeof derived,"%s/ROLL%04u.%s",dir,id,ext[i]);
+            assert(unlink(derived)==0);
+        }
+    }
+    assert(rmdir(dir)==0);
+    printf("PASS F3C identical-mtime source changes and exact cold refresh on 8 real DNGs (cold read CPU %.2f ms/frame)\n",cold_seconds*125);
+}
+int main(void){preview();raw_cluster_decode();real_source_identity();same_number_distinct_rolls();yuyv_grain();return 0;}

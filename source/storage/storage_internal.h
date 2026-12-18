@@ -11,6 +11,7 @@ FilmStatus film_write_end_new(FilmWrite *write, FilmStatus status);
 FilmStatus film_write_begin_roll(FilmWrite *, const char *, FilmRollWriteDetail *);
 FilmStatus film_write_end_roll(FilmWrite *, FilmStatus, FilmRollWriteDetail *);
 FilmStatus film_jpeg_write_roll(const char *, const FilmImage *, unsigned, FilmRollWriteDetail *);
+FilmStatus film_frame_read_stream(FILE *,FilmFrame *);
 FilmStatus film_dng_write_new(const char *, const FilmFrame *);
 FilmStatus film_dng_verify_original(const char *, const FilmFrame *);
 uint32_t film_roll_source_crc(const FilmImage *);

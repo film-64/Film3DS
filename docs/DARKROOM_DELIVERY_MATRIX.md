@@ -113,7 +113,8 @@
 | 38 | raw_darkroom.c 的 prepare 与 film_raw_scene_grade 在场景缓存前后各合并一次 | raw-darkroom-test 的 fused_matrices 对照未合并计算，含偏移与空间阴影，测试场景误差小于 2e-6，创作转换 RGB16 每通道差不超过 1 | ARM 差异另见 60 | bb8fd85 |
 | 39 | 原网格中折叠固定 LUT 混合强度，保留原 LUT 供域外或不合格输入 | 多强度、非单位域、两种插值、超域和改参对照，实拍 ROLL0008 冷/热输出字节一致 | 不支持 Log/非线性坐标烘焙；HSL 和输出处理仍实时，历史原 LUT 待验 | 本分支 |
 | 40 | 主机可选 F3LB 版本化内容绑定，原子不覆盖写入 | 格式/算法版本、载荷和 CRC 损坏拒读；相同名改文件字节或强度不命中 | 损坏记录留原处且每次从内存重建，未用设备 SD | 本分支 |
-| 41 | source/storage/roll_preview.c 的 film_roll_frame_crc | roll-preview-test 拒绝仅黑位或白位变化的旧绑定，兼容旧默认值 | 其余参数依赖待验，缓存加载仍按原件尺寸与时间检查 | 54d303f |
+| 41 | F3C v7 绑定原件全部字节，同时保留 F3I 原有像素/黑白位绑定 | 8 张实拍副本保留大小/mtime 改 WhiteLevel，冷读拒绝旧缓存；重解与直接显影场景逐位相等 | 不持久化创作或非默认 RAW 校正；设备 SD 开销待测 | 本分支 |
+| 42 | 同卷同编号保留无 I/O 命中；不同卷不能借用同编号常驻场景 | 两卷同编号 A/B/A，B 读到自身场景，回到 A 逐位一致 | 卷内存视为当前会话不可变；外部替换原件后需显式重新解码 | 本分支 |
 | 43 | 去马赛克前复用 RGB 空间，按扫描顺序原位更新 | 33 幅场景逐字节一致 | 其余显影阶段及峰值待查 | 54f41bf |
 | 48 | raw_darkroom.c 跳过单位变换并预乘曝光 | raw-darkroom-test、raw-app-test、roll-preview-test 通过 | Bayer 邻接计算减半，其他热点待查 | bb8fd85、54f41bf |
 | 54 | source/ui/darkroom.c 的 film_darkroom_scene_preview 和 film_darkroom_render_output | tests/isp_batch.py 对 11 张原片 × 11 款现有 LUT，640×480 编码前 RGB24 逐字节相同 | 覆盖本次主机 CPU 配方，未含 GPU | 40f9919 |

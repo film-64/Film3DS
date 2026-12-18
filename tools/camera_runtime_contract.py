@@ -132,7 +132,8 @@ CONTRACT_MATRIX = {
     "film-roll-decode/v1": dict(
         raw_binding="source_CRC_extended_with_four_black_and_white_LE32_only_for_nondefault_RAW_levels",
         entry="explicit_Roll_SELECT_single_or_marked_selection",input="verified_immutable_original",
-        pipeline="RAW_unpack_same_CFA_cluster_and_zero_dropout_repair_preserve_cross_phase_detail_then_edge_aware_demosaic_linear_RGB_cache_then_direct_sample_sRGB_quantized_thumbnail",cache_version=6,
+        pipeline="RAW_unpack_same_CFA_cluster_and_zero_dropout_repair_preserve_cross_phase_detail_then_edge_aware_demosaic_linear_RGB_cache_then_direct_sample_sRGB_quantized_thumbnail",cache_version=7,
+        cache_source="streamed_original_bytes_CRC_from_open_DNG_or_F3S_before_scene_reuse",
         writes="direct_write_same_named_local_F3C_float32_linear_scene_then_JPG_and_F3I_index_last",
         replacement="open_final_derived_path_for_binary_write_truncate_existing_or_create_missing",
         replacement_failure="return_first_write_error_index_last_existing_readers_reject_incomplete_or_mismatched_outputs",

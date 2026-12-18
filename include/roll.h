@@ -52,10 +52,12 @@ typedef struct {
     FilmRawScene scene;
     unsigned id, calibration;
     FilmRecipe recipe;
+    char originals[512], previews[512]; /* session namespaces; never persisted */
 } FilmRollScene;
 void film_roll_scene_discard(FilmRollScene *);
+FilmStatus film_roll_scene_decode(const char *originals,const char *previews,unsigned id,FilmRollScene *);
 /* frame must be empty, with its default recipe initialized by the caller.
- * A resident hit never touches storage. A failed load of a new ID leaves the cache empty
+ * A resident hit in the same Roll never touches storage. A failed load leaves the cache empty
  * and format zero; a nonzero format denotes a successfully loaded original. */
 FilmStatus film_roll_scene_load(const char *originals, const char *previews, unsigned id,
                                 FilmRollScene *, FilmPixelFormat *, FilmFrame *);

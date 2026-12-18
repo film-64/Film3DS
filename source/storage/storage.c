@@ -621,17 +621,27 @@ static FilmStatus read_frame(FILE *file, FilmFrame *frame)
     return FILM_OK;
 }
 
+FilmStatus film_frame_read_stream(FILE *file, FilmFrame *out)
+{
+    if (!file || !out) return FILM_INVALID;
+    FilmFrame frame = {0};
+    uint8_t magic[4];
+    if (fseek(file,0,SEEK_SET)) return FILM_IO;
+    size_t n=fread(magic,1,sizeof magic,file);
+    if (ferror(file) || fseek(file,0,SEEK_SET)) return FILM_IO;
+    FilmStatus status = n==4&&!memcmp(magic,"II\052\0",4)?film_dng_read(file,&frame):read_frame(file,&frame);
+    if (ferror(file)) status = FILM_IO;
+    if (status == FILM_OK) *out = frame;
+    else film_frame_free(&frame);
+    return status;
+}
+
 FilmStatus film_frame_read(const char *path, FilmFrame *out)
 {
     if (!path || !out) return FILM_INVALID;
     FILE *file = fopen(path, "rb");
     if (!file) return FILM_IO;
-    FilmFrame frame = {0};
-    uint8_t magic[4];size_t n=fread(magic,1,4,file);rewind(file);
-    FilmStatus status = n==4&&!memcmp(magic,"II\052\0",4)?film_dng_read(file,&frame):read_frame(file, &frame);
-    if (ferror(file)) status = FILM_IO;
+    FilmStatus status = film_frame_read_stream(file,out);
     fclose(file);
-    if (status == FILM_OK) *out = frame;
-    else film_frame_free(&frame);
     return status;
 }
