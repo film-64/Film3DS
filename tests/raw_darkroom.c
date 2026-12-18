@@ -949,4 +949,59 @@ static void validate_joint_boundaries(void)
     puts("PASS shared preset rejection is transactional; invalid LUT/denoise and owned output fail closed");
 }
 
-int main(void){validate_joint_boundaries();local_row_reuse();raw_grade_workspace();exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();all_baked_curve_extrema();reusable_preset_white();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();joint_color_protection();halation_ev();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+static void compiled_output_preset(void)
+{
+    FilmDarkroomPreset preset=film_darkroom_preset_default();
+    preset.recipe.tone.value[FILM_TONE_EV]=1.2f;
+    preset.recipe.tone.value[FILM_TONE_SATURATION]=.3f;
+    preset.recipe.output_tone.value[FILM_TONE_SHADOWS]=-.6f;
+    preset.recipe.output_tone.value[FILM_TONE_MID]=.4f;
+    preset.recipe.output_tone.value[FILM_TONE_HIGH]=.8f;
+    FilmDarkroomBake bake={0};
+    assert(film_darkroom_bake(&preset,&bake)==FILM_OK&&bake.output.ready&&bake.output.curve_active);
+
+    enum { W=32,H=16,N=W*H };
+    FilmRgb rgb[N],snapshot[N];
+    for(unsigned i=0;i<N;++i)rgb[i]=(FilmRgb){.0021f*i,.0014f*i,.0008f*i};
+    memcpy(snapshot,rgb,sizeof rgb);
+    FilmRawScene scene={W,H,rgb};
+    FilmFrame legacy={.recipe=preset.recipe};
+    assert(film_image_alloc(&legacy.source,W,H,FILM_RGB24)==FILM_OK);
+    for(unsigned i=0;i<3*N;++i)legacy.source.pixels[i]=(uint8_t)((49u*i)%256u);
+    uint16_t first[N*3];
+    for(unsigned step=0;step<5;++step){
+        FilmRecipe recipe=preset.recipe;
+        if(step==1)recipe.output_tone.value[FILM_TONE_MID]=-1;
+        if(step==2)recipe.tone.value[FILM_TONE_EV]=-1.31f;
+        if(step==3){recipe.output_tone=(FilmTone){0};recipe.tone.value[FILM_TONE_EV]=4;}
+        FilmDevelopGrade live=film_develop_grade_prepare(NULL,&recipe);
+        FilmDevelopGrade compiled=film_develop_grade_prepare_baked(NULL,&recipe,&bake.output);
+        assert(live.post_gain==compiled.post_gain&&live.output_active==compiled.output_active);
+        assert(!memcmp(live.output_curve,compiled.output_curve,sizeof live.output_curve));
+        FilmDevelopOptions opts={.meter_ev=step==0||step==4?.37f:-.32f};
+        FilmDevelopCanvas a={0},b={0};
+        assert(film_raw_scene_grade(&scene,&recipe,NULL,&opts,&a)==FILM_OK);
+        film_darkroom_use_bake(&bake,&opts);
+        assert(opts.output_bake==&bake.output);
+        assert(film_raw_scene_grade(&scene,&recipe,NULL,&opts,&b)==FILM_OK);
+        assert(!memcmp(a.pixels,b.pixels,sizeof first));
+        if(step==0)memcpy(first,b.pixels,sizeof first);
+        else if(step==4)assert(!memcmp(first,b.pixels,sizeof first));
+        else assert(memcmp(first,b.pixels,sizeof first));
+        film_develop_canvas_free(&a);film_develop_canvas_free(&b);
+        legacy.recipe=recipe;
+        assert(film_develop_canvas(&legacy,NULL,NULL,&a)==FILM_OK);
+        assert(film_develop_canvas(&legacy,NULL,&opts,&b)==FILM_OK);
+        assert(!memcmp(a.pixels,b.pixels,sizeof first));
+        film_develop_canvas_free(&a);film_develop_canvas_free(&b);
+    }
+    assert(!memcmp(snapshot,rgb,sizeof snapshot));
+    film_frame_free(&legacy);
+    preset.shot_curve_mode=1;
+    assert(film_darkroom_bake(&preset,&bake)==FILM_OK&&!bake.curve.ready&&bake.output.ready);
+    preset.recipe.tone.value[FILM_TONE_EV]=NAN;
+    assert(film_darkroom_bake(&preset,&bake)==FILM_INVALID&&!bake.output.ready);
+    puts("PASS exact static output coefficients on RAW and RGB; independent EV/curve edits fall back");
+}
+
+int main(void){compiled_output_preset();validate_joint_boundaries();local_row_reuse();raw_grade_workspace();exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();all_baked_curve_extrema();reusable_preset_white();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();joint_color_protection();halation_ev();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}

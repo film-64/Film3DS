@@ -435,7 +435,7 @@ static FilmStatus develop(const FilmFrame *frame, const FilmLut *lut,
     FilmYuvTransform t = film_yuv_transform(p->yuv, 0);
     FilmRecipe grading = *p;
     if (source->format != FILM_YUYV) grading.base_saturation = 0;
-    FilmDevelopGrade grade = film_develop_grade_prepare(lut, &grading);
+    FilmDevelopGrade grade=film_develop_grade_prepare_baked(lut,&grading,options?options->output_bake:NULL);
     const FilmCameraColor *camera_color = options ? options->camera_color : NULL;
     unsigned mask_w = (source->width + HALATION_CELL - 1) / HALATION_CELL;
     unsigned mask_h = (source->height + HALATION_CELL - 1) / HALATION_CELL;

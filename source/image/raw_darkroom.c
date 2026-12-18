@@ -651,11 +651,12 @@ static bool display_domain(const FilmLut *lut,const FilmProfile *p)
         lut->max.r==1 && lut->max.g==1 && lut->max.b==1;
 }
 
-static FilmStatus prepare_output_grade(const FilmLut *lut,const FilmRecipe *recipe,FilmDevelopGrade *out)
+static FilmStatus prepare_output_grade(const FilmLut *lut,const FilmRecipe *recipe,
+    const FilmOutputBake *bake,FilmDevelopGrade *out)
 {
     if (recipe->lut_id[0] && recipe->profile.strength && !lut) return FILM_STATE;
     if(lut&&!film_lut_geometry_valid(lut))return FILM_INVALID;
-    *out=film_develop_grade_prepare(lut,recipe);
+    *out=film_develop_grade_prepare_baked(lut,recipe,bake);
     return FILM_OK;
 }
 
@@ -769,7 +770,7 @@ FilmStatus film_raw_scene_grade(const FilmRawScene *scene,const FilmRecipe *reci
     for(unsigned c=0;c<3;c++)for(unsigned j=0;j<3;j++)wb[c][j]*=exposure;
     FilmRecipe final=*recipe;final.white_balance=(FilmWhiteBalance){0};final.input_tone.value[FILM_TONE_EV]=0;final.base_saturation=0;
     FilmDevelopGrade grade;
-    status=prepare_output_grade(lut,&final,&grade);
+    status=prepare_output_grade(lut,&final,o?o->output_bake:NULL,&grade);
     if(status!=FILM_OK)return status;
     float knee=film_lut_bypasses_raw_shoulder(lut,recipe)?0:(o?o->raw_shoulder:0);
     bool bounded=!knee && display_domain(lut,&recipe->profile);
@@ -816,6 +817,6 @@ FilmStatus film_raw_grade_canvas(const FilmRawPrepared *p,
        overlap(out,sizeof *out,p,sizeof *p))return FILM_INVALID;
     if(out->pixels)return FILM_INVALID;
     FilmDevelopGrade grade;
-    FilmStatus status=prepare_output_grade(lut,recipe,&grade);
+    FilmStatus status=prepare_output_grade(lut,recipe,NULL,&grade);
     return status==FILM_OK?grade_pixels(p->pixels,p->width,p->height,FILM_SRGB,&grade,out):status;
 }

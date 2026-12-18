@@ -157,6 +157,7 @@ FilmStatus film_darkroom_bake(const FilmDarkroomPreset *preset,FilmDarkroomBake 
     if(!out)return FILM_INVALID;
     out->curve.ready=false;
     out->white.ready=false;
+    out->output.ready=false;
     if(film_darkroom_preset_validate(preset)!=FILM_OK)return FILM_INVALID;
     /* A captured-reference fit is shot-specific and cannot be baked here. */
     if(preset->shot_curve_mode!=1){
@@ -165,7 +166,8 @@ FilmStatus film_darkroom_bake(const FilmDarkroomPreset *preset,FilmDarkroomBake 
         if(status!=FILM_OK)return status;
     }
     FilmStatus status=film_bake_creative_white(&out->white,preset->recipe.white_balance);
-    if(status!=FILM_OK)out->curve.ready=false;
+    if(status==FILM_OK)status=film_bake_output_grade(&preset->recipe,&out->output);
+    if(status!=FILM_OK)out->curve.ready=out->white.ready=false;
     return status;
 }
 
@@ -173,6 +175,7 @@ void film_darkroom_use_bake(const FilmDarkroomBake *bake,FilmDevelopOptions *opt
 {
     if(!options)return;
     options->curve_cache=bake&&bake->curve.ready?&bake->curve:NULL;
+    options->output_bake=bake&&bake->output.ready?&bake->output:NULL;
     options->white_balance_cache=bake&&bake->white.ready?&bake->white:NULL;
 }
 

@@ -31,6 +31,7 @@ typedef struct {
 typedef struct {
     FilmSceneCurve curve;
     FilmCreativeWhite white;
+    FilmOutputBake output;
 } FilmDarkroomBake;
 FilmStatus film_darkroom_bake(const FilmDarkroomPreset *,FilmDarkroomBake *);
 void film_darkroom_use_bake(const FilmDarkroomBake *,FilmDevelopOptions *);

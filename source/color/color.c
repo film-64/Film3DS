@@ -487,12 +487,11 @@ float film_tone_limit(FilmToneControl control, float value)
     return fmaxf(min, fminf(value, max));
 }
 
-static void prepare_output_curve(FilmDevelopGrade *grade, const FilmTone *tone)
+static bool prepare_output_curve(float curve[4][4],const FilmTone *tone)
 {
     const float *v = tone->value;
     float shadows = v[FILM_TONE_SHADOWS], mid = v[FILM_TONE_MID], high = v[FILM_TONE_HIGH];
-    grade->output_active = shadows != 0 || mid != 0 || high != 0;
-    if (!grade->output_active) return;
+    if(!shadows&&!mid&&!high)return false;
     /* Blend knot offsets with smoothstep, leaving the base ramp unchanged.
      * Nonnegative blend weights keep every control direction consistent.
      * Minimum knot gap is .12 > .25/3: the curve derivative stays positive
@@ -505,27 +504,61 @@ static void prepare_output_curve(FilmDevelopGrade *grade, const FilmTone *tone)
         high * (high < 0 ? FILM_CURVE_WHITE_PULL : FILM_CURVE_WHITE_PUSH)};
     for (unsigned i = 0; i < 4; ++i) {
         float delta = offset[i + 1] - offset[i];
-        grade->output_curve[i][0] = i * .25f + offset[i];
-        grade->output_curve[i][1] = .25f;
-        grade->output_curve[i][2] = 3 * delta;
-        grade->output_curve[i][3] = -2 * delta;
+        curve[i][0] = i * .25f + offset[i];
+        curve[i][1] = .25f;
+        curve[i][2] = 3 * delta;
+        curve[i][3] = -2 * delta;
     }
+    return true;
 }
 
-FilmDevelopGrade film_develop_grade_prepare(const FilmLut *lut, const FilmRecipe *recipe)
+static void output_controls(float values[3],const FilmTone *tone)
 {
+    values[0]=tone->value[FILM_TONE_SHADOWS];
+    values[1]=tone->value[FILM_TONE_MID];
+    values[2]=tone->value[FILM_TONE_HIGH];
+}
+
+FilmStatus film_bake_output_grade(const FilmRecipe *recipe,FilmOutputBake *out)
+{
+    if(!out)return FILM_INVALID;
+    out->ready=false;
+    if(film_recipe_validate(recipe)!=FILM_OK)return FILM_INVALID;
+    FilmOutputBake result={.post_ev=recipe->tone.value[FILM_TONE_EV],.ready=true};
+    result.post_gain=exp2f(result.post_ev);
+    output_controls(result.curve_controls,&recipe->output_tone);
+    result.curve_active=prepare_output_curve(result.curve,&recipe->output_tone);
+    *out=result;
+    return FILM_OK;
+}
+
+FilmDevelopGrade film_develop_grade_prepare_baked(const FilmLut *lut,const FilmRecipe *recipe,
+                                                  const FilmOutputBake *bake)
+{
+    float post_ev=recipe->tone.value[FILM_TONE_EV];
     FilmDevelopGrade grade = {.grade = film_grade_prepare(lut, &recipe->profile),
-        .tone = recipe->tone, .post_gain = exp2f(recipe->tone.value[FILM_TONE_EV]),
+        .tone = recipe->tone,
+        .post_gain=bake&&bake->ready&&bake->post_ev==post_ev?bake->post_gain:exp2f(post_ev),
         .input_tone = recipe->input_tone,
         .input_gain = exp2f(recipe->input_tone.value[FILM_TONE_EV])};
     grade.tone.value[FILM_TONE_SATURATION] +=
         recipe->base_saturation * (1 + grade.tone.value[FILM_TONE_SATURATION]);
     for (unsigned i = 0; i < FILM_TONE_COUNT; ++i) grade.active |= grade.tone.value[i] != 0;
     for (unsigned i = 0; i < FILM_TONE_COUNT; ++i) grade.input_active |= grade.input_tone.value[i] != 0;
-    prepare_output_curve(&grade, &recipe->output_tone);
+    float actual[3];
+    output_controls(actual,&recipe->output_tone);
+    if(bake&&bake->ready&&!memcmp(actual,bake->curve_controls,sizeof actual)){
+        grade.output_active=bake->curve_active;
+        if(grade.output_active)memcpy(grade.output_curve,bake->curve,sizeof grade.output_curve);
+    }else grade.output_active=prepare_output_curve(grade.output_curve,&recipe->output_tone);
     grade.white_balance_active=recipe->white_balance.kelvin || recipe->white_balance.red || recipe->white_balance.blue;
     film_white_balance_matrix(recipe->white_balance,grade.white_balance);
     return grade;
+}
+
+FilmDevelopGrade film_develop_grade_prepare(const FilmLut *lut,const FilmRecipe *recipe)
+{
+    return film_develop_grade_prepare_baked(lut,recipe,NULL);
 }
 
 static float linear_luma(FilmRgb rgb)

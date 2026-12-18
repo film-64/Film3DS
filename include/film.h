@@ -74,6 +74,14 @@ typedef struct {
 FilmStatus film_bake_creative_white(FilmCreativeWhite *,FilmWhiteBalance);
 
 
+/* Exact compilation of fixed creative output controls, not shot EV or RAW. */
+typedef struct {
+    float curve_controls[3];  /* shadows, midtones, highlights */
+    float curve[4][4];
+    float post_ev,post_gain;
+    bool curve_active,ready;
+} FilmOutputBake;
+
 typedef struct {
     FilmGrade grade;
     FilmTone tone;
@@ -121,6 +129,7 @@ FilmStatus film_bake_scene_curve(FilmSceneCurve *,float,float,float);
 
 typedef struct FilmDevelopOptions {
     struct FilmRawGradeScratch *raw_grade_scratch; /* optional; borrowed for one synchronous RAW grade */
+    const FilmOutputBake *output_bake; /* exact coefficients, not pixel samples */
     const FilmSceneCurve *curve_cache; /* borrowed, never serialized */
     const FilmCreativeWhite *white_balance_cache; /* only recipe WB, never sensor WB */
     bool adaptive_grain;
@@ -225,6 +234,8 @@ FilmRgb film_grade_pixel(FilmRgb color, const FilmGrade *grade);
 FilmRgb film_grade(FilmRgb color, const FilmLut *lut, const FilmProfile *profile);
 FilmRgb film_fit_chroma(FilmRgb color, float luma, float gain);
 FilmDevelopGrade film_develop_grade_prepare(const FilmLut *lut, const FilmRecipe *recipe);
+FilmStatus film_bake_output_grade(const FilmRecipe *,FilmOutputBake *);
+FilmDevelopGrade film_develop_grade_prepare_baked(const FilmLut *,const FilmRecipe *,const FilmOutputBake *);
 FilmRgb film_scene_grade_pixel(FilmRgb linear, const FilmDevelopGrade *grade);
 FilmRgb film_develop_grade_pixel(FilmRgb color, const FilmDevelopGrade *grade);
 float film_tone_limit(FilmToneControl control, float value);
