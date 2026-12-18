@@ -789,6 +789,64 @@ static void reusable_preset_white(void)
     puts("PASS reusable preset creative WB stays bit-exact across EV/meter and rejects stale control keys");
 }
 
+/* Independent, per-pixel grid interpolation from before row reuse. */
+static void local_exposure_reference(FilmRgb *rgb,unsigned w,unsigned h,float strength,float limit)
+{
+    unsigned gw=(w+31)/32,gh=(h+31)/32;
+    float *grid=malloc((size_t)gw*gh*sizeof *grid),*gains=malloc((size_t)gw*gh*sizeof *gains);
+    assert(grid&&gains);
+    for(unsigned by=0;by<gh;++by)for(unsigned bx=0;bx<gw;++bx){
+        float sum=0;unsigned count=0;
+        for(unsigned y=by*32;y<h&&y<(by+1)*32;++y)for(unsigned x=bx*32;x<w&&x<(bx+1)*32;++x){
+            FilmRgb a=rgb[(size_t)y*w+x];
+            sum+=log2f(fmaxf(.2126f*a.r+.7152f*a.g+.0722f*a.b,1e-6f));++count;
+        }
+        grid[by*gw+bx]=sum/count;
+    }
+    for(unsigned y=0;y<gh;++y)for(unsigned x=0;x<gw;++x){
+        float sum=0,weight=0,center=grid[y*gw+x];
+        for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){
+            int xx=(int)x+dx,yy=(int)y+dy;if(xx<0||yy<0||xx>=(int)gw||yy>=(int)gh)continue;
+            float a=grid[yy*gw+xx],d=a-center;
+            float k=expf(-.25f*(dx*dx+dy*dy)-.5f*d*d);
+            sum+=a*k;weight+=k;
+        }
+        gains[y*gw+x]=fminf(fmaxf(strength*(log2f(.18f)-sum/weight),-limit),limit);
+    }
+    for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){
+        float fx=fminf(fmaxf(((float)x-15.5f)/32,0),gw-1),fy=fminf(fmaxf(((float)y-15.5f)/32,0),gh-1);
+        unsigned x0=(unsigned)fx,y0=(unsigned)fy,x1=x0+1<gw?x0+1:x0,y1=y0+1<gh?y0+1:y0;
+        fx-=x0;fy-=y0;
+        float ev=(1-fy)*((1-fx)*gains[y0*gw+x0]+fx*gains[y0*gw+x1])+fy*((1-fx)*gains[y1*gw+x0]+fx*gains[y1*gw+x1]);
+        float gain=exp2f(ev);FilmRgb *a=&rgb[(size_t)y*w+x];a->r*=gain;a->g*=gain;a->b*=gain;
+    }
+    free(grid);free(gains);
+}
+
+static void local_row_reuse(void)
+{
+    static const unsigned shapes[][2]={{4,4},{34,66},{130,6},{640,480},{2050,36}};
+    FilmRecipe recipe=film_default_recipe();
+    const FilmDevelopOptions options={.raw_local=.73f,.raw_local_limit=1.5f};
+    for(unsigned k=0;k<sizeof shapes/sizeof shapes[0];++k){
+        unsigned w=shapes[k][0],h=shapes[k][1];size_t n=(size_t)w*h;
+        FilmRgb *raw=malloc(n*sizeof *raw),*gold=malloc(n*sizeof *gold);assert(raw&&gold);
+        for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){
+            float v=.003f+.6f*((x*23+y*37)%197)/197;
+            if((x/20+y/17)%3==0)v*=.03f;
+            raw[(size_t)y*w+x]=(FilmRgb){v,v*.84f,v*.67f};
+        }
+        memcpy(gold,raw,n*sizeof *gold);
+        local_exposure_reference(gold,w,h,options.raw_local,options.raw_local_limit);
+        FilmRawScene a={w,h,raw},b={w,h,gold};FilmDevelopCanvas x={0},y={0};
+        assert(film_raw_scene_grade(&a,&recipe,NULL,&options,&x)==FILM_OK);
+        assert(film_raw_scene_grade(&b,&recipe,NULL,NULL,&y)==FILM_OK);
+        assert(!memcmp(x.pixels,y.pixels,n*3*sizeof(uint16_t)));
+        film_develop_canvas_free(&x);film_develop_canvas_free(&y);free(raw);free(gold);
+    }
+    puts("PASS exact local exposure against per-pixel reference: single cell, grid edges, VGA and wide fallback");
+}
+
 static void raw_grade_workspace(void)
 {
     enum { SMALL=8*8,LARGE=40*24 };
@@ -837,4 +895,4 @@ static void raw_grade_workspace(void)
     puts("PASS RAW grade scratch growth/reuse/release and A/B/error/A byte parity; pointwise grade uses no float frame");
 }
 
-int main(void){raw_grade_workspace();exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();all_baked_curve_extrema();reusable_preset_white();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();joint_color_protection();halation_ev();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+int main(void){local_row_reuse();raw_grade_workspace();exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();all_baked_curve_extrema();reusable_preset_white();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();joint_color_protection();halation_ev();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}

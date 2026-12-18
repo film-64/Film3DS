@@ -314,6 +314,23 @@ static void recover_single_channel(FilmRgb *rgb,float *work,unsigned w,unsigned 
 static float encode_display(float v)
 { return film_srgb_encode_component(fmaxf(v,0)); }
 
+typedef struct { unsigned low,high; float fraction; } LocalAxis;
+
+static LocalAxis local_axis(unsigned index,unsigned cells)
+{
+    float p=fminf(fmaxf(((float)index-15.5f)/32,0),cells-1);
+    unsigned low=(unsigned)p;
+    return (LocalAxis){low,low+1<cells?low+1:low,p-low};
+}
+
+static void local_row(float *out,unsigned width,const float *grid,unsigned cells)
+{
+    for(unsigned x=0;x<width;++x){
+        LocalAxis a=local_axis(x,cells);
+        out[x]=(1-a.fraction)*grid[a.low]+a.fraction*grid[a.high];
+    }
+}
+
 /* Spatial base is computed on a small log-luminance grid. Bilateral range
  * weights avoid spreading exposure across strong scene edges. A shared gain
  * preserves RGB ratios; the EV bound prevents unbounded shadow amplification.
@@ -343,14 +360,44 @@ static FilmStatus local_exposure(FilmRgb *rgb,unsigned w,unsigned h,const FilmRa
         float ev=p->local_strength*(log2f(.18f)-sum/weight);
         gains[y*gw+x]=fminf(fmaxf(ev,-p->local_limit_ev),p->local_limit_ev);
     }
-    for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){
-        float fx=fminf(fmaxf(((float)x-15.5f)/32,0),gw-1),fy=fminf(fmaxf(((float)y-15.5f)/32,0),gh-1);
-        unsigned x0=(unsigned)fx,y0=(unsigned)fy,x1=x0+1<gw?x0+1:x0,y1=y0+1<gh?y0+1:y0;
-        fx-=x0;fy-=y0;
-        float ev=(1-fy)*((1-fx)*gains[y0*gw+x0]+fx*gains[y0*gw+x1])+fy*((1-fx)*gains[y1*gw+x0]+fx*gains[y1*gw+x1]);
-        float gain=exp2f(ev);FilmRgb *a=&rgb[(size_t)y*w+x];a->r*=gain;a->g*=gain;a->b*=gain;
+    /* Two horizontal scanlines, not an image-sized table. Holding them
+     * across a 32-row grid band avoids repeating the same horizontal lerps.
+     * Very wide images or low-memory callers still get the same math. */
+    float *rows=w<=2048?malloc(2*(size_t)w*sizeof *rows):NULL;
+    float *top=rows,*bottom=rows?rows+w:NULL;
+    unsigned prev_top=gh,prev_bottom=gh;
+    for(unsigned y=0;y<h;++y){
+        LocalAxis by=local_axis(y,gh);
+        const float *low=gains+(size_t)by.low*gw,*high=gains+(size_t)by.high*gw;
+        if(rows){
+            if(by.low!=prev_top){
+                if(by.low==prev_bottom){
+                    float *swap=top;top=bottom;bottom=swap;
+                    prev_bottom=prev_top;
+                }else local_row(top,w,low,gw);
+                prev_top=by.low;
+            }
+            if(by.high!=by.low&&by.high!=prev_bottom){
+                local_row(bottom,w,high,gw);
+                prev_bottom=by.high;
+            }
+        }
+        for(unsigned x=0;x<w;++x){
+            float lo,hi;
+            if(rows){
+                lo=top[x];
+                hi=by.low==by.high?lo:bottom[x];
+            }else{
+                LocalAxis a=local_axis(x,gw);
+                lo=(1-a.fraction)*low[a.low]+a.fraction*low[a.high];
+                hi=(1-a.fraction)*high[a.low]+a.fraction*high[a.high];
+            }
+            /* Retain both terms even at the edges: identical operation order. */
+            float ev=(1-by.fraction)*lo+by.fraction*hi;
+            float gain=exp2f(ev);FilmRgb *a=&rgb[(size_t)y*w+x];a->r*=gain;a->g*=gain;a->b*=gain;
+        }
     }
-    free(grid);free(gains);return FILM_OK;
+    free(rows);free(grid);free(gains);return FILM_OK;
 }
 
 bool film_raw_noise_supported(unsigned gr,unsigned gb)

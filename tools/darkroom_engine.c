@@ -23,7 +23,7 @@ static int usage(FILE *out)
           "       [--lut FILE.cube] [--lut-strength 0..1] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
           "       [--grain 0..1 --grain-profile FILE.f3g] [--grain-noise-budget] [--recover-highlights]\n"
           "       [--preset FILE.F3DP] [--preview-dir DIR] [--bake-lut | --lut-bake-dir DIR]\n"
-          "       [--raw-shadows EV] [--raw-mid EV] [--raw-high EV] [--raw-shoulder 0..0.95]\n"
+          "       [--raw-shadows EV] [--raw-mid EV] [--raw-high EV] [--raw-shoulder 0..0.95] [--raw-local 0..1]\n"
           "       film-darkroom --save-preset FILE.F3DP [options]\n"
           "       film-darkroom --batch OUTPUT_DIR [options] -- INPUT.DNG ...\n"
           "       film-darkroom --set-grain-seed INPUT.DNG 2..4294967295\n",out);
@@ -356,12 +356,16 @@ int main(int argc,char **argv)
                 preset.recipe.output_tone.value[controls[index]]=value;
             }
         }else if(!strcmp(opt,"--raw-shadows")||!strcmp(opt,"--raw-mid")||
-                 !strcmp(opt,"--raw-high")||!strcmp(opt,"--raw-shoulder")){
+                 !strcmp(opt,"--raw-high")||!strcmp(opt,"--raw-shoulder")||!strcmp(opt,"--raw-local")){
             float value;
             if(!number(arg,&value)||value < -2.5f||value > 2.5f)return usage(stderr);
             if(!strcmp(opt,"--raw-shadows"))preset.raw_shadows=value;
             else if(!strcmp(opt,"--raw-mid"))preset.raw_midtones=value;
             else if(!strcmp(opt,"--raw-high"))preset.raw_highlights=value;
+            else if(!strcmp(opt,"--raw-local")){
+                if(value<0||value>1)return usage(stderr);
+                preset.raw_local=value;
+            }
             else {
                 if(value<0||value>.95f)return usage(stderr);
                 preset.raw_shoulder=value;

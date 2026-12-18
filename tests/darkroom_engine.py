@@ -28,6 +28,21 @@ class DarkroomEngine(unittest.TestCase):
             self.assertEqual(JpegImagePlugin.get_sampling(image), 0)
         return result.stdout
 
+    def test_local_exposure_cli_and_preset(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            raw = DATA / "rolls/ROLL0008.DNG"
+            self.run_engine(raw, out / "off.jpg", "--raw-local", "0")
+            self.run_engine(raw, out / "on.jpg", "--raw-local", ".87")
+            self.assertNotEqual((out / "off.jpg").read_bytes(), (out / "on.jpg").read_bytes())
+            saved = subprocess.run([ENGINE, "--save-preset", out / "local.F3DP", "--raw-local", ".87"],
+                                   capture_output=True, text=True, timeout=20)
+            self.assertEqual(saved.returncode, 0, saved.stderr)
+            self.run_engine(raw, out / "preset.jpg", "--preset", out / "local.F3DP")
+            self.assertEqual((out / "on.jpg").read_bytes(), (out / "preset.jpg").read_bytes())
+            self.run_engine(raw, out / "invalid.jpg", "--raw-local", "1.01", error="Usage:")
+            self.assertFalse((out / "invalid.jpg").exists())
+
     def test_opt_in_lut_bake_cache(self):
         with TemporaryDirectory() as tmp:
             out = Path(tmp)
