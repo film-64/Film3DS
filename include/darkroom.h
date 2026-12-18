@@ -34,7 +34,7 @@ FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *, const FilmRawScene 
 /* Build an immutable full-size RAW scene, shared by the device and host.
  * out must be empty. failure_phase may be NULL; any returned string is static. */
 FilmStatus film_darkroom_build_raw_scene(const FilmFrame *, unsigned isp_mode, float denoise,
-                                         FilmRawScene *out, const char **failure_phase);
+                                         bool recover_highlights, FilmRawScene *out, const char **failure_phase);
 void film_darkroom_apply_raw_curve_preset(FilmDarkroomPreset *, const FilmExposureMatrix *, unsigned selected);
 unsigned film_darkroom_scene_key(const FilmDarkroomPreset *);
 FilmDarkroomPreset film_darkroom_preset_default(void);

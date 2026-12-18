@@ -15,7 +15,7 @@ static int usage(FILE *out)
     fputs("Usage: film-darkroom INPUT.DNG NEW.JPG [--isp off|shot-wb|shot-wb-ccm|trial|auto]\n"
           "       [--raw-profile FILE.f3isp] [--meter | --match-preview FILE.F3Y] [--ev EV] [--denoise 0..1]\n"
           "       [--lut FILE.cube] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
-          "       [--grain 0..1 --grain-profile FILE.f3g]\n",out);
+          "       [--grain 0..1 --grain-profile FILE.f3g] [--recover-highlights]\n",out);
     return out==stdout?0:2;
 }
 
@@ -44,11 +44,12 @@ int main(int argc,char **argv)
     static const char *const aspects[]={"4:3","3:2","1:1","16:9"};
     static const char *const scales[]={"1","1.5","2"};
     const char *lut_path=NULL,*profile_path=NULL,*grain_path=NULL,*preview_path=NULL;
-    bool explicit_isp=false;
+    bool explicit_isp=false,recover_highlights=false;
     FilmDarkroomPreset preset=film_darkroom_preset_default();
     int isp=0;
     for(int i=3;i<argc;i++){
         const char *opt=argv[i];
+        if(!strcmp(opt,"--recover-highlights")){recover_highlights=true;continue;}
         if(!strcmp(opt,"--meter")){preset.shot_curve_mode=3;continue;}
         if(++i==argc)return usage(stderr);
         const char *arg=argv[i];
@@ -100,11 +101,11 @@ int main(int argc,char **argv)
         if(file&&fclose(file)&&status==FILM_OK)status=FILM_IO;
         if(status==FILM_OK){
             phase="develop RAW with explicit profile";
-            FilmDevelopOptions capture={.raw_isp=&raw,.raw_denoise=preset.chroma_denoise};
+            FilmDevelopOptions capture={.raw_isp=&raw,.raw_denoise=preset.chroma_denoise,.raw_recover_highlights=recover_highlights};
             status=film_raw_frame_scene(&frame,&capture,&scene);
         }
     }else if(status==FILM_OK)
-        status=film_darkroom_build_raw_scene(&frame,ids[isp],preset.chroma_denoise,&scene,&phase);
+        status=film_darkroom_build_raw_scene(&frame,ids[isp],preset.chroma_denoise,recover_highlights,&scene,&phase);
 
     if(status==FILM_OK&&lut_path){
         phase="load CUBE and adapter";

@@ -128,6 +128,14 @@ class DarkroomEngine(unittest.TestCase):
                             str(DATA / "previews/ROLL0002.F3Y"), error="bind pre-shutter preview to RAW CRC: corrupt")
             self.assertFalse(wrong.exists())
 
+    def test_highlight_option_preserves_unclipped_real_capture(self):
+        source = DATA / "rolls/ROLL0008.DNG"
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            self.run_engine(source, out / "off.jpg", "--isp", "shot-wb-ccm")
+            self.run_engine(source, out / "on.jpg", "--isp", "shot-wb-ccm", "--recover-highlights")
+            self.assertEqual((out / "off.jpg").read_bytes(), (out / "on.jpg").read_bytes())
+
     def test_invalid_inputs_cannot_publish_images(self):
         source = DATA / "rolls/ROLL0008.DNG"
         with TemporaryDirectory() as tmp:

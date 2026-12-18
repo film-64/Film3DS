@@ -501,6 +501,50 @@ static void exposure_normalization(void)
     puts("PASS bracket EV invariance and dark, bright, clipped-window and invalid-scene metering");
 }
 
+static void single_channel_reconstruction(void)
+{
+    enum { W=64,H=48 };
+    uint16_t clipped[W*H];
+    float truth[W*H];
+    unsigned corrected=0;
+    double original_error=0,recovered_error=0;
+    FilmRaw10View raw={W,H,clipped};
+    for(unsigned cfa=0;cfa<4;cfa++)for(unsigned target=0;target<3;target++){
+        FilmRawIsp isp=film_raw_isp_default();isp.cfa=(FilmCfa)cfa;
+        for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+            float guide=fminf(.43f+.026f*x,.76f);
+            float ref[3]={guide*.8f,guide*.8f,guide*.8f};
+            ref[(target+1)%3]=guide;
+            ref[target]=guide*1.72f;
+            if(y>=H-7)ref[0]=ref[1]=ref[2]=1.4f;
+            truth[y*W+x]=ref[target];
+            unsigned measured=cfa_color(cfa,2*(y&1)+(x&1));
+            clipped[y*W+x]=(uint16_t)lroundf(1023*fminf(1,ref[measured]));
+        }
+        FilmRawScene plain={0},fixed={0};
+        assert(film_raw_scene_prepare(&raw,&isp,&plain)==FILM_OK);
+        isp.recover_highlights=true;
+        assert(film_raw_scene_prepare(&raw,&isp,&fixed)==FILM_OK);
+        for(unsigned y=2;y<H-2;y++)for(unsigned x=2;x<W-2;x++){
+            unsigned i=y*W+x;
+            FilmRgb p=plain.pixels[i],q=fixed.pixels[i];
+            float a[3]={p.r,p.g,p.b},b[3]={q.r,q.g,q.b};
+            if(y>=H-4||x<4)assert(!memcmp(&p,&q,sizeof p)); /* all-clipped or no clipping */
+            assert(b[(target+1)%3]==a[(target+1)%3]&&b[(target+2)%3]==a[(target+2)%3]);
+            if(b[target]>a[target]){
+                corrected++;
+                assert(b[target]<=1.5f);
+                original_error+=fabsf(a[target]-truth[i]);
+                recovered_error+=fabsf(b[target]-truth[i]);
+            }
+        }
+        film_raw_scene_free(&plain);film_raw_scene_free(&fixed);
+    }
+    assert(corrected>100 && recovered_error < .7*original_error);
+    printf("Single channel RAW highlight: %u corrected; affected-channel MAE %.7f -> %.7f\n",
+           corrected,original_error/corrected,recovered_error/corrected);
+}
+
 static void shoulder_continuity(void)
 {
     FilmRgb pixels[16];
@@ -570,4 +614,4 @@ static void meter_and_cache(void)
     }
 }
 
-int main(void){exposure_normalization();shoulder_continuity();meter_and_cache();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}
+int main(void){exposure_normalization();shoulder_continuity();single_channel_reconstruction();meter_and_cache();display_range();ccm_trial();half_scene_preview();unpack();isp();demosaic_edges();diagonal_quality();local_and_offset();calibration_contract();scene_headroom();grade();grain();puts("PASS RAW10 exact unpack, immutable ISP, four CFA patterns, exposure/WB, explicit repair, shared LUT/neutral canvas");return 0;}

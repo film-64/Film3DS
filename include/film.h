@@ -123,6 +123,7 @@ typedef struct FilmDevelopOptions {
     struct FilmGpuOutputTiming *output_timing; /* Optional device-only diagnostic. */
     float chroma_denoise;
     float raw_denoise; /* Sensor-domain strength, consumed during scene preparation. */
+    bool raw_recover_highlights; /* Optional single-channel RAW estimate before sensor WB. */
     const struct FilmRawIsp *raw_isp; /* explicit image calibration; borrowed */
     float meter_ev; /* scene normalization, separate from creative EV */
     float raw_shadows,raw_midtones,raw_highlights; /* scene EV offsets, -2.5..2.5 */

@@ -15,6 +15,7 @@ static FilmRawIsp frame_isp(const FilmFrame *frame,const FilmDevelopOptions *opt
     isp.green_core[0]=frame->exposure_words[2];
     isp.green_core[1]=frame->exposure_words[5];
     isp.raw_denoise=options?options->raw_denoise:0;
+    if(options&&options->raw_recover_highlights)isp.recover_highlights=true;
     return isp;
 }
 

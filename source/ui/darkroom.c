@@ -202,7 +202,7 @@ FilmStatus film_darkroom_scene_preview(FilmDarkroom *room,const FilmRawScene *sc
     if(!room||!scene||!recipe)return FILM_INVALID;
     film_darkroom_discard(room);
     /* Sensor calibration precedes the cached scene; never silently ignore it. */
-    if(options&&(options->raw_isp||options->raw_denoise))return FILM_STATE;
+    if(options&&(options->raw_isp||options->raw_denoise||options->raw_recover_highlights))return FILM_STATE;
     room->failure_phase="color";
     FilmStatus s=film_raw_scene_grade(scene,recipe,lut,options,&room->canvas);
     return render_preview(room,recipe,options,s);
@@ -213,7 +213,7 @@ FilmStatus film_darkroom_render_output(FilmDarkroom *room, const FilmFrame *fram
 {
     if (!room || !frame) return FILM_INVALID;
     film_darkroom_discard(room);
-    if (scene && options && (options->raw_isp||options->raw_denoise)) return FILM_STATE;
+    if (scene && options && (options->raw_isp||options->raw_denoise||options->raw_recover_highlights)) return FILM_STATE;
     FilmDevelopCanvas canvas = {0};
     room->failure_phase = "color";
     FilmStatus status = scene ? film_raw_scene_grade(scene,&frame->recipe,lut,options,&canvas) :
@@ -322,14 +322,17 @@ static FilmStatus develop_raw_scene(const FilmFrame *frame, unsigned mode,
 }
 
 FilmStatus film_darkroom_build_raw_scene(const FilmFrame *frame, unsigned mode, float denoise,
-                                         FilmRawScene *out, const char **failure_phase)
+                                         bool recover_highlights, FilmRawScene *out, const char **failure_phase)
 {
     const char *phase = "RAW scene target";
     FilmRawIsp isp;
     FilmDevelopOptions input;
     FilmStatus status = !out || out->pixels ? FILM_INVALID :
         raw_scene_input(frame, mode, denoise, &isp, &input, &phase);
-    if (status == FILM_OK) status = develop_raw_scene(frame, mode, &input, out, &phase);
+    if (status == FILM_OK) {
+        input.raw_recover_highlights = recover_highlights;
+        status = develop_raw_scene(frame, mode, &input, out, &phase);
+    }
     if (failure_phase) *failure_phase = phase;
     return status;
 }

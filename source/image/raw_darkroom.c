@@ -260,6 +260,56 @@ static void demosaic(const float *raw, FilmRgb *rgb, unsigned w, unsigned h, Fil
     }
 }
 
+static int clipped_channel(FilmRgb p)
+{
+    float a[3]={p.r,p.g,p.b};
+    int clipped=-1;
+    for(int c=0;c<3;c++)if(a[c]>=.995f){
+        if(clipped!=-1)return -1;
+        clipped=c;
+    }
+    return clipped;
+}
+
+/* Local, conservative single-channel estimate in the sensor domain. Require
+ * nearby, unclipped color ratios to agree. No all-channel inference and no
+ * iterative propagation; work is the existing Bayer allocation, now scratch. */
+static void recover_single_channel(FilmRgb *rgb,float *work,unsigned w,unsigned h)
+{
+    for(unsigned y=0;y<h;y++)for(unsigned x=0;x<w;x++){
+        size_t i=(size_t)y*w+x;
+        int target=clipped_channel(rgb[i]);
+        work[i]=0;
+        if(target<0)continue;
+        FilmRgb p=rgb[i];
+        float a[3]={p.r,p.g,p.b};
+        int g0=(target+1)%3,g1=(target+2)%3,guide=a[g0]>a[g1]?g0:g1;
+        if(a[guide]<.20f||a[guide]>=.94f||a[target]>1.01f)continue;
+        float sum=0,lo=INFINITY,hi=0;
+        unsigned count=0;
+        for(int dy=-3;dy<=3;dy++)for(int dx=-3;dx<=3;dx++){
+            int xx=(int)x+dx,yy=(int)y+dy;
+            if(xx<0||yy<0||(unsigned)xx>=w||(unsigned)yy>=h)continue;
+            FilmRgb q=rgb[(size_t)yy*w+(unsigned)xx];
+            float b[3]={q.r,q.g,q.b};
+            if(b[target]<.60f||b[target]>=.965f||b[guide]<.2f||b[guide]>.94f||
+               fabsf(b[guide]-a[guide])>.18f||clipped_channel(q)>=0)continue;
+            float ratio=b[target]/b[guide];
+            sum+=ratio;lo=fminf(lo,ratio);hi=fmaxf(hi,ratio);count++;
+        }
+        if(count<4||hi>lo*1.18f)continue;
+        float estimate=fminf(1.5f,a[guide]*(sum/count));
+        if(estimate>a[target]+.005f)work[i]=estimate;
+    }
+    for(size_t i=0;i<(size_t)w*h;i++)if(work[i]>0){
+        switch(clipped_channel(rgb[i])){
+        case 0:rgb[i].r=work[i];break;
+        case 1:rgb[i].g=work[i];break;
+        case 2:rgb[i].b=work[i];break;
+        }
+    }
+}
+
 static float encode(float v)
 { v=fmaxf(v,0);return v<=.0031308f?12.92f*v:1.055f*powf(v,1/2.4f)-.055f; }
 
@@ -424,6 +474,7 @@ static FilmStatus prepare(const FilmRaw10View *raw, const FilmRawIsp *p,
     free(mask);
     if(p->raw_denoise>0)denoise_bayer(work,w,h,p,(float *)rgb);
     demosaic(work,rgb,w,h,p->cfa);
+    if(p->recover_highlights)recover_single_channel(rgb,work,w,h);
     free(work);
     /* Sensor WB and exposure scale input columns. Spatial shading stays
      * per pixel, and the additive correction stays in output coordinates. */

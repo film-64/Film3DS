@@ -7,6 +7,7 @@ typedef struct { unsigned width,height; const uint16_t *samples; } FilmRaw10View
 typedef struct FilmRawIsp {
     FilmCfa cfa;
     float raw_denoise;
+    bool recover_highlights;
     uint16_t green_core[2]; /* Sensor registers 3056 and 305C. */
     float black[4],white,wb[3],ccm[9],exposure_ev,shoulder;
     /* Linear output-space flare offset and opt-in local exposure. */
