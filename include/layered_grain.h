@@ -9,6 +9,15 @@ typedef struct FilmLayeredGrain {
 } FilmLayeredGrain;
 typedef struct FilmGrainTexture { unsigned side;float code[9];int16_t *pixels; } FilmGrainTexture;
 typedef FilmStatus (*FilmGrainMixer)(unsigned,unsigned,const float *,float *);
+/* CPU-side inputs for a synchronous GPU grain pass. Zero-init and retain
+ * between passes; no contents are preserved when capacity must grow. */
+typedef struct {
+    float *planes,*sigma;
+    uint8_t *zero_mask,*response_code;
+    size_t capacity;
+} FilmGrainGpuWorkspace;
+FilmStatus film_grain_gpu_workspace_reserve(FilmGrainGpuWorkspace *,size_t);
+void film_grain_gpu_workspace_free(FilmGrainGpuWorkspace *);
 /* Quiet-region developed luma variance on [0,1] in three tone bands. */
 void film_grain_noise_variance(const FilmImage *,float [3]);
 float film_grain_noise_at(float code,const float [3]);

@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -202,6 +203,22 @@ static FilmStatus render(const DevelopPlan *plan,const char *original,const char
     return status;
 }
 
+/* Signal handler only records intent. Complete the current atomic JPEG
+ * publish (if any), then leave remaining originals and outputs untouched. */
+static volatile sig_atomic_t batch_signal;
+
+static void request_batch_stop(int signal_number)
+{
+    batch_signal=signal_number;
+}
+
+static bool setup_batch_signals(void)
+{
+    struct sigaction action={.sa_handler=request_batch_stop,.sa_flags=SA_RESTART};
+    if(sigemptyset(&action.sa_mask))return false;
+    return sigaction(SIGINT,&action,NULL)==0&&sigaction(SIGTERM,&action,NULL)==0;
+}
+
 static int order_paths(const void *a,const void *b)
 { return strcasecmp(*(char *const *)a,*(char *const *)b); }
 
@@ -223,7 +240,7 @@ static int batch(const DevelopPlan *plan,const char *directory,const char *previ
             valid=false;break;
         }
     }else fprintf(stderr,"invalid batch output filename or insufficient memory\n");
-    for(int i=0;valid&&i<n;++i){
+    for(int i=0;valid&&!batch_signal&&i<n;++i){
         char *paired=preview_dir?beside(preview_dir,paths[i],".F3Y"):NULL;
         if(preview_dir&&!paired)fprintf(stderr,"%s: invalid paired preview path\n",paths[i]);
         else if(render(plan,paths[i],out[i],paired,&scratch)==FILM_OK)++done;
@@ -232,6 +249,10 @@ static int batch(const DevelopPlan *plan,const char *directory,const char *previ
     if(out)for(int i=0;i<n;++i)free(out[i]);
     film_raw_grade_scratch_free(&scratch);
     free(out);free(sorted);
+    if(batch_signal){
+        printf("Batch stopped: %d/%d JPEGs saved\n",done,n);
+        return 128+(int)batch_signal;
+    }
     if(valid)printf("Batch: %d/%d JPEGs saved\n",done,n);
     return done==n?0:1;
 }
@@ -424,6 +445,10 @@ int main(int argc,char **argv)
     while((size_t)isp+1<sizeof ids/sizeof ids[0]&&ids[isp]!=preset.raw_calibration)++isp;
     DevelopPlan plan={.preset=preset,.explicit_profile=!!profile_path,
         .recover_highlights=recover_highlights,.isp_label=profile_path?"explicit-profile":modes[isp]};
+    if(many&&!setup_batch_signals()){
+        fprintf(stderr,"install batch stop handlers: %s\n",strerror(errno));
+        return 1;
+    }
     const char *phase="load batch resources";
     FilmStatus status=plan_load(&plan,profile_path,lut_path,grain_path,bake_lut,bake_dir,&phase);
     int exit_code=1;

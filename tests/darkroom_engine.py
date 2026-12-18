@@ -1,8 +1,11 @@
 """Run the actual headless engine on the data branch's originals."""
 import hashlib
 from pathlib import Path
+import shutil
+import signal
 import subprocess
 from tempfile import TemporaryDirectory
+import time
 import unittest
 
 import numpy as np
@@ -27,6 +30,43 @@ class DarkroomEngine(unittest.TestCase):
             self.assertEqual((image.format, image.mode, image.size), ("JPEG", "RGB", dimensions))
             self.assertEqual(JpegImagePlugin.get_sampling(image), 0)
         return result.stdout
+
+    def test_batch_interrupt_keeps_completed_jpegs(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "developed"
+            out.mkdir()
+            sources = []
+            a = DATA / "rolls/ROLL0001.DNG"
+            for i in range(40):
+                path = root / f"copy{i:03d}.DNG"
+                shutil.copyfile(a, path)
+                sources.append(path)
+            controls = ("--raw-local", ".7", "--halation")
+            self.run_engine(a, root / "reference.jpg", *controls)
+            with subprocess.Popen([ENGINE, "--batch", out, *controls, "--", *sources],
+                                  text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as job:
+                try:
+                    until = time.monotonic() + 20
+                    while not (out / "copy000.JPG").exists() and job.poll() is None and time.monotonic() < until:
+                        time.sleep(.01)
+                    self.assertTrue((out / "copy000.JPG").exists())
+                    job.send_signal(signal.SIGINT)
+                    stdout, stderr = job.communicate(timeout=20)
+                finally:
+                    if job.poll() is None:
+                        job.kill()
+                        job.communicate()
+            self.assertEqual(job.returncode, 130, stdout + stderr)
+            done = sorted(out.iterdir())
+            self.assertLess(len(done), len(sources))
+            self.assertGreaterEqual(len(done), 1)
+            self.assertIn(f"Batch stopped: {len(done)}/40 JPEGs saved", stdout)
+            expected = (root / "reference.jpg").read_bytes()
+            for i, jpg in enumerate(done):
+                self.assertEqual(jpg.name, f"copy{i:03d}.JPG")
+                self.assertEqual(jpg.read_bytes(), expected)
+            self.assertEqual(sources[-1].read_bytes(), a.read_bytes())
 
     def test_local_exposure_cli_and_preset(self):
         with TemporaryDirectory() as tmp:

@@ -5,6 +5,27 @@
 #include <stdlib.h>
 #include <string.h>
 
+void film_grain_gpu_workspace_free(FilmGrainGpuWorkspace *w)
+{
+    if(w){free(w->planes);*w=(FilmGrainGpuWorkspace){0};}
+}
+
+FilmStatus film_grain_gpu_workspace_reserve(FilmGrainGpuWorkspace *w,size_t count)
+{
+    const size_t stride=4*sizeof(float)+2*sizeof(uint8_t);
+    if(!w||count>SIZE_MAX/stride)return FILM_INVALID;
+    if(count<=w->capacity)return FILM_OK;
+    /* Every active span is repopulated before upload. Retaining the old
+     * allocation while growing would needlessly double live CPU scratch. */
+    film_grain_gpu_workspace_free(w);
+    float *base=malloc(count*stride);
+    if(!base)return FILM_NOMEM;
+    uint8_t *maps=(uint8_t *)(base+4*count);
+    *w=(FilmGrainGpuWorkspace){.planes=base,.sigma=base+3*count,
+        .zero_mask=maps,.response_code=maps+count,.capacity=count};
+    return FILM_OK;
+}
+
 static uint32_t read32(const uint8_t *p)
 {return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 static uint32_t crc(const uint8_t *p,size_t n)

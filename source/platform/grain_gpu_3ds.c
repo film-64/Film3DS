@@ -14,10 +14,9 @@ static struct {
     C3D_Tex maps[MAPS],gain,photo;
     C3D_RenderTarget *gain_target,*output_target;
     uint8_t *readback;
-    float *planes,*sigma,*luma;
-    uint8_t *zero_mask,*response_code;
+    FilmGrainGpuWorkspace response;
+    float *luma;
     size_t luma_capacity;
-    size_t capacity;
     unsigned allocated;
     bool gain_ready,ready,photo_ready;
 } gpu_workspace;
@@ -32,8 +31,8 @@ void film_3ds_develop_release(void)
     for(unsigned i=0;i<gpu_workspace.allocated;++i)C3D_TexDelete(gpu_workspace.maps+i);
     if(gpu_workspace.readback)linearFree(gpu_workspace.readback);
     if(gpu_workspace.photo_ready)C3D_TexDelete(&gpu_workspace.photo);
-    free(gpu_workspace.luma);free(gpu_workspace.zero_mask);free(gpu_workspace.response_code);
-    free(gpu_workspace.planes);free(gpu_workspace.sigma);
+    free(gpu_workspace.luma);
+    film_grain_gpu_workspace_free(&gpu_workspace.response);
     memset(&gpu_workspace,0,sizeof gpu_workspace);
 }
 static FilmStatus reserve(size_t count)
@@ -57,15 +56,7 @@ static FilmStatus reserve(size_t count)
         if(!gpu_workspace.gain_target||!gpu_workspace.output_target||!gpu_workspace.readback)goto fail;
         gpu_workspace.ready=true;
     }
-    if(count>gpu_workspace.capacity){
-        float *planes=malloc(count*3*sizeof *planes),*sigma=malloc(count*sizeof *sigma);
-        uint8_t *mask=malloc(count),*tone=malloc(count);
-        if(!planes||!sigma||!mask||!tone){free(planes);free(sigma);free(mask);free(tone);return FILM_NOMEM;}
-        free(gpu_workspace.planes);free(gpu_workspace.sigma);
-        free(gpu_workspace.zero_mask);free(gpu_workspace.response_code);gpu_workspace.zero_mask=mask;gpu_workspace.response_code=tone;
-        gpu_workspace.planes=planes;gpu_workspace.sigma=sigma;gpu_workspace.capacity=count;
-    }
-    return FILM_OK;
+    return film_grain_gpu_workspace_reserve(&gpu_workspace.response,count);
 fail:
     film_3ds_develop_release();return FILM_NOMEM;
 }
@@ -91,7 +82,7 @@ static FilmStatus upload(const FilmImage *im,unsigned x0,unsigned y0,unsigned tw
     for(unsigned y=0;y<SIDE;++y){
         size_t base=(size_t)(y0+y)*im->width+x0;
         if(y<th){
-            FilmStatus status=film_grain_gpu_mask_row(gpu_workspace.planes+3*base,gpu_workspace.sigma+base,gpu_workspace.response_code+base,tw,row);
+            FilmStatus status=film_grain_gpu_mask_row(gpu_workspace.response.planes+3*base,gpu_workspace.response.sigma+base,gpu_workspace.response.response_code+base,tw,row);
             if(status!=FILM_OK)return status;
         }
         for(unsigned x=0;x<SIDE;++x){
@@ -105,7 +96,7 @@ static FilmStatus upload(const FilmImage *im,unsigned x0,unsigned y0,unsigned tw
              * PICA handles final RGB multiply/add/subtract. The exact CPU density
              * backend remains available; the toe and RGBA8 rounding are approximate. */
             uint8_t positive=masks[3],negative=masks[4];
-            unsigned mask=valid?(resident_photo?gpu_workspace.zero_mask[i]:
+            unsigned mask=valid?(resident_photo?gpu_workspace.response.zero_mask[i]:
                 (unsigned)(!pixel[0])|((unsigned)(!pixel[1])<<1)|((unsigned)(!pixel[2])<<2)):7;
             rgba(4,x,y,mask&1?0:positive,mask&2?0:positive,mask&4?0:positive);
             rgba(5,x,y,negative,negative,negative);
@@ -229,7 +220,7 @@ FilmStatus film_3ds_grain_layered(FilmImage *im,const FilmLayeredGrain *p,
     if(!im||!im->pixels||im->format!=FILM_RGB24||!film_image_bytes(im->width,im->height,im->format)||!p)return FILM_INVALID;
     if(!p->amount)return film_grain_layered_mix(im,p,profile,texture,NULL);
     FilmStatus s=reserve((size_t)im->width*im->height);if(s!=FILM_OK)return s;
-    s=film_grain_response_prepare(im,p,profile,texture,gpu_workspace.planes,gpu_workspace.sigma,gpu_workspace.response_code);
+    s=film_grain_response_prepare(im,p,profile,texture,gpu_workspace.response.planes,gpu_workspace.response.sigma,gpu_workspace.response.response_code);
     if(s!=FILM_OK||!p->amount)return s;
     FilmImage result={0};s=film_image_alloc(&result,im->width,im->height,FILM_RGB24);
     for(unsigned y=0;s==FILM_OK&&y<im->height;y+=CORE)for(unsigned x=0;s==FILM_OK&&x<im->width;x+=CORE){
@@ -260,8 +251,10 @@ static FilmStatus prepare_photo(const FilmDevelopCanvas *canvas,FilmRect crop,Fi
     }
     size_t count=(size_t)crop.width*crop.height;
     if(grain&&count>gpu_workspace.luma_capacity){
-        float *luma=malloc(count*sizeof *luma);if(!luma)return FILM_NOMEM;
-        free(gpu_workspace.luma);gpu_workspace.luma=luma;gpu_workspace.luma_capacity=count;
+        free(gpu_workspace.luma);
+        gpu_workspace.luma=malloc(count*sizeof *gpu_workspace.luma);
+        gpu_workspace.luma_capacity=gpu_workspace.luma?count:0;
+        if(!gpu_workspace.luma)return FILM_NOMEM;
     }
     for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){
         unsigned sx=x<crop.width?x:crop.width-1,sy=y<crop.height?y:crop.height-1;
@@ -301,7 +294,7 @@ static FilmStatus prepare_photo(const FilmDevelopCanvas *canvas,FilmRect crop,Fi
                 if(canvas->pixels[((size_t)(crop.y+yy)*canvas->width+crop.x+xx)*3+channel])zero=false;
             if(zero)mask|=1u<<channel;
         }
-        gpu_workspace.zero_mask[i]=(uint8_t)mask;
+        gpu_workspace.response.zero_mask[i]=(uint8_t)mask;
     }
     if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - ticks;
     return FILM_OK;
@@ -330,7 +323,7 @@ static FilmStatus canvas_output(const FilmDevelopCanvas *canvas,const FilmRecipe
     if(s==FILM_OK)s=film_crop_rect(w,h,recipe->aspect,&target);
     if(s!=FILM_OK)return s;
     if(crop.width>1024||crop.height>1024)return FILM_UNSUPPORTED;
-    s=reserve(recipe->grain_amount?(size_t)target.width*target.height:1);if(s!=FILM_OK)return s;
+    s=reserve(recipe->grain_amount?(size_t)target.width*target.height:0);if(s!=FILM_OK)return s;
     FilmImage result={0};s=film_image_alloc(&result,target.width,target.height,FILM_RGB24);
     bool grain=recipe->grain_amount!=0;
     if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - start;
@@ -341,7 +334,7 @@ static FilmStatus canvas_output(const FilmDevelopCanvas *canvas,const FilmRecipe
         .shadow=options->grain_shadow,.mid=options->grain_mid,.highlight=options->grain_highlight,
         .reference_width=crop.width,.seed=recipe->grain_seed,.noise_budget=options->grain_noise_budget};
     if(s==FILM_OK&&grain)s=film_grain_response_prepare(&result,&p,options->grain_profile,
-        options->grain_texture,gpu_workspace.planes,gpu_workspace.sigma,gpu_workspace.response_code);
+        options->grain_texture,gpu_workspace.response.planes,gpu_workspace.response.sigma,gpu_workspace.response.response_code);
     if (timing) timing->cpu_prepare_ticks += svcGetSystemTick() - response_started;
     for(unsigned y=0;s==FILM_OK&&y<result.height;y+=CORE)for(unsigned x=0;s==FILM_OK&&x<result.width;x+=CORE){
         unsigned tw=result.width-x<CORE?result.width-x:CORE,th=result.height-y<CORE?result.height-y:CORE;

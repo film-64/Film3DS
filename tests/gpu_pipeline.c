@@ -125,8 +125,17 @@ static void grain_and_pair(void)
     size_t count=(size_t)frame.source.width*frame.source.height;
     for(unsigned y=0;y<258;++y)for(unsigned x=0;x<510;++x){unsigned i=(y*510+x)*3;
         frame.source.pixels[i]=frame.source.pixels[i+1]=frame.source.pixels[i+2]=(uint8_t)(x%256);}
-    float *planes=malloc(count*3*sizeof(float)),*again=malloc(count*3*sizeof(float)),*sigma=malloc(count*sizeof(float)),*second=malloc(count*sizeof(float));
-    uint8_t *tone=malloc(count),*tone2=malloc(count);assert(planes&&again&&sigma&&second&&tone&&tone2);
+    FilmGrainGpuWorkspace packed={0};
+    assert(film_grain_gpu_workspace_reserve(&packed,0)==FILM_OK&&!packed.planes);
+    assert(film_grain_gpu_workspace_reserve(&packed,16)==FILM_OK&&packed.capacity==16);
+    assert(film_grain_gpu_workspace_reserve(&packed,count)==FILM_OK&&packed.capacity==count);
+    float *planes=packed.planes,*sigma=packed.sigma;
+    uint8_t *tone=packed.response_code;
+    assert(film_grain_gpu_workspace_reserve(&packed,count/2)==FILM_OK&&packed.planes==planes);
+    assert(film_grain_gpu_workspace_reserve(&packed,SIZE_MAX)==FILM_INVALID&&packed.planes==planes);
+    memset(packed.zero_mask,0x5a,count);
+    float *again=malloc(count*3*sizeof(float)),*second=malloc(count*sizeof(float));
+    uint8_t *tone2=malloc(count);assert(again&&second&&tone2);
     FilmLayeredGrain p={.amount=.5f,.size=1,.coarse=.5f,.shadow=.8f,.mid=1.1f,.highlight=.7f,.reference_width=510,.seed=1234};
     uint8_t m[5]={9,9,9,9,9},before[5];memcpy(before,m,5);
 
@@ -145,6 +154,8 @@ static void grain_and_pair(void)
             assert(!memcmp(row[x],single,5));
         }
         assert(!memcmp(planes,again,count*3*sizeof(float))&&!memcmp(sigma,second,count*sizeof(float)));
+        assert(!memcmp(tone,tone2,count));
+        for(size_t i=0;i<count;++i)assert(packed.zero_mask[i]==0x5a);
         FilmImage reference={0};assert(film_image_alloc(&reference,510,258,FILM_RGB24)==FILM_OK);memcpy(reference.pixels,frame.source.pixels,count*3);
         assert(film_grain_layered_texture(&reference,&p,&profile,NULL)==FILM_OK);
         for(unsigned y0=0;y0<258;y0+=254)for(unsigned x0=0;x0<510;x0+=254)
@@ -175,7 +186,10 @@ static void grain_and_pair(void)
     assert(memcmp(planes,again,count*3*sizeof(float)));
     p.size=2;assert(film_grain_response_prepare(&frame.source,&p,&profile,NULL,again,second,tone2)==FILM_OK);
     assert(memcmp(planes,again,count*3*sizeof(float)));
-    free(planes);free(again);free(sigma);free(second);free(tone);free(tone2);
+    film_grain_gpu_workspace_free(&packed);
+    assert(!packed.capacity&&!packed.planes&&!packed.sigma&&!packed.response_code&&!packed.zero_mask);
+    film_grain_gpu_workspace_free(&packed);
+    free(again);free(second);free(tone2);
     frame.recipe.grain_amount=.5f;frame.recipe.crop_percent=50;frame.recipe.scale=FILM_150;
     FilmDevelopOptions options={.layered_grain=true,.grain=FILM_GRAIN_MEDIUM,.grain_size=1,.grain_shadow=.8f,.grain_mid=1.1f,.grain_highlight=.7f,
         .grain_profile=&profile,.grain_renderer=counted};
@@ -196,6 +210,7 @@ static void grain_and_pair(void)
     a=fopen(expected,"rb");b=fopen(saved,"rb");assert(a&&b);
     do{x=fgetc(a);y=fgetc(b);assert(x==y);}while(x!=EOF);fclose(a);fclose(b);unlink(expected);unlink(saved);
     film_image_free(&inset);film_frame_free(&frame);
+    puts("PASS packed GPU response workspace growth/reuse with exact mask/planes and disjoint layout");
     printf("PASS deterministic 3-scale masks, 254px boundaries, seed/size changes, single grain pass, composition/output and JPEG identity; software affine max error=%u/255\n",maximum);
 }
 static void grain_budget(void)
