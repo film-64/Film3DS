@@ -124,6 +124,8 @@
 | 54 | source/ui/darkroom.c 的 film_darkroom_scene_preview 和 film_darkroom_render_output | tests/isp_batch.py 对 11 张原片 × 11 款现有 LUT，640×480 编码前 RGB24 逐字节相同 | 覆盖本次主机 CPU 配方，未含 GPU | 40f9919 |
 | 55 | 新增主机逐阶段 JSONL 指纹；保留既有 121 组历史网格 | 8 张原片全尺寸 A/B/A 与批量回到第一张一致，阶段报告本身不改 JPEG | 设备连续显影另见 53 | 本分支 |
 | 56 | F3C 与重解码逐阶段比较，保留已知物理缺口 | 8 张实拍常驻/冷读/新显影的 float 场景相同；改创作 WB/EV/局部曝光，RGB16/RGB24 相同；变更 WhiteLevel 同大小/时间仍拒绝旧缓存 | 同一 DNG 有且仅有 ROLL0008 提供稳定 Shot CCM；更多传感器状态待补 | 本分支 |
+| 57 | 现有 `tools/lut_domain.py` 与历史聚合 | 原网格、显示差异、真实 RAW 对照方法保留 | 缺原版 11 CUBE、适配器和可追溯逐对数据，不能据合成 LUT 结案 | 既有 |
+| 58 | 共用 F3DP/直接准备/烘焙校验、无效 LUT 域拒绝、空输出所有权检查 | 真实 ROLL0008 的联合极值、严格 CCM、2×、颗粒/锐化/NR、正反 EV 与配对预览；反复导出字节一致，574 增益和 NaN 不出片 | 未用合成结果代替硬件标定 | 本分支 |
 | 59 | tools/jpeg_roundtrip.py、source/storage/jpeg.c | tests/jpeg_roundtrip.py 和 11 张自然场景全像素，RGB 最大绝对差 4、3、4 | 仅主机正式编码器 | c6b0249 |
 | 60 | tests/isp_replay.c | I_pair_0 设备回报浮点场景无差异，RGB16 仅一通道值差 1 | 多配方未覆盖 | 3b4c0d8 |
 | 61 | tests/isp_replay.c | I_pair_0 真机三个阶段对照，RGB24 完全一致，JPEG 写入成功 | 仅 CPU 默认配方，未比对设备 JPEG 字节 | 3b4c0d8 |

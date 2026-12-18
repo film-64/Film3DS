@@ -157,7 +157,7 @@ FilmStatus film_darkroom_bake(const FilmDarkroomPreset *preset,FilmDarkroomBake 
     if(!out)return FILM_INVALID;
     out->curve.ready=false;
     out->white.ready=false;
-    if(!preset||film_recipe_validate(&preset->recipe)!=FILM_OK)return FILM_INVALID;
+    if(film_darkroom_preset_validate(preset)!=FILM_OK)return FILM_INVALID;
     /* A captured-reference fit is shot-specific and cannot be baked here. */
     if(preset->shot_curve_mode!=1){
         FilmStatus status=film_bake_scene_curve(&out->curve,
@@ -180,9 +180,9 @@ FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *p, const FilmRawScene
                                  const FilmExposureMatrix *reference, FilmRecipe *recipe,
                                  FilmDevelopOptions *options)
 {
-    if (!p || !recipe || !options || (unsigned)p->grain >= FILM_GRAIN_COUNT) return FILM_INVALID;
-    *recipe = p->recipe;
-    *options = (FilmDevelopOptions){
+    if(!recipe||!options||film_darkroom_preset_validate(p)!=FILM_OK)return FILM_INVALID;
+    FilmRecipe selected=p->recipe;
+    FilmDevelopOptions resolved= (FilmDevelopOptions){
         .adaptive_grain=true, .layered_grain=true, .grain=p->grain, .halation=p->halation,
         .grain_noise_budget=scene && p->grain_noise_budget,
         .grain_size=p->grain_size, .grain_shadow=p->grain_shadow,
@@ -193,11 +193,15 @@ FilmStatus film_darkroom_prepare(const FilmDarkroomPreset *p, const FilmRawScene
         /* RAW denoising already ran before demosaicing. */
         .chroma_denoise=scene ? 0 : p->chroma_denoise
     };
-    if (!scene) return FILM_OK;
-    if (p->shot_curve_mode == 3) return film_scene_meter(scene, &options->meter_ev);
-    if (p->shot_curve_mode != 1) return FILM_OK;
-    if (!reference || !reference->fitted) return FILM_STATE;
-    return film_exposure_curve_apply(&reference->shot, recipe, options);
+    FilmStatus status=FILM_OK;
+    if(scene&&p->shot_curve_mode==3)status=film_scene_meter(scene,&resolved.meter_ev);
+    if(scene&&p->shot_curve_mode==1)
+        status=reference&&reference->fitted?film_exposure_curve_apply(&reference->shot,&selected,&resolved):FILM_STATE;
+    if(status==FILM_OK){
+        *recipe=selected;
+        *options=resolved;
+    }
+    return status;
 }
 
 static FilmStatus render_preview(FilmDarkroom *room,const FilmRecipe *recipe,
@@ -399,7 +403,7 @@ FilmStatus film_darkroom_prepare_original(const char *originals, const char *pre
     unsigned *calibration, const FilmDarkroomPreset *settings,
     FilmExposureMatrix *resident_reference, FilmFrame *frame, FilmDevelopOptions *options)
 {
-    if (!room || !settings || !frame || !options) return FILM_INVALID;
+    if(!room||!frame||!options||film_darkroom_preset_validate(settings)!=FILM_OK)return FILM_INVALID;
     bool raw = format == FILM_RAW10_RGGB;
     FilmRollPair pair = {0};
     FilmStatus status = FILM_OK;

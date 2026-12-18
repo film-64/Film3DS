@@ -211,6 +211,7 @@ FilmStatus film_lut_load(FILE *file, FilmLut *out, unsigned *error_line);
 FilmStatus film_lut_load_path(const char *path, FilmLut *out, unsigned *error_line);
 bool film_lut_bypasses_raw_shoulder(const FilmLut *lut, const FilmRecipe *recipe);
 void film_lut_free(FilmLut *lut);
+bool film_lut_geometry_valid(const FilmLut *lut);
 /* Fold partial creative LUT strength into the original lattice, not a resampled cube. */
 FilmStatus film_lut_bake_blend(FilmLut *lut, const FilmProfile *profile);
 #ifndef __3DS__

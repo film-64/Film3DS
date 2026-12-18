@@ -654,7 +654,7 @@ static bool display_domain(const FilmLut *lut,const FilmProfile *p)
 static FilmStatus prepare_output_grade(const FilmLut *lut,const FilmRecipe *recipe,FilmDevelopGrade *out)
 {
     if (recipe->lut_id[0] && recipe->profile.strength && !lut) return FILM_STATE;
-    if (lut && (!lut->samples || lut->size<2 || lut->size>256)) return FILM_INVALID;
+    if(lut&&!film_lut_geometry_valid(lut))return FILM_INVALID;
     *out=film_develop_grade_prepare(lut,recipe);
     return FILM_OK;
 }
@@ -747,7 +747,7 @@ FilmStatus film_raw_scene_grade(const FilmRawScene *scene,const FilmRecipe *reci
        overlap(out,sizeof *out,o,o?sizeof *o:0))return FILM_INVALID;
     if(o&&(!range(o->raw_shadows,-2.5f,2.5f)||!range(o->raw_midtones,-2.5f,2.5f)||!range(o->raw_highlights,-2.5f,2.5f)||
        !range(o->raw_shoulder,0,.99f)||!range(o->raw_local,0,1)||!range(o->raw_local_limit,0,4)||
-       !range(o->meter_ev,-4,4)))return FILM_INVALID;
+       !range(o->meter_ev,-4,4)||!range(o->chroma_denoise,0,1)))return FILM_INVALID;
     FilmRawGradeScratch *scratch=o?o->raw_grade_scratch:NULL;
     if(scratch && (overlap(scratch,sizeof *scratch,out,sizeof *out)||
        overlap(scratch,sizeof *scratch,scene->pixels,n*sizeof(FilmRgb))||

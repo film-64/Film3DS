@@ -46,6 +46,7 @@ FilmStatus film_darkroom_build_raw_scene(const FilmFrame *, unsigned isp_mode, f
 void film_darkroom_apply_raw_curve_preset(FilmDarkroomPreset *, const FilmExposureMatrix *, unsigned selected);
 unsigned film_darkroom_scene_key(const FilmDarkroomPreset *);
 FilmDarkroomPreset film_darkroom_preset_default(void);
+FilmStatus film_darkroom_preset_validate(const FilmDarkroomPreset *);
 void film_darkroom_preset_normalize(FilmDarkroomPreset *);
 bool film_darkroom_preset_is_default(const FilmDarkroomPreset *);
 typedef struct {

@@ -208,6 +208,16 @@ fail:
     return status;
 }
 
+bool film_lut_geometry_valid(const FilmLut *lut)
+{
+    if(!lut||!lut->samples||lut->size<2||lut->size>256||
+       (lut->has_transfer&&(!film_color_encoding(lut->input)||!film_color_encoding(lut->output))))
+        return false;
+    const float spans[]={lut->max.r-lut->min.r,lut->max.g-lut->min.g,lut->max.b-lut->min.b};
+    for(unsigned i=0;i<3;++i)if(!isfinite(spans[i])||!(spans[i]>0))return false;
+    return true;
+}
+
 void film_lut_free(FilmLut *lut)
 {
     free(lut->samples);

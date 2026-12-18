@@ -403,10 +403,12 @@ static FilmStatus develop(const FilmFrame *frame, const FilmLut *lut,
     const FilmRecipe *p = &frame->recipe;
     FilmStatus status = film_recipe_validate(p);
     if (status != FILM_OK) return status;
-    if (options && options->adaptive_grain && (unsigned)options->grain >= FILM_GRAIN_COUNT) return FILM_INVALID;
+    if(options&&((options->adaptive_grain&&(unsigned)options->grain>=FILM_GRAIN_COUNT)||
+       !isfinite(options->chroma_denoise)||options->chroma_denoise<0||options->chroma_denoise>1))
+        return FILM_INVALID;
     bool builtin = !lut && p->profile.strength && !strcmp(p->lut_id, FILM_WARM_LUT_ID);
     if (p->lut_id[0] && !lut && p->profile.strength && !builtin) return FILM_STATE;
-    if (lut && (!lut->samples || (lut->size < 2 || lut->size > 256)))
+    if (lut && !film_lut_geometry_valid(lut))
         return FILM_INVALID;
     unsigned w, h;
     FilmRect rect;
@@ -562,7 +564,7 @@ void film_develop_canvas_free(FilmDevelopCanvas *canvas)
 FilmStatus film_develop_canvas_render(const FilmDevelopCanvas *canvas, const FilmRecipe *p,
                                       const FilmDevelopOptions *options, bool full_preview, FilmImage *out)
 {
-    if (!canvas || !canvas->pixels || !out || !film_image_bytes(canvas->width,canvas->height,FILM_RGB24) ||
+    if (!canvas || !canvas->pixels || !out || out->pixels || !film_image_bytes(canvas->width,canvas->height,FILM_RGB24) ||
         film_recipe_validate(p)!=FILM_OK || (options && options->adaptive_grain && (unsigned)options->grain>=FILM_GRAIN_COUNT))
         return FILM_INVALID;
     if(!full_preview&&options&&options->output_renderer)

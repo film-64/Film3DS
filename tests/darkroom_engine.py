@@ -32,6 +32,59 @@ class DarkroomEngine(unittest.TestCase):
             self.assertEqual(JpegImagePlugin.get_sampling(image), 0)
         return result.stdout
 
+    def test_combined_parameter_edges_and_unsupported_gain(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            raw = DATA / "rolls/ROLL0008.DNG"
+            preview = DATA / "previews/ROLL0008.F3Y"
+            original = hashlib.sha256(raw.read_bytes()).digest()
+            lut = out / "boundary.cube"
+            lut.write_text("LUT_3D_SIZE 2\nDOMAIN_MIN -.1 0 .03\nDOMAIN_MAX 1.2 1.1 .94\n" +
+                           "".join(f"{1.05*r+.06*g-.04} {.88*g+.12*r} {1.15*b-.05}\n"
+                                   for b in (0, 1) for g in (0, 1) for r in (0, 1)))
+            shared = ("--isp", "shot-wb-ccm", "--denoise", "1", "--recover-highlights",
+                      "--grain", "1", "--grain-profile", ROOT / "romfs/grain/coarse.f3g",
+                      "--grain-noise-budget", "--halation", "--lut", lut, "--lut-strength", ".67",
+                      "--bake-lut", "--aspect", "16:9", "--scale", "2", "--raw-local", "1",
+                      "--raw-shoulder", ".95")
+            def run(name, src, *args):
+                dest = out / f"{name}.jpg"
+                r = subprocess.run([ENGINE, src, dest, "--stage-report", *args],
+                                   capture_output=True, text=True, timeout=90)
+                return r, json.loads(r.stdout), dest
+            rendered = []
+            for i, (ev, reverse) in enumerate((("4", "-4"), ("-4", "4"))):
+                sign = "" if i == 0 else "-"
+                opposite = "-" if i == 0 else ""
+                bounds = ("--ev", ev, "--post-ev", reverse, "--color", sign+"1",
+                          "--curve-shadows", opposite+"1", "--curve-mid", sign+"1",
+                          "--curve-high", opposite+"1", "--raw-shadows", opposite+"2.5",
+                          "--raw-mid", sign+"2.5", "--raw-high", opposite+"2.5", "--sharpness", sign+"5")
+                result, report, path = run(f"edge{i}", raw, *shared, *bounds)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                with Image.open(path) as image:
+                    self.assertEqual(image.size, (1280, 720))
+                again, repeated, twin = run(f"repeat{i}", raw, *shared, *bounds)
+                self.assertEqual(again.returncode, 0, again.stderr)
+                self.assertEqual(report, repeated)
+                self.assertEqual(path.read_bytes(), twin.read_bytes())
+                rendered.append(report["canvas_rgb16"])
+            self.assertNotEqual(*rendered)
+            matched, record, _ = run("paired", raw, *shared, "--match-preview", preview, "--ev", "4")
+            self.assertEqual(matched.returncode, 0, matched.stderr)
+            self.assertIsNotNone(record["jpeg"])
+            bad_gain = DATA / "rolls/ROLL0003.DNG"
+            refused, failure, absent = run("nr-refused", bad_gain, "--isp", "shot-wb", "--denoise", "1")
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(failure["green_core"], [574, 574])
+            self.assertEqual(failure["status"], "unsupported")
+            self.assertIsNone(failure["scene_f32"])
+            self.assertFalse(absent.exists())
+            bad = out / "invalid.jpg"
+            self.run_engine(raw, bad, *shared, "--raw-local", "nan", error="Usage:")
+            self.assertFalse(bad.exists())
+            self.assertEqual(hashlib.sha256(raw.read_bytes()).digest(), original)
+
     def test_stage_report_full_size_repeat_and_calibration(self):
         with TemporaryDirectory() as tmp:
             out = Path(tmp)

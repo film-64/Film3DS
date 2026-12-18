@@ -330,10 +330,21 @@ static bool preset_value_valid(unsigned index, float value)
     return isfinite(value) && value >= minima[index] && value <= maxima[index];
 }
 
+FilmStatus film_darkroom_preset_validate(const FilmDarkroomPreset *preset)
+{
+    if(!preset||film_recipe_validate(&preset->recipe)!=FILM_OK||!preset_options_valid(preset))
+        return FILM_INVALID;
+    const float values[]={preset->grain_size,preset->grain_shadow,preset->grain_mid,
+        preset->grain_highlight,preset->chroma_denoise,preset->raw_shadows,preset->raw_midtones,
+        preset->raw_highlights,preset->raw_shoulder,preset->raw_local};
+    for(unsigned i=0;i<sizeof values/sizeof *values;++i)
+        if(!preset_value_valid(i,values[i]))return FILM_INVALID;
+    return FILM_OK;
+}
+
 static FilmStatus preset_record(uint8_t data[PRESET_BYTES], const FilmDarkroomPreset *preset)
 {
-    if (!preset || film_recipe_validate(&preset->recipe) != FILM_OK ||
-        !preset_options_valid(preset)) return FILM_INVALID;
+    if (film_darkroom_preset_validate(preset)!=FILM_OK) return FILM_INVALID;
     const float values[] = {preset->grain_size, preset->grain_shadow, preset->grain_mid,
         preset->grain_highlight, preset->chroma_denoise, preset->raw_shadows,
         preset->raw_midtones, preset->raw_highlights, preset->raw_shoulder, preset->raw_local};
@@ -346,7 +357,6 @@ static FilmStatus preset_record(uint8_t data[PRESET_BYTES], const FilmDarkroomPr
     options[2] = preset->raw_calibration;
     options[3] = preset->shot_curve_mode;
     for (unsigned i = 0; i < sizeof values / sizeof *values; ++i) {
-        if (!preset_value_valid(i, values[i])) return FILM_INVALID;
         put_float(options + 4 + i * 4, values[i] == 0 ? 0 : values[i]);
     }
     return FILM_OK;
@@ -392,11 +402,8 @@ static FilmStatus decode_preset_record(const uint8_t data[PRESET_BYTES], PresetS
     float *values[] = {&preset.grain_size, &preset.grain_shadow, &preset.grain_mid,
         &preset.grain_highlight, &preset.chroma_denoise, &preset.raw_shadows,
         &preset.raw_midtones, &preset.raw_highlights, &preset.raw_shoulder, &preset.raw_local};
-    if (!preset_options_valid(&preset)) return FILM_CORRUPT;
-    for (unsigned i = 0; i < sizeof values / sizeof *values; ++i) {
-        *values[i] = get_float(options + 4 + 4 * i);
-        if (!preset_value_valid(i, *values[i])) return FILM_CORRUPT;
-    }
+    for(unsigned i=0;i<sizeof values/sizeof *values;++i)*values[i]=get_float(options+4+4*i);
+    if(film_darkroom_preset_validate(&preset)!=FILM_OK)return FILM_CORRUPT;
     film_darkroom_preset_normalize(&preset);
     slot->generation = version >= 2 ? generation : 0;
     slot->preset = preset;
@@ -451,7 +458,7 @@ FilmStatus film_darkroom_preset_write(const char *path, const FilmDarkroomPreset
     FilmPresetWriteDetail local;
     FilmPresetWriteDetail *detail = details ? details : &local;
     *detail = (FilmPresetWriteDetail){.preset_write_stage="parameters"};
-    if (!preset) return FILM_INVALID;
+    if(film_darkroom_preset_validate(preset)!=FILM_OK)return FILM_INVALID;
     char alternate[512];
     if (preset_slot_paths(path, alternate) != FILM_OK) return FILM_INVALID;
     FilmDarkroomPreset portable = *preset;
