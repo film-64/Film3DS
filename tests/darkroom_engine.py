@@ -199,6 +199,21 @@ class DarkroomEngine(unittest.TestCase):
             self.run_engine(raw, out / "invalid.jpg", "--raw-local", "1.01", error="Usage:")
             self.assertFalse((out / "invalid.jpg").exists())
 
+    def test_preview_respects_explicit_raw_controls(self):
+        raw = DATA / "rolls/ROLL0008.DNG"
+        preview = DATA / "previews/ROLL0008.F3Y"
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for control in ("local", "shadows", "mid", "high", "shoulder"):
+                with self.subTest(control=control):
+                    images = []
+                    for value in ("0", ".9"):
+                        dest = out / f"{control}-{value}.jpg"
+                        self.run_engine(raw, dest, "--isp", "shot-wb", "--match-preview",
+                                        preview, f"--raw-{control}", value)
+                        images.append(dest.read_bytes())
+                    self.assertTrue(images[0] != images[1], control)
+
     def test_opt_in_lut_bake_cache(self):
         with TemporaryDirectory() as tmp:
             out = Path(tmp)

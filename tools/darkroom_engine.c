@@ -70,6 +70,11 @@ static const char *const modes[]={"off","shot-wb","shot-wb-ccm","trial","auto"};
 static const unsigned ids[]={0,FILM_SHOT_WB_ONLY,FILM_REGISTER_WB,FILM_CCM_TRIAL,FILM_AUTO_BALANCE};
 
 typedef struct {
+    bool shadows, midtones, highlights, shoulder;
+} CurveOverrides;
+
+typedef struct {
+    CurveOverrides overrides;
     FilmDarkroomPreset preset;
     FilmRawIsp raw;
     FilmLut lut;
@@ -275,6 +280,12 @@ static FilmStatus render(const DevelopPlan *plan,const char *original,const char
         options.curve_cache=NULL;
         if(preset->shot_curve_mode!=1)status=film_exposure_curve_apply(&reference.shot,&frame.recipe,&options);
         if(status==FILM_OK){
+            /* The fitted curve supplies defaults. Explicit zero is an override too. */
+            if(plan->overrides.shadows)options.raw_shadows=preset->raw_shadows;
+            if(plan->overrides.midtones)options.raw_midtones=preset->raw_midtones;
+            if(plan->overrides.highlights)options.raw_highlights=preset->raw_highlights;
+            if(plan->overrides.shoulder)options.raw_shoulder=preset->raw_shoulder;
+            options.raw_local=preset->raw_local;
             options.meter_ev=reference.shot.ev;
             frame.recipe.input_tone.value[FILM_TONE_EV]=preset->recipe.input_tone.value[FILM_TONE_EV];
         }
@@ -423,6 +434,7 @@ int main(int argc,char **argv)
     const char *lut_path=NULL,*profile_path=NULL,*grain_path=NULL,*preview_path=NULL,*preview_dir=NULL,*preset_path=NULL;
     const char *bake_dir=NULL;
     bool explicit_isp=false,recover_highlights=false,bake_lut=false,stage_report=false;
+    CurveOverrides overrides={0};
     FilmDarkroomPreset preset=film_darkroom_preset_default();
     int isp=0,end=argc;
     for(int i=3;i<argc;++i){
@@ -495,9 +507,9 @@ int main(int argc,char **argv)
                  !strcmp(opt,"--raw-high")||!strcmp(opt,"--raw-shoulder")||!strcmp(opt,"--raw-local")){
             float value;
             if(!number(arg,&value)||value < -2.5f||value > 2.5f)return usage(stderr);
-            if(!strcmp(opt,"--raw-shadows"))preset.raw_shadows=value;
-            else if(!strcmp(opt,"--raw-mid"))preset.raw_midtones=value;
-            else if(!strcmp(opt,"--raw-high"))preset.raw_highlights=value;
+            if(!strcmp(opt,"--raw-shadows")){preset.raw_shadows=value;overrides.shadows=true;}
+            else if(!strcmp(opt,"--raw-mid")){preset.raw_midtones=value;overrides.midtones=true;}
+            else if(!strcmp(opt,"--raw-high")){preset.raw_highlights=value;overrides.highlights=true;}
             else if(!strcmp(opt,"--raw-local")){
                 if(value<0||value>1)return usage(stderr);
                 preset.raw_local=value;
@@ -505,6 +517,7 @@ int main(int argc,char **argv)
             else {
                 if(value<0||value>.95f)return usage(stderr);
                 preset.raw_shoulder=value;
+                overrides.shoulder=true;
             }
         }else if(!strcmp(opt,"--denoise")){
             if(!number(arg,&preset.chroma_denoise)||preset.chroma_denoise<0||preset.chroma_denoise>1)
@@ -558,7 +571,7 @@ int main(int argc,char **argv)
     if(preset.grain_gpu)fprintf(stderr,"3DS GPU preset: using the explicit host CPU renderer\n");
     isp=0;
     while((size_t)isp+1<sizeof ids/sizeof ids[0]&&ids[isp]!=preset.raw_calibration)++isp;
-    DevelopPlan plan={.preset=preset,.explicit_profile=!!profile_path,
+    DevelopPlan plan={.overrides=overrides,.preset=preset,.explicit_profile=!!profile_path,
         .recover_highlights=recover_highlights,.stage_report=stage_report,.isp_label=profile_path?"explicit-profile":modes[isp]};
     if(many&&!setup_batch_signals()){
         fprintf(stderr,"install batch stop handlers: %s\n",strerror(errno));

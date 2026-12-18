@@ -33,6 +33,8 @@ build/film-darkroom "$d/rolls/ROLL0008.DNG" wide.jpg --isp shot-wb-ccm \
 build/film-darkroom "$d/rolls/ROLL0008.DNG" paired.jpg --isp shot-wb   --match-preview "$d/previews/ROLL0008.F3Y" --ev +0.333
 ```
 
+单张 `--match-preview` 和批量 `--preview-dir` 都用拟合曲线替换预设的阴影、中间调、高光和肩部。显式指定的 `--raw-shadows`、`--raw-mid`、`--raw-high`、`--raw-shoulder` 分别覆盖对应的拟合值，指定 0 也生效。局部曝光沿用预设，可用 `--raw-local` 覆盖。
+
 此开关检查 F3Y 头、数据 CRC 和原片绑定，读取原厂 YUV 的矩阵与全/限范围，按显影既有 sRGB 近似转线性。用同一 16×16 网格拟合 RAW 的亮度分布，原片和 F3Y 不变。与 `--meter` 互斥；创作 EV 始终独立。它不修改 3DS 端的默认 Shot 逻辑，也不声称 F3Y 和 RAW 同时曝光。8 组实拍回放中，p10/p50/p90 线性亮度 MAE 从 0.038203/0.047455/0.150727 变为 0.041815/0.002527/0.064909。暗部误差没有改善，不能用此曲线代替标定。
 
 ### 可选 RAW 高光重建（第 19 项，主机实验入口）

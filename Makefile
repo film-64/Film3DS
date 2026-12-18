@@ -1,6 +1,14 @@
 .DEFAULT_GOAL := all
 CC ?= cc
 CPPFLAGS += -Iinclude -D_POSIX_C_SOURCE=200809L
+ifeq ($(shell uname -s),Darwin)
+# Strict POSIX mode hides Darwin stat timestamps and O_NOFOLLOW.
+CPPFLAGS += -D_DARWIN_C_SOURCE
+ifneq ($(shell pkg-config --exists libjpeg 2>/dev/null && echo yes),)
+CPPFLAGS += $(shell pkg-config --cflags libjpeg)
+LDFLAGS += $(shell pkg-config --libs-only-L libjpeg)
+endif
+endif
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic
 LDLIBS += -ljpeg -lm
