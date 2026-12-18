@@ -234,8 +234,9 @@ FilmStatus film_darkroom_scene_preview(FilmDarkroom *room,const FilmRawScene *sc
     return render_preview(room,recipe,options,s);
 }
 
-FilmStatus film_darkroom_render_output(FilmDarkroom *room, const FilmFrame *frame,
-                                      const FilmRawScene *scene, const FilmLut *lut, const FilmDevelopOptions *options)
+FilmStatus film_darkroom_render_output_observed(FilmDarkroom *room,const FilmFrame *frame,
+    const FilmRawScene *scene,const FilmLut *lut,const FilmDevelopOptions *options,
+    FilmDarkroomCanvasObserver observe,void *context)
 {
     if (!room || !frame) return FILM_INVALID;
     film_darkroom_discard(room);
@@ -245,12 +246,19 @@ FilmStatus film_darkroom_render_output(FilmDarkroom *room, const FilmFrame *fram
     FilmStatus status = scene ? film_raw_scene_grade(scene,&frame->recipe,lut,options,&canvas) :
                                 film_develop_canvas(frame,lut,options,&canvas);
     if (status == FILM_OK) {
+        if(observe)observe(&canvas,context);
         room->failure_phase = "render";
         status = film_develop_canvas_render(&canvas,&frame->recipe,options,false,&room->preview);
     }
     film_develop_canvas_free(&canvas);
     if (status == FILM_OK) room->failure_phase = NULL;
     return status;
+}
+
+FilmStatus film_darkroom_render_output(FilmDarkroom *room,const FilmFrame *frame,
+    const FilmRawScene *scene,const FilmLut *lut,const FilmDevelopOptions *options)
+{
+    return film_darkroom_render_output_observed(room,frame,scene,lut,options,NULL,NULL);
 }
 
 FilmStatus film_darkroom_finish(FilmDarkroom *room, bool select_only, const char *path)

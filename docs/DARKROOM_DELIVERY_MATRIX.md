@@ -122,8 +122,8 @@
 | 49 | GPU 颗粒 CPU 响应聚合单块，增长不保留旧块；保持原上传和读回序列 | 主机同种子响应平面、sigma、码值、掩模与分配前一致；验证增长、重用、边界和释放 | 连续分配失败与设备同步/峰值仍需实机；不改后端默认 | 本分支 |
 | 53 | 主机长批按照片边界响应 SIGINT/SIGTERM，原子输出保持 | 实拍批次中断，已生成 JPEG 与单张字节一致；中断后无未完成文件 | 真机长批处理、取消和内存趋势尚未测 | 本分支 |
 | 54 | source/ui/darkroom.c 的 film_darkroom_scene_preview 和 film_darkroom_render_output | tests/isp_batch.py 对 11 张原片 × 11 款现有 LUT，640×480 编码前 RGB24 逐字节相同 | 覆盖本次主机 CPU 配方，未含 GPU | 40f9919 |
-| 55 | tests/scene_replay.c | 121 组各 10 轮网格显影，返回相同参数的输出一致 | 仍需长序列全尺寸参数切换 | 40f9919 |
-| 56 | source/storage/roll_decode.c、raw_export.c | roll-preview-test 非默认黑位缓存与直接解码逐像素一致 | 121 组完整尺寸重新打开与驻留场景一致。仍需覆盖更多参数失效 | 54d303f、40f9919 |
+| 55 | 新增主机逐阶段 JSONL 指纹；保留既有 121 组历史网格 | 8 张原片全尺寸 A/B/A 与批量回到第一张一致，阶段报告本身不改 JPEG | 设备连续显影另见 53 | 本分支 |
+| 56 | F3C 与重解码逐阶段比较，保留已知物理缺口 | 8 张实拍常驻/冷读/新显影的 float 场景相同；改创作 WB/EV/局部曝光，RGB16/RGB24 相同；变更 WhiteLevel 同大小/时间仍拒绝旧缓存 | 同一 DNG 有且仅有 ROLL0008 提供稳定 Shot CCM；更多传感器状态待补 | 本分支 |
 | 59 | tools/jpeg_roundtrip.py、source/storage/jpeg.c | tests/jpeg_roundtrip.py 和 11 张自然场景全像素，RGB 最大绝对差 4、3、4 | 仅主机正式编码器 | c6b0249 |
 | 60 | tests/isp_replay.c | I_pair_0 设备回报浮点场景无差异，RGB16 仅一通道值差 1 | 多配方未覆盖 | 3b4c0d8 |
 | 61 | tests/isp_replay.c | I_pair_0 真机三个阶段对照，RGB24 完全一致，JPEG 写入成功 | 仅 CPU 默认配方，未比对设备 JPEG 字节 | 3b4c0d8 |

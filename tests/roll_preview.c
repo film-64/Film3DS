@@ -464,6 +464,43 @@ static void same_number_distinct_rolls(void)
     puts("PASS resident isolation for Roll A/B/A at the same photo number");
 }
 
+static void canvas_observe(const FilmDevelopCanvas *canvas,void *context)
+{
+    uint64_t *hash=context;*hash=UINT64_C(14695981039346656037);
+    for(size_t i=0;i<(size_t)canvas->width*canvas->height*3;++i)
+        *hash=(*hash^canvas->pixels[i])*UINT64_C(1099511628211);
+}
+
+static void cold_and_warm_render(const FilmRawScene *fresh,const FilmRawScene *cached)
+{
+    FilmDarkroomPreset settings=film_darkroom_preset_default();
+    FilmDarkroom a={0},b={0};
+    FilmFrame input={0};
+    FilmDevelopOptions options={0};
+    uint64_t first=0;
+    /* A/B/A: changing a creative recipe must not contaminate the ungraded
+     * RGB float scene already resident for a photo. */
+    for(unsigned phase=0;phase<3;++phase){
+        settings.recipe.input_tone.value[FILM_TONE_EV]=phase==1?1.27f:-.63f;
+        settings.recipe.tone.value[FILM_TONE_SATURATION]=phase==1?.58f:-.28f;
+        settings.recipe.white_balance=phase==1?(FilmWhiteBalance){4900,4,-2}:(FilmWhiteBalance){7000,-3,2};
+        settings.raw_local=phase==1?.74f:0;
+        settings.halation=phase==1;
+        assert(film_darkroom_prepare(&settings,cached,NULL,&input.recipe,&options)==FILM_OK);
+        uint64_t ca=0,cb=0;
+        assert(film_darkroom_render_output_observed(&a,&input,fresh,NULL,&options,canvas_observe,&ca)==FILM_OK);
+        assert(film_darkroom_render_output_observed(&b,&input,cached,NULL,&options,canvas_observe,&cb)==FILM_OK);
+        assert(ca && ca==cb);
+        size_t bytes=film_image_bytes(a.preview.width,a.preview.height,a.preview.format);
+        assert(bytes&&a.preview.width==b.preview.width&&a.preview.height==b.preview.height);
+        assert(!memcmp(a.preview.pixels,b.preview.pixels,bytes));
+        if(!phase)first=ca;
+        else if(phase==1)assert(first!=ca);
+        else assert(first==ca);
+    }
+    film_darkroom_discard(&a);film_darkroom_discard(&b);
+}
+
 static void real_source_identity(void)
 {
     char temp[]="/tmp/film-source-binding-XXXXXX"; char *dir=mkdtemp(temp);
@@ -483,6 +520,13 @@ static void real_source_identity(void)
         size_t size=(size_t)fresh.width*fresh.height*sizeof *fresh.pixels;
         assert(fresh.width==640&&fresh.height==480&&disk.width==fresh.width&&disk.height==fresh.height);
         assert(!memcmp(fresh.pixels,disk.pixels,size));
+        FilmRollScene resident={0};
+        FilmFrame loaded={.recipe=film_default_recipe()}; FilmPixelFormat format=0;
+        assert(film_roll_scene_load(dir,dir,id,&resident,&format,&loaded)==FILM_OK&&format==FILM_RAW10_RGGB);
+        assert(!memcmp(disk.pixels,resident.scene.pixels,size));
+        cold_and_warm_render(&fresh,&resident.scene);
+        assert(!memcmp(disk.pixels,resident.scene.pixels,size));
+        film_roll_scene_discard(&resident);film_frame_free(&loaded);
         film_raw_scene_free(&disk);
 
         struct stat st,edited; assert(stat(original,&st)==0);
@@ -522,6 +566,7 @@ static void real_source_identity(void)
         }
     }
     assert(rmdir(dir)==0);
+    puts("PASS 8 full-size real DNGs cold/retained A/B/A: RGB16 and RGB24 agree at both points");
     printf("PASS F3C identical-mtime source changes and exact cold refresh on 8 real DNGs (cold read CPU %.2f ms/frame)\n",cold_seconds*125);
 }
 int main(void){preview();raw_cluster_decode();real_source_identity();same_number_distinct_rolls();yuyv_grain();return 0;}

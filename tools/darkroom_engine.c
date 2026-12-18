@@ -7,6 +7,8 @@
 #include "raw_darkroom.h"
 
 #include <errno.h>
+#include <float.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <math.h>
 #include <signal.h>
@@ -14,6 +16,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static int usage(FILE *out)
 {
@@ -23,7 +26,7 @@ static int usage(FILE *out)
           "       [--curve-mid -1..1] [--curve-high -1..1] [--halation] [--sharpness -5..5]\n"
           "       [--lut FILE.cube] [--lut-strength 0..1] [--aspect 4:3|3:2|1:1|16:9] [--scale 1|1.5|2]\n"
           "       [--grain 0..1 --grain-profile FILE.f3g] [--grain-noise-budget] [--recover-highlights]\n"
-          "       [--preset FILE.F3DP] [--preview-dir DIR] [--bake-lut | --lut-bake-dir DIR]\n"
+          "       [--preset FILE.F3DP] [--preview-dir DIR] [--bake-lut | --lut-bake-dir DIR] [--stage-report]\n"
           "       [--raw-shadows EV] [--raw-mid EV] [--raw-high EV] [--raw-shoulder 0..0.95] [--raw-local 0..1]\n"
           "       film-darkroom --save-preset FILE.F3DP [options]\n"
           "       film-darkroom --batch OUTPUT_DIR [options] -- INPUT.DNG ...\n"
@@ -73,7 +76,7 @@ typedef struct {
     FilmGrainProfile grain;
     FilmDarkroomBake bake;
     const char *isp_label;
-    bool explicit_profile, recover_highlights;
+    bool explicit_profile, recover_highlights, stage_report;
 } DevelopPlan;
 
 static const char *basename_of(const char *path)
@@ -114,7 +117,7 @@ static FilmStatus plan_load(DevelopPlan *plan,const char *profile_path,const cha
         bool hit=false;
         FilmStatus baked=bake_dir?film_lut_cache_blend(&plan->lut,&preset->recipe.profile,bake_dir,&hit):
             film_lut_bake_blend(&plan->lut,&preset->recipe.profile);
-        if(baked==FILM_OK)printf("LUT bake: %s\n",hit?"cache hit":"built");
+        if(baked==FILM_OK)fprintf(plan->stage_report?stderr:stdout,"LUT bake: %s\n",hit?"cache hit":"built");
         else fprintf(stderr,"LUT bake: live fallback (%s)\n",film_status_name(baked));
     }
     if(status==FILM_OK&&preset->recipe.grain_amount>0){
@@ -130,17 +133,117 @@ static FilmStatus plan_load(DevelopPlan *plan,const char *profile_path,const cha
     return status;
 }
 
+/* Stable comparison across endianness, not a cryptographic identifier. */
+#define STAGE_HASH_INIT UINT64_C(14695981039346656037)
+typedef struct { uint64_t value; bool valid; } StageDigest;
+typedef struct {
+    bool raw;
+    uint32_t binding;
+    unsigned gr,gb,white;
+    bool wb,ccm;
+    StageDigest scene,canvas,rgb,jpeg;
+} StageReport;
+
+_Static_assert(sizeof(float)==4&&FLT_RADIX==2&&FLT_MANT_DIG==24,"stage hashes require binary32");
+
+static uint64_t stage_bytes(uint64_t hash,const uint8_t *p,size_t n)
+{
+    for(size_t i=0;i<n;++i)hash=(hash^p[i])*UINT64_C(1099511628211);
+    return hash;
+}
+
+static uint64_t stage_word(uint64_t hash,uint32_t word,unsigned bytes)
+{
+    for(unsigned i=0;i<bytes;++i){
+        hash=(hash^(uint8_t)word)*UINT64_C(1099511628211);
+        word>>=8;
+    }
+    return hash;
+}
+
+static uint64_t stage_shape(unsigned width,unsigned height)
+{
+    return stage_word(stage_word(STAGE_HASH_INIT,width,4),height,4);
+}
+
+static StageDigest stage_scene(const FilmRawScene *scene)
+{
+    uint64_t hash=stage_shape(scene->width,scene->height);
+    size_t count=(size_t)scene->width*scene->height;
+    for(size_t i=0;i<count;++i){
+        const float rgb[]={scene->pixels[i].r,scene->pixels[i].g,scene->pixels[i].b};
+        for(unsigned c=0;c<3;++c){
+            uint32_t word;memcpy(&word,rgb+c,4);
+            hash=stage_word(hash,word,4);
+        }
+    }
+    return (StageDigest){hash,true};
+}
+
+static void stage_canvas(const FilmDevelopCanvas *canvas,void *context)
+{
+    StageReport *report=context;
+    uint64_t hash=stage_shape(canvas->width,canvas->height);
+    size_t channels=(size_t)canvas->width*canvas->height*3;
+    for(size_t i=0;i<channels;++i)hash=stage_word(hash,canvas->pixels[i],2);
+    report->canvas=(StageDigest){hash,true};
+}
+
+static StageDigest stage_file(const char *path)
+{
+    int fd=open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    if(fd<0)return (StageDigest){0};
+    struct stat st;
+    if(fstat(fd,&st)||!S_ISREG(st.st_mode)){close(fd);return (StageDigest){0};}
+    FILE *f=fdopen(fd,"rb");
+    if(!f){close(fd);return (StageDigest){0};}
+    uint64_t hash=STAGE_HASH_INIT;
+    uint8_t block[4096];size_t n;
+    while((n=fread(block,1,sizeof block,f)))hash=stage_bytes(hash,block,n);
+    bool ok=feof(f)!=0&&!ferror(f);
+    if(fclose(f))ok=false;
+    return (StageDigest){hash,ok};
+}
+
+static void print_digest(const char *label,StageDigest digest)
+{
+    printf(",\"%s\":",label);
+    if(digest.valid)printf("\"%016" PRIx64 "\"",digest.value);else fputs("null",stdout);
+}
+
+static bool stage_emit(unsigned index,const char *isp,FilmStatus status,const StageReport *r)
+{
+    printf("{\"version\":1,\"index\":%u,\"isp\":\"%s\",\"status\":\"%s\"",
+           index,isp,film_status_name(status));
+    if(r->raw)printf(",\"raw_crc32\":\"%08" PRIx32 "\",\"green_core\":[%u,%u],\"white\":%u"
+                     ",\"shot_wb\":%s,\"shot_ccm\":%s",
+        r->binding,r->gr,r->gb,r->white,r->wb?"true":"false",r->ccm?"true":"false");
+    else fputs(",\"raw_crc32\":null",stdout);
+    print_digest("scene_f32",r->scene);print_digest("canvas_rgb16",r->canvas);
+    print_digest("output_rgb24",r->rgb);print_digest("jpeg",r->jpeg);
+    puts("}");
+    return fflush(stdout)==0&&!ferror(stdout);
+}
+
 static FilmStatus render(const DevelopPlan *plan,const char *original,const char *output,
-                         const char *preview,FilmRawGradeScratch *scratch)
+                         const char *preview,FilmRawGradeScratch *scratch,unsigned index)
 {
     const FilmDarkroomPreset *preset=&plan->preset;
     FilmFrame frame={0};
     FilmRawScene scene={0};
     FilmDarkroom room={0};
     FilmDevelopOptions options={0};
+    StageReport report={0};
+    uint32_t source_crc=0;
     const char *phase="read 3DS RAW DNG";
     FilmStatus status=film_frame_read(original,&frame);
     if(status==FILM_OK&&frame.source.format!=FILM_RAW10_RGGB)status=FILM_UNSUPPORTED;
+    if(status==FILM_OK&&(plan->stage_report||preview||preset->recipe.grain_amount>0))
+        source_crc=film_roll_frame_crc(&frame);
+    if(status==FILM_OK&&plan->stage_report)
+        report=(StageReport){.raw=true,.binding=source_crc,.gr=frame.exposure_words[2],
+            .gb=frame.exposure_words[5],.white=frame.raw_white?frame.raw_white:1023,
+            .wb=film_shot_wb_valid(frame.shot_wb),.ccm=film_shot_ccm_valid(frame.shot_ccm)};
     if(status==FILM_OK&&plan->explicit_profile){
         phase="develop RAW with explicit profile";
         FilmDevelopOptions capture={.raw_isp=&plan->raw,.raw_denoise=preset->chroma_denoise,
@@ -150,8 +253,7 @@ static FilmStatus render(const DevelopPlan *plan,const char *original,const char
         status=film_darkroom_build_raw_scene(&frame,preset->raw_calibration,preset->chroma_denoise,
             plan->recover_highlights,&scene,&phase);
 
-    uint32_t source_crc=0;
-    if(status==FILM_OK&&(preview||preset->recipe.grain_amount>0))source_crc=film_roll_frame_crc(&frame);
+    if(status==FILM_OK&&plan->stage_report)report.scene=stage_scene(&scene);
     FilmExposureMatrix reference=film_exposure_matrix_default();
     if(status==FILM_OK&&preview){
         phase="bind pre-shutter preview to RAW CRC";
@@ -184,19 +286,29 @@ static FilmStatus render(const DevelopPlan *plan,const char *original,const char
         status=film_grain_seed_resolve(original,source_crc,0,frame.recipe.grain_seed,&frame.recipe.grain_seed);
     }
     if(status==FILM_OK){
-        status=film_darkroom_render_output(&room,&frame,&scene,plan->lut.samples?&plan->lut:NULL,&options);
+        status=film_darkroom_render_output_observed(&room,&frame,&scene,
+            plan->lut.samples?&plan->lut:NULL,&options,plan->stage_report?stage_canvas:NULL,&report);
         if(status!=FILM_OK)phase=room.failure_phase;
     }
     if(status==FILM_OK){
         unsigned width=room.preview.width,height=room.preview.height;
+        if(plan->stage_report)report.rgb=(StageDigest){stage_bytes(stage_shape(width,height),
+            room.preview.pixels,(size_t)width*height*3),true};
         phase="publish new JPEG";
         status=film_darkroom_finish(&room,true,output);
-        if(status==FILM_OK)
+        if(status==FILM_OK&&plan->stage_report){
+            report.jpeg=stage_file(output);
+            if(!report.jpeg.valid){status=FILM_IO;phase="hash published JPEG";}
+        }else if(status==FILM_OK)
             printf("%ux%u JPEG; ISP=%s; meter=%+.4f EV; creative=%+.4f EV%s\n",width,height,
                 plan->isp_label,(double)options.meter_ev,(double)preset->recipe.input_tone.value[FILM_TONE_EV],
                 preview?"; paired preview (approx)":"");
     }
     if(status!=FILM_OK)fprintf(stderr,"%s: %s: %s\n",original,phase?phase:"darkroom",film_status_name(status));
+    if(plan->stage_report&&!stage_emit(index,plan->isp_label,status,&report)){
+        fprintf(stderr,"%s: write stage report: io\n",original);
+        if(status==FILM_OK)status=FILM_IO;
+    }
     film_darkroom_discard(&room);
     film_raw_scene_free(&scene);
     film_frame_free(&frame);
@@ -242,18 +354,20 @@ static int batch(const DevelopPlan *plan,const char *directory,const char *previ
     }else fprintf(stderr,"invalid batch output filename or insufficient memory\n");
     for(int i=0;valid&&!batch_signal&&i<n;++i){
         char *paired=preview_dir?beside(preview_dir,paths[i],".F3Y"):NULL;
-        if(preview_dir&&!paired)fprintf(stderr,"%s: invalid paired preview path\n",paths[i]);
-        else if(render(plan,paths[i],out[i],paired,&scratch)==FILM_OK)++done;
+        if(preview_dir&&!paired){
+            fprintf(stderr,"%s: invalid paired preview path\n",paths[i]);
+            if(plan->stage_report)stage_emit((unsigned)i+1,plan->isp_label,FILM_INVALID,&(StageReport){0});
+        }else if(render(plan,paths[i],out[i],paired,&scratch,(unsigned)i+1)==FILM_OK)++done;
         free(paired);
     }
     if(out)for(int i=0;i<n;++i)free(out[i]);
     film_raw_grade_scratch_free(&scratch);
     free(out);free(sorted);
     if(batch_signal){
-        printf("Batch stopped: %d/%d JPEGs saved\n",done,n);
+        fprintf(plan->stage_report?stderr:stdout,"Batch stopped: %d/%d JPEGs saved\n",done,n);
         return 128+(int)batch_signal;
     }
-    if(valid)printf("Batch: %d/%d JPEGs saved\n",done,n);
+    if(valid)fprintf(plan->stage_report?stderr:stdout,"Batch: %d/%d JPEGs saved\n",done,n);
     return done==n?0:1;
 }
 
@@ -295,7 +409,7 @@ static FilmStatus check_preset_destination(const char *dst)
 static bool toggle(const char *arg)
 {
     return !strcmp(arg,"--halation")||!strcmp(arg,"--grain-noise-budget")||
-        !strcmp(arg,"--recover-highlights")||!strcmp(arg,"--meter")||!strcmp(arg,"--bake-lut");
+        !strcmp(arg,"--recover-highlights")||!strcmp(arg,"--meter")||!strcmp(arg,"--bake-lut")||!strcmp(arg,"--stage-report");
 }
 
 int main(int argc,char **argv)
@@ -308,7 +422,7 @@ int main(int argc,char **argv)
     static const char *const scales[]={"1","1.5","2"};
     const char *lut_path=NULL,*profile_path=NULL,*grain_path=NULL,*preview_path=NULL,*preview_dir=NULL,*preset_path=NULL;
     const char *bake_dir=NULL;
-    bool explicit_isp=false,recover_highlights=false,bake_lut=false;
+    bool explicit_isp=false,recover_highlights=false,bake_lut=false,stage_report=false;
     FilmDarkroomPreset preset=film_darkroom_preset_default();
     int isp=0,end=argc;
     for(int i=3;i<argc;++i){
@@ -331,6 +445,7 @@ int main(int argc,char **argv)
         if(!strcmp(opt,"--halation")){preset.halation=true;continue;}
         if(!strcmp(opt,"--grain-noise-budget")){preset.grain_noise_budget=true;continue;}
         if(!strcmp(opt,"--recover-highlights")){recover_highlights=true;continue;}
+        if(!strcmp(opt,"--stage-report")){stage_report=true;continue;}
         if(!strcmp(opt,"--bake-lut")){bake_lut=true;continue;}
         if(!strcmp(opt,"--meter")){preset.shot_curve_mode=3;continue;}
         if(++i==end)return usage(stderr);
@@ -407,7 +522,7 @@ int main(int argc,char **argv)
     bool preview=preview_path||preview_dir;
     if((profile_path&&(explicit_isp||preset.raw_calibration))||(many&&preview_path)||
        (preview_path&&preview_dir)||(preview&&preset.shot_curve_mode==3)||
-       (save&&(preview||profile_path||recover_highlights||grain_path||bake_dir||bake_lut))||
+       (save&&(preview||profile_path||recover_highlights||grain_path||bake_dir||bake_lut||stage_report))||
        ((bake_dir||bake_lut)&&!lut_path)||(bake_dir&&bake_lut)||
        (!save&&preset.shot_curve_mode==1&&!preview)||
        (!save&&preset.recipe.grain_amount>0&&!grain_path))return usage(stderr);
@@ -444,7 +559,7 @@ int main(int argc,char **argv)
     isp=0;
     while((size_t)isp+1<sizeof ids/sizeof ids[0]&&ids[isp]!=preset.raw_calibration)++isp;
     DevelopPlan plan={.preset=preset,.explicit_profile=!!profile_path,
-        .recover_highlights=recover_highlights,.isp_label=profile_path?"explicit-profile":modes[isp]};
+        .recover_highlights=recover_highlights,.stage_report=stage_report,.isp_label=profile_path?"explicit-profile":modes[isp]};
     if(many&&!setup_batch_signals()){
         fprintf(stderr,"install batch stop handlers: %s\n",strerror(errno));
         return 1;
@@ -457,7 +572,7 @@ int main(int argc,char **argv)
     else {
         char *paired=preview_dir?beside(preview_dir,argv[1],".F3Y"):NULL;
         if(preview_dir&&!paired)fprintf(stderr,"invalid paired preview path\n");
-        else exit_code=render(&plan,argv[1],argv[2],paired?paired:preview_path,NULL)==FILM_OK?0:1;
+        else exit_code=render(&plan,argv[1],argv[2],paired?paired:preview_path,NULL,1)==FILM_OK?0:1;
         free(paired);
     }
     film_lut_free(&plan.lut);

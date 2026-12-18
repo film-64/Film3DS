@@ -1,5 +1,6 @@
 """Run the actual headless engine on the data branch's originals."""
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import signal
@@ -30,6 +31,68 @@ class DarkroomEngine(unittest.TestCase):
             self.assertEqual((image.format, image.mode, image.size), ("JPEG", "RGB", dimensions))
             self.assertEqual(JpegImagePlugin.get_sampling(image), 0)
         return result.stdout
+
+    def test_stage_report_full_size_repeat_and_calibration(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            a = DATA / "rolls/ROLL0001.DNG"
+            b = DATA / "rolls/ROLL0008.DNG"
+            def audit(src, name, *options, ok=True):
+                jpg = out / f"{name}.jpg"
+                result = subprocess.run([ENGINE, src, jpg, "--stage-report", *options],
+                                        capture_output=True, text=True, timeout=90)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                record = json.loads(result.stdout)
+                self.assertEqual((record["version"], record["index"]), (1, 1))
+                if ok:
+                    self.assertEqual(record["status"], "ok")
+                    for stage in ("scene_f32", "canvas_rgb16", "output_rgb24", "jpeg"):
+                        self.assertRegex(record[stage], "^[0-9a-f]{16}$")
+                    hash_value = 14695981039346656037
+                    for value in jpg.read_bytes():
+                        hash_value = ((hash_value ^ value) * 1099511628211) & ((1 << 64) - 1)
+                    self.assertEqual(record["jpeg"], f"{hash_value:016x}")
+                else:
+                    self.assertFalse(jpg.exists())
+                return record
+            seed_opts = ("--isp", "shot-wb", "--grain", ".4", "--raw-local", ".3",
+                         "--grain-profile", ROOT / "romfs/grain/medium.f3g")
+            baseline = audit(a, "a", *seed_opts)
+            changed = audit(b, "b", *seed_opts, "--ev", ".65")
+            self.assertNotEqual(changed["scene_f32"], baseline["scene_f32"])
+            self.assertEqual(baseline, audit(a, "return-a", *seed_opts))
+            digital = audit(b, "changed-ev", *seed_opts, "--ev", "-.65")
+            self.assertEqual(digital["scene_f32"], changed["scene_f32"])
+            self.assertNotEqual(digital["canvas_rgb16"], changed["canvas_rgb16"])
+            calibrated = audit(b, "ccm", "--isp", "shot-wb-ccm")
+            self.assertTrue(calibrated["shot_ccm"])
+            self.assertNotEqual(calibrated["scene_f32"], digital["scene_f32"])
+            missing = audit(a, "missing", "--isp", "shot-wb-ccm", ok=False)
+            self.assertEqual(missing["raw_crc32"], baseline["raw_crc32"])
+            self.assertFalse(missing["shot_ccm"])
+            self.assertIsNone(missing["scene_f32"])
+            self.assertIsNone(missing["jpeg"])
+
+            once = out / "batch"
+            once.mkdir()
+            sources = sorted((DATA / "rolls").glob("*.DNG"))
+            twin = out / "return.DNG"
+            shutil.copyfile(sources[0], twin)
+            absent = out / "absent.DNG"
+            result = subprocess.run([ENGINE, "--batch", once, "--stage-report", *seed_opts,
+                                     "--", *sources[:4], absent, *sources[4:], twin],
+                                    capture_output=True, text=True, timeout=90)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("Batch: 9/10 JPEGs saved", result.stderr)
+            records = [json.loads(line) for line in result.stdout.splitlines()]
+            self.assertEqual([x.pop("index") for x in records], list(range(1, 11)))
+            self.assertEqual(records[0], records[-1])
+            self.assertNotEqual(records[4]["status"], "ok")
+            self.assertIsNone(records[4]["raw_crc32"])
+            self.assertEqual((once / "ROLL0001.JPG").read_bytes(), (once / "return.JPG").read_bytes())
+            plain = out / "no-report.jpg"
+            self.run_engine(a, plain, *seed_opts)
+            self.assertEqual(plain.read_bytes(), (once / "return.JPG").read_bytes())
 
     def test_batch_interrupt_keeps_completed_jpegs(self):
         with TemporaryDirectory() as tmp:

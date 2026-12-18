@@ -98,6 +98,12 @@ FilmStatus film_darkroom_scene_preview(FilmDarkroom *,const FilmRawScene *,const
 /* Build only the full-quality output crop for the caller to encode. */
 FilmStatus film_darkroom_render_output(FilmDarkroom *, const FilmFrame *,
                                       const FilmRawScene *, const FilmLut *, const FilmDevelopOptions *);
+/* Read-only synchronous diagnostic: the RGB16 canvas is borrowed until the
+ * callback returns; it must not mutate or retain any canvas storage. */
+typedef void (*FilmDarkroomCanvasObserver)(const FilmDevelopCanvas *,void *);
+FilmStatus film_darkroom_render_output_observed(FilmDarkroom *,const FilmFrame *,
+    const FilmRawScene *,const FilmLut *,const FilmDevelopOptions *,FilmDarkroomCanvasObserver,void *);
+
 void film_darkroom_discard(FilmDarkroom *room);
 /* Non-SELECT input releases the preview and continues normal key dispatch. */
 FilmDarkroomInput film_darkroom_input(FilmDarkroom *room, uint32_t keys, uint32_t select_key);
